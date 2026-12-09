@@ -51,8 +51,22 @@ pub(super) fn version(
     let (kind, mode, hash, len) = if meta.is_symlink() {
         #[cfg(windows)]
         let directory = {
-            use cap_std::fs::FileTypeExt;
-            meta.file_type().is_symlink_dir()
+            use cap_std::fs::OpenOptionsExt;
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+            };
+
+            // Inspect the link itself. Its target can be missing or outside the project.
+            let mut options = cap_std::fs::OpenOptions::new();
+            options
+                .access_mode(0)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+            let metadata = dir.open_with(rel, &options)?.into_std().metadata()?;
+            if !metadata.is_symlink() {
+                return Err(other("Symbolic link changed during checkpoint"));
+            }
+            metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0
         };
         #[cfg(not(windows))]
         let directory = false;

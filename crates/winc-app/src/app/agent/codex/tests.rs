@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use std::process::Command;
 
 #[test]
 fn the_native_catalog_controls_each_models_effort_options() {
@@ -38,8 +40,6 @@ fn the_native_catalog_controls_each_models_effort_options() {
     );
     assert_eq!(app.agent_thinking(), AgentThinking::Codex(None));
 }
-use std::process::Command;
-
 #[test]
 fn runtime_classified_reads_are_distinguished_from_other_successful_steps() {
     let chat = std::cell::RefCell::new(AgentChat::default());
