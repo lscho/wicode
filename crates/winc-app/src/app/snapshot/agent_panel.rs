@@ -154,11 +154,11 @@ fn retry_status_shows_the_latest_reason_without_adding_messages() {
             .iter()
             .position(|(_, a)| matches!(a, HistoryAction::RetryDetails))
     };
-    app.agent_update(turn, AgentEvent::RuntimeRetry("连接中断".into()));
+    app.agent_update(turn, AgentEvent::ModelRetry("连接中断".into()));
     paint(&mut app);
     assert!(status(&app).is_some());
     let reason = "服务暂时不可用\nHTTP 503";
-    app.agent_update(turn, AgentEvent::RuntimeRetry(reason.into()));
+    app.agent_update(turn, AgentEvent::ModelRetry(reason.into()));
     paint(&mut app);
     assert_eq!(app.agent.chat.messages.len(), 1);
     assert_eq!(app.agent.chat.input.text(), "请留意错误处理");
@@ -180,7 +180,7 @@ fn retry_status_shows_the_latest_reason_without_adding_messages() {
     app.agent_update(turn, AgentEvent::Delta("已恢复".into()));
     paint(&mut app);
     assert!(status(&app).is_none());
-    app.agent_update(turn, AgentEvent::RuntimeRetry("重连".into()));
+    app.agent_update(turn, AgentEvent::ModelRetry("重连".into()));
     app.stop_agent();
     paint(&mut app);
     assert!(status(&app).is_none());
@@ -319,7 +319,7 @@ fn snapshot_agent_panel() {
                     history: Default::default(),
                 }),
                 text: format!("{}error[E0308]: mismatched types\n  expected u64, found usize\n",
-                    "checking dependency\n".repeat(120)),
+                    "checking dependency\n".repeat(120)).into(),
             },
             Message { role: Role::Assistant, text: "### 类型不匹配\n\n测试将 `usize` 传给了接受 `u64` 的参数。可先检查转换是否成功。\n\n```rust\nlet count = u64::try_from(items.len())?;\n```".into() },
         ];
@@ -401,40 +401,25 @@ fn the_agent_picks_a_model_and_remembers_its_own_thinking_level() {
     app.toggle_agent_menu(AgentMenuKind::Model);
     paint(&mut app);
     assert_eq!(app.hits.agent.menu.len(), 3);
-    app.set_agent_thinking(AgentThinking::Provider(ThinkingLevel::XHigh));
-    assert_eq!(
-        app.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::XHigh)
-    );
+    app.set_agent_thinking(AgentThinking(ThinkingLevel::XHigh));
+    assert_eq!(app.agent_thinking(), AgentThinking(ThinkingLevel::XHigh));
     app.set_agent_model("gpt-5-mini".into());
-    assert_eq!(
-        app.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::Default)
-    );
+    assert_eq!(app.agent_thinking(), AgentThinking(ThinkingLevel::Default));
     assert!(
         app.agent_thinking_choices()
-            .contains(&AgentThinking::Provider(ThinkingLevel::Minimal))
+            .contains(&AgentThinking(ThinkingLevel::Minimal))
     );
     assert!(
         !app.agent_thinking_choices()
-            .contains(&AgentThinking::Provider(ThinkingLevel::XHigh))
+            .contains(&AgentThinking(ThinkingLevel::XHigh))
     );
-    app.set_agent_thinking(AgentThinking::Provider(ThinkingLevel::XHigh));
-    assert_eq!(
-        app.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::Default)
-    );
-    app.set_agent_thinking(AgentThinking::Provider(ThinkingLevel::Minimal));
+    app.set_agent_thinking(AgentThinking(ThinkingLevel::XHigh));
+    assert_eq!(app.agent_thinking(), AgentThinking(ThinkingLevel::Default));
+    app.set_agent_thinking(AgentThinking(ThinkingLevel::Minimal));
     app.set_agent_model("gpt-5.4".into());
-    assert_eq!(
-        app.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::XHigh)
-    );
+    assert_eq!(app.agent_thinking(), AgentThinking(ThinkingLevel::XHigh));
     app.set_agent_model("gpt-5-mini".into());
-    assert_eq!(
-        app.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::Minimal)
-    );
+    assert_eq!(app.agent_thinking(), AgentThinking(ThinkingLevel::Minimal));
 
     app.set_agent_model("gpt-4.1".into());
     paint(&mut app);
@@ -512,7 +497,7 @@ fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
     );
     assert_eq!(
         reopened.agent_thinking(),
-        AgentThinking::Provider(ThinkingLevel::Medium)
+        AgentThinking(ThinkingLevel::Medium)
     );
     reopened.open_settings();
     reopened.settings_show_page(Setting::AiProvider.page());
@@ -810,7 +795,7 @@ fn snapshot_agent_skills_and_approval() {
                 expanded: false,
                 history: Default::default(),
             }),
-            text: String::new(),
+            text: String::new().into(),
         });
         app.agent.chat.approval = Some(Approval {
             call_id: "write".into(),
@@ -975,7 +960,7 @@ fn long_history_keeps_the_visible_message_anchored_with_bounded_layout() {
         } else {
             Message {
                 role: Role::Assistant,
-                text: format!("### 第 {i} 条\n\n```rust\nlet value = {i};\n```"),
+                text: format!("### 第 {i} 条\n\n```rust\nlet value = {i};\n```").into(),
             }
         };
         app.agent.chat.messages.push(message);
@@ -1063,7 +1048,7 @@ fn folding_copying_and_opening_a_long_tool_result_preserve_the_full_source() {
             expanded: true,
             history: Default::default(),
         }),
-        text: source.clone(),
+        text: source.clone().into(),
     });
     paint(&mut app);
     let expanded = app.agent.chat.scroll_max;
@@ -1120,7 +1105,8 @@ fn find_in_chat_preserves_the_draft_and_wraps_through_live_markdown_and_tool_mat
             text: format!(
                 "{}\n```rust\nlet needle = 42;\n```",
                 "Earlier paragraph.\n\n".repeat(90)
-            ),
+            )
+            .into(),
         },
         Message {
             role: Role::Tool(Activity {
@@ -1133,7 +1119,7 @@ fn find_in_chat_preserves_the_draft_and_wraps_through_live_markdown_and_tool_mat
                 expanded: false,
                 history: Default::default(),
             }),
-            text: format!("{}fn needle() {{}}\n", "line\n".repeat(90)),
+            text: format!("{}fn needle() {{}}\n", "line\n".repeat(90)).into(),
         },
     ];
     app.agent.chat.folded_code.entry(1).or_default().insert(1);

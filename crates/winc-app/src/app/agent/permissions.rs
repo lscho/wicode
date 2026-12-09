@@ -135,22 +135,6 @@ impl Scope {
         !self.read_only_task && self.profile == Profile::FullAccess
     }
 
-    pub(super) fn approval_policy(self) -> &'static str {
-        if self.can_escalate() {
-            "on-request"
-        } else {
-            "never"
-        }
-    }
-
-    pub(super) fn reviewer(self) -> &'static str {
-        if self.auto_review() {
-            "auto_review"
-        } else {
-            "user"
-        }
-    }
-
     pub(super) fn approves(self, tool: &str, edit: Option<&Edit>) -> bool {
         let file_edit = matches!(tool, "write_file" | "edit_file");
         if self.full_access() {
@@ -174,10 +158,6 @@ impl Scope {
                 self.profile,
                 Profile::WorkspaceWrite | Profile::WorkspaceNetwork
             )
-    }
-
-    pub(super) fn workspace_sandbox(self) -> bool {
-        self.can_escalate() || self.workspace_restricted()
     }
 
     pub(super) fn command_policy(self) -> AgentCommandPolicy {
@@ -239,10 +219,9 @@ impl App {
     ) -> bool {
         let authorized = self
             .with_agent_turn(id, |chat| {
-                if chat.uses_codex()
-                    || !chat
-                        .turn_scope
-                        .approves(&approval.tool, approval.edit.as_deref())
+                if !chat
+                    .turn_scope
+                    .approves(&approval.tool, approval.edit.as_deref())
                 {
                     return None;
                 }

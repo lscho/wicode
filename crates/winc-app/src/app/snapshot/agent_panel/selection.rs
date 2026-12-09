@@ -85,7 +85,7 @@ fn selecting_all_copies_offscreen_rows_without_retaining_their_layout_or_hidden_
     for i in 0..180 {
         app.agent.chat.messages.push(Message {
             role: Role::Assistant,
-            text: format!("**Row** {i}"),
+            text: format!("**Row** {i}").into(),
         });
     }
     app.agent.chat.messages.push(Message {

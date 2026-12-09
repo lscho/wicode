@@ -25,7 +25,6 @@ impl ToolGroup {
 pub(crate) struct ToolGroups {
     runs: BTreeMap<usize, ToolGroup>,
     scanned: usize,
-    native: bool,
 }
 
 impl ToolGroups {
@@ -43,17 +42,7 @@ impl ToolGroups {
 
     /// Keep row numbers stable for selections, forks and checkpoints. Hidden
     /// rows have zero extent and the viewport jumps over the whole range.
-    pub(super) fn refresh(
-        &mut self,
-        messages: &[Message],
-        native: bool,
-        extents: &mut [f32],
-        dirty: &mut usize,
-    ) {
-        if self.native != native {
-            self.native = native;
-            self.scanned = 0;
-        }
+    pub(super) fn refresh(&mut self, messages: &[Message], extents: &mut [f32], dirty: &mut usize) {
         let count = messages.len();
         if self.scanned == count {
             return;
@@ -61,10 +50,8 @@ impl ToolGroups {
         let at = self.scanned.min(count);
         let mut from = self.at(at).map_or(at, |g| g.start);
         if from > 0
-            && messages
-                .get(from)
-                .is_some_and(|m| m.step_kind(native).is_some())
-            && messages[from - 1].step_kind(native).is_some()
+            && messages.get(from).is_some_and(|m| m.step_kind().is_some())
+            && messages[from - 1].step_kind().is_some()
         {
             from = self.at(from - 1).map_or(from - 1, |g| g.start);
         }
@@ -74,7 +61,7 @@ impl ToolGroups {
         while i < count {
             let start = i;
             i += 1;
-            let Some(kind) = messages[start].step_kind(native) else {
+            let Some(kind) = messages[start].step_kind() else {
                 continue;
             };
             let Role::Tool(head) = &messages[start].role else {
@@ -83,7 +70,7 @@ impl ToolGroups {
             let mut counts = [0; StepKind::ALL.len()];
             counts[kind as usize] = 1;
             let mut expanded = head.expanded;
-            while let Some(kind) = messages.get(i).and_then(|m| m.step_kind(native)) {
+            while let Some(kind) = messages.get(i).and_then(|m| m.step_kind()) {
                 counts[kind as usize] += 1;
                 expanded |= matches!(&messages[i].role, Role::Tool(tool) if tool.expanded || tool.history.group_open == Some(true));
                 i += 1;

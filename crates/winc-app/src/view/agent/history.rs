@@ -11,7 +11,7 @@ use winc_typeset::{CodeHeaders, Colors, Cx, Env, Item, Memo, Out};
 use crate::app::App;
 use crate::app::agent::delegation;
 use crate::app::agent::history::{
-    MatchPart, Occurrence, extra_block, nth_match, output, row_blocks,
+    MatchPart, Occurrence, extra_block, literal, nth_match, output, row_blocks, text::Body,
 };
 use crate::app::agent::images::HistoryImages;
 use crate::app::agent::logs;
@@ -58,7 +58,7 @@ impl HistoryAction {
                 };
                 if !tool.expanded
                     && app.agent.chat.layout.groups.at(*row).is_none()
-                    && let Some(kind) = tool.step_kind(app.agent.chat.uses_codex())
+                    && let Some(kind) = tool.step_kind()
                 {
                     return Some(format!("{} · {}", t!("cmd-unfold"), groups::label(kind, 1)));
                 }
@@ -174,10 +174,7 @@ impl HistoryAction {
                 {
                     t!("agent-form-next")
                 }
-                Some(
-                    crate::app::agent::elicitation::Kind::Form(_)
-                    | crate::app::agent::elicitation::Kind::JsonForm(_),
-                ) => t!("agent-form-send"),
+                Some(crate::app::agent::elicitation::Kind::Form(_)) => t!("agent-form-send"),
                 Some(crate::app::agent::elicitation::Kind::Url(browser)) if !browser.reviewed => {
                     t!("agent-form-full-url")
                 }
@@ -235,6 +232,14 @@ struct RowState<'a> {
     focus: Option<Occurrence>,
     log_match: Option<&'a logs::Snippet>,
     group_head: Option<ToolGroup>,
+    body: BodyState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BodyState {
+    Ready,
+    Loading,
+    Unavailable,
 }
 
 const CODE_BAR: f32 = 23.0;
@@ -336,6 +341,7 @@ fn layout(
             key,
             height: GROUP_HEADER,
             sections: Vec::new(),
+            loading_body: false,
             images: Vec::new(),
             match_y: None,
         };
@@ -391,11 +397,10 @@ fn layout(
         toggles: Default::default(),
         bleed: (0.0, 0.0),
     };
-    let env = Env {
-        color: p.text,
-        depth: 0,
+    let mut blocks = match state.body {
+        BodyState::Loading => vec![literal(t!("agent-history-body-loading"))],
+        BodyState::Ready | BodyState::Unavailable => row_blocks(message, state.streaming, false),
     };
-    let mut blocks = row_blocks(message, state.streaming, false);
     if let Some(snippet) = state.log_match
         && let Some(block) = blocks.get_mut(logs::OUTPUT_BLOCK)
     {
@@ -403,13 +408,28 @@ fn layout(
     }
     let ordinary = blocks.len();
     if let Some(focus) = state.focus
+        && state.body != BodyState::Loading
         && !matches!(&message.role, Role::Tool(t) if !t.expanded)
         && let Some(extra) = extra_block(message, state.streaming, focus.part)
     {
         blocks.push(extra);
     }
+    if state.body == BodyState::Unavailable {
+        blocks.push(literal(t!("agent-history-body-unavailable")));
+    }
+    let last = blocks.len().saturating_sub(1);
     let mut numbers = crate::app::agent::history::details::Numbers::default();
     for (i, mut block) in blocks.into_iter().enumerate() {
+        let env = Env {
+            color: if state.body == BodyState::Loading
+                || (state.body == BodyState::Unavailable && i == last)
+            {
+                p.text_muted
+            } else {
+                p.text
+            },
+            depth: 0,
+        };
         let log_match = (i == logs::OUTPUT_BLOCK)
             .then_some(state.log_match)
             .flatten();
@@ -546,6 +566,7 @@ fn layout(
         key,
         height,
         sections,
+        loading_body: state.body == BodyState::Loading,
         images: paths
             .into_inner()
             .into_iter()
@@ -569,6 +590,7 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
         state.focus,
         state.log_match,
         state.group_head,
+        state.body,
     )
         .hash(&mut hash);
     std::mem::discriminant(&message.role).hash(&mut hash);
@@ -590,13 +612,13 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
         }
         tool.call.name.hash(&mut hash);
         tool.call.arguments.hash(&mut hash);
-        tool.history.children.hash(&mut hash);
     }
     message.text.hash(&mut hash);
     hash.finish()
 }
 
 pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, list: Rect) {
+    app.agent.chat.layout.bodies.begin_frame();
     app.refresh_agent_history_search();
     let from = app.hits.agent.history.len();
     let list = search::toolbar(app, frame, p, list);
@@ -650,8 +672,17 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         attachment_dir.hash(hash);
     });
     let mouse = app.mouse();
-    let native = app.agent.chat.uses_codex();
+    let (body_dir, proxy) = app.agent_body_source();
     let cache = &mut app.agent.chat.layout;
+    let mut bodies = std::mem::take(&mut cache.bodies);
+    if let Some(object) = cache
+        .search
+        .as_ref()
+        .and_then(|search| search.awaiting_body)
+        .and_then(|hit| app.agent.chat.messages.get(hit.row)?.text.object())
+    {
+        bodies.get(object, body_dir.as_deref(), proxy.as_ref());
+    }
     let search = cache.search.as_ref().and_then(|s| {
         Some((
             s.active?,
@@ -664,7 +695,8 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
     let images = &app.agent.images;
     let mut visible_images = BTreeSet::new();
     let mut measure = |i: usize, old: Option<&Row>, group: Option<ToolGroup>| {
-        let state = RowState {
+        let message = &messages[i];
+        let mut state = RowState {
             streaming: app.agent.chat.streaming == Some(i),
             folds: app.agent.chat.folded_code.get(&i),
             details: app.agent.chat.toggled_details.get(&i),
@@ -680,14 +712,46 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 .as_ref()
                 .filter(|(hit, ..)| hit.row == i)
                 .and_then(|(_, _, _, snippet)| snippet.as_deref()),
+            body: BodyState::Ready,
         };
-        let key = key(&messages[i], style, state);
-        old.is_none_or(|row| row.key != key || row.images.iter().any(|(p, s)| images.size(p) != *s))
-            .then(|| layout(frame, p, (width, base), &messages[i], key, state, images))
+        let body = message.text.object().filter(|_| {
+            !state.group_head.is_some_and(|group| !group.open)
+                && !matches!(&message.role, Role::Tool(tool) if !tool.expanded && !tool.shows_output_when_collapsed())
+        });
+        let loaded = match body.map(|body| bodies.get(body, body_dir.as_deref(), proxy.as_ref())) {
+            Some(Body::Complete(text)) => Some(text),
+            Some(Body::Loading) => {
+                state.body = BodyState::Loading;
+                None
+            }
+            Some(Body::Unavailable) => {
+                state.body = BodyState::Unavailable;
+                None
+            }
+            None => None,
+        };
+        let key = key(message, style, state);
+        if old.is_some_and(|row| {
+            row.key == key && row.images.iter().all(|(p, s)| images.size(p) == *s)
+        }) {
+            return None;
+        }
+        let resolved = loaded.as_ref().map(|text| Message {
+            role: message.role.clone(),
+            text: text.as_ref().into(),
+        });
+        Some(layout(
+            frame,
+            p,
+            (width, base),
+            resolved.as_ref().unwrap_or(message),
+            key,
+            state,
+            images,
+        ))
     };
     (app.agent.chat.scroll, app.agent.chat.scroll_max) = cache.prepare(
         messages,
-        native,
         list.h,
         app.agent.chat.scroll,
         app.agent.chat.scroll_max,
@@ -701,6 +765,8 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         }
         cache.advance_copy(|i, group| measure(i, None, group))
     };
+    bodies.finish_frame(body_dir, proxy.as_ref());
+    cache.bodies = bodies;
     let top = app.agent.chat.scroll_max - app.agent.chat.scroll;
     for (&index, row) in &cache.rows {
         if row.height <= 0.0 {
@@ -760,7 +826,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 if !waiting
                     && !tool.expanded
                     && cache.groups.at(index).is_none()
-                    && let Some(kind) = tool.step_kind(native)
+                    && let Some(kind) = tool.step_kind()
                 {
                     let bar = Rect::new(left, rect.y, width, HEADER);
                     groups::header(
@@ -1180,7 +1246,9 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
     app.request_agent_images(&visible_images);
     if let Some(text) = copied {
         app.finish_agent_copy(text);
-    } else if app.agent.chat.layout.copy_pending.is_some() {
+    } else if app.agent.chat.layout.copy_pending.is_some()
+        && !app.agent.chat.layout.bodies.waiting()
+    {
         app.request_redraw();
     }
 }
@@ -1376,14 +1444,11 @@ fn tool_header(
         "worktree_diff" => t!("agent-worktree-preview"),
         "code_review" => t!("agent-review-native-activity"),
         "review_changes" => t!("agent-review-changes"),
-        "codex_account" => t!("agent-account-status"),
-        "codex_login" => t!("agent-account-login"),
         "mcp_login" => t!("agent-mcp-login-label"),
         "mcp_logout" => t!("agent-mcp-logout-label"),
         crate::app::agent::resources::LIST => t!("agent-mcp-resource-list"),
         crate::app::agent::resources::READ => t!("agent-mcp-resource-read"),
         crate::app::agent::resources::WATCH => t!("agent-mcp-resource-watch"),
-        crate::app::agent::APPROVAL_REVIEW => t!("agent-permissions-review-status"),
         "permissions" => t!("agent-permissions-action"),
         _ => &tool.call.name,
     };

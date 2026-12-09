@@ -36,7 +36,7 @@ fn stored(project: &Path, state: &Path) -> App {
 }
 
 #[test]
-fn two_compactions_reopen_and_nested_branches_keep_the_exact_native_prefix() {
+fn two_compactions_reopen_and_nested_branches_keep_the_exact_model_prefix() {
     let state = tempdir().unwrap();
     let project = tempdir().unwrap();
     let file = project.path().join("note");
@@ -56,7 +56,7 @@ fn two_compactions_reopen_and_nested_branches_keep_the_exact_native_prefix() {
     let mut answer = ChatMessage::assistant_calls("", vec![call.clone()]);
     answer
         .response_items
-        .push(r#"{"id":"opaque-native-item"}"#.into());
+        .push(r#"{"id":"opaque-provider-item"}"#.into());
     chat.update(AgentEvent::Answer(answer));
     chat.update(AgentEvent::Started(call));
     chat.update(AgentEvent::Result {
@@ -114,11 +114,8 @@ fn steering_captures_the_open_turn_before_later_tool_output_and_streaming_text()
     let project = tempdir().unwrap();
     let mut app = stored(project.path(), state.path());
     let chat = &mut app.agent.chat;
-    chat.codex = Some(Default::default());
     prompt(chat, "first");
-    chat.update(AgentEvent::Thread("parent".into()));
     result(chat, "first answer");
-    chat.record_codex_boundary("turn-one".into());
     prompt(chat, "second");
     chat.begin();
     chat.update(AgentEvent::Started(ai::ToolCall {
@@ -153,17 +150,20 @@ fn steering_captures_the_open_turn_before_later_tool_output_and_streaming_text()
     let branch = chat.fork_before(at).unwrap();
     assert_eq!(branch.input.text(), "edit my steering");
     assert!(branch.messages.iter().all(|m| !m.text.contains("FUTURE")));
-    let session = branch.codex.unwrap();
-    assert!(session.fork);
-    assert_eq!(session.thread.as_deref(), Some("parent"));
-    assert_eq!(session.through.as_deref(), Some("turn-one"));
-    let replay = Json::Array(session.replay).compact();
-    for s in ["early output", "partial", "Editor snapshot: second"] {
-        assert!(replay.contains(s), "{replay}");
-    }
-    for s in ["FUTURE", "first answer", "edit my steering"] {
-        assert!(!replay.contains(s), "{replay}");
-    }
+    assert_eq!(
+        branch
+            .wire
+            .iter()
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "first\nEditor snapshot: first",
+            "first answer",
+            "second\nEditor snapshot: second"
+        ]
+    );
+    assert_eq!(branch.messages[tool_row].text, "early output");
+    assert!(branch.messages.iter().any(|m| m.text == "partial"));
     assert!(chat.running());
     let id = chat.session_id().to_owned();
     app.write_agent_chat().unwrap();
@@ -175,15 +175,12 @@ fn steering_captures_the_open_turn_before_later_tool_output_and_streaming_text()
         matches!(&branch.messages[tool_row].role,Role::Tool(t) if t.expanded && t.status==ToolStatus::Interrupted)
     );
     assert_eq!(branch.folded_code[&tool_row], BTreeSet::from([0]));
-    assert!(
-        !Json::Array(branch.codex.unwrap().replay)
-            .compact()
-            .contains("FUTURE")
-    );
+    assert!(branch.messages.iter().all(|m| !m.text.contains("FUTURE")));
+    assert!(branch.wire.iter().all(|m| !m.content.contains("FUTURE")));
 }
 
 #[test]
-fn older_chats_use_native_inputs_where_available_and_exclude_future_summaries() {
+fn older_chats_use_saved_inputs_where_available_and_exclude_future_summaries() {
     let mut chat = AgentChat::default();
     prompt(&mut chat, "old one");
     result(&mut chat, "old answer");

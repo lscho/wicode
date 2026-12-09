@@ -57,8 +57,7 @@ impl Stream {
             };
             if recent.lines().last() != Some(diagnostic) {
                 if !recent.is_empty() && !recent.ends_with('\n') {
-                    // Built-in commands normally provide the fully separated streams.
-                    // Only interrupted commands and native short replies use this path.
+                    // Keep the terminal diagnostic on its own line.
                     self.append("\n");
                 }
                 self.append(diagnostic);
@@ -96,9 +95,8 @@ fn preview(text: &str) -> String {
     }
 }
 
-/// A native completion can contain only an exit status or a shorter aggregate
-/// than the deltas. Use the more complete stream and keep the terminal status.
-fn complete(stream: Stream, output: String, status: ToolStatus, native: bool) -> (String, bool) {
+/// Keep any streamed output when the command ends with a short diagnostic.
+fn complete(stream: Stream, output: String, status: ToolStatus) -> (String, bool) {
     if stream.bytes > 0 && output.is_empty() {
         return stream.finish("");
     }
@@ -107,15 +105,6 @@ fn complete(stream: Stream, output: String, status: ToolStatus, native: bool) ->
         && (exit_code(&output).is_some() || status == ToolStatus::Failed && output.len() < 1024)
     {
         return stream.finish(output.trim());
-    }
-    if native && stream.bytes > 0 {
-        let (body, exit) = output
-            .rsplit_once('\n')
-            .filter(|(_, last)| exit_code(last).is_some())
-            .unwrap_or((&output, ""));
-        if stream.bytes > body.trim_end_matches('\n').len().saturating_add(1) {
-            return stream.finish(exit);
-        }
     }
     cap(output)
 }
@@ -141,7 +130,8 @@ fn archive(
     (preview(output), record)
 }
 
-pub(in crate::app::agent) fn snapshot(
+#[cfg(all(test, unix))]
+pub(super) fn snapshot(
     store: Option<&checkpoint::Store>,
     output: String,
 ) -> Option<(String, Record)> {
@@ -169,7 +159,6 @@ fn update(
 
 pub(in crate::app::agent) fn capture(
     store: Option<checkpoint::Store>,
-    native: bool,
     emit: impl Fn(AgentEvent) + Send + Sync,
 ) -> impl Fn(AgentEvent) + Send + Sync {
     let streams = Mutex::new(BTreeMap::<String, Stream>::new());
@@ -231,7 +220,7 @@ pub(in crate::app::agent) fn capture(
             }
         };
         let stream = streams.remove(&result.id).unwrap_or_default();
-        let (output, limited) = complete(stream, result.output, result.status, native);
+        let (output, limited) = complete(stream, result.output, result.status);
         emit(update(store.as_ref(), result.id.clone(), &output, limited));
         emit(AgentEvent::Result {
             id: result.id,

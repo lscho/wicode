@@ -5,6 +5,8 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
 mod blocks;
+#[cfg(test)]
+mod body_timings;
 pub(super) mod model_history;
 mod prompts;
 use blocks::Blocks;
@@ -25,6 +27,7 @@ pub(super) struct Sessions {
     archived_wire_blocks: Blocks,
     deferred_wire: Option<Arc<model_history::StoredModelHistory>>,
     history_blocks: Blocks,
+    external_history: bool,
     change_blocks: Blocks,
     page: usize,
 }
@@ -83,6 +86,10 @@ fn write_message(m: &Message) -> Json {
     encode_message(m, false)
 }
 fn encode_message(m: &Message, with_expansion: bool) -> Json {
+    encode_message_text(m, &m.text, with_expansion)
+}
+
+fn encode_message_text(m: &Message, text: &history::text::Text, with_expansion: bool) -> Json {
     let mut role = match &m.role {
         Role::User | Role::UserWithImages(_) => json_text("user"),
         Role::Assistant | Role::Review(_) => json_text("assistant"),
@@ -131,18 +138,6 @@ fn encode_message(m: &Message, with_expansion: bool) -> Json {
         if tool.history.approved_automatically {
             fields.insert("automatic_approval".into(), Json::Bool(true));
         }
-        if !tool.history.children.is_empty() {
-            fields.insert(
-                "children".into(),
-                Json::Array(
-                    tool.history
-                        .children
-                        .iter()
-                        .map(codex::children::Link::encode)
-                        .collect(),
-                ),
-            );
-        }
         if let Some(child) = &tool.history.delegated {
             fields.insert("delegated".into(), child.encode());
         }
@@ -153,7 +148,10 @@ fn encode_message(m: &Message, with_expansion: bool) -> Json {
             fields.insert("group_open".into(), Json::Bool(open));
         }
     }
-    let mut fields = vec![("role", role), ("text", json_text(&m.text))];
+    let mut fields = vec![("role", role), ("text", json_text(text.preview()))];
+    if let Some(object) = text.encode_object() {
+        fields.push(("body", object));
+    }
     if let Role::Review(report) = &m.role {
         fields.push(("review", report.encode()));
     }
@@ -171,6 +169,7 @@ fn read_message(value: &Json) -> Option<Message> {
         Some("user") => images::SentImage::decode_role(value.get("sent_images")),
         Some("assistant") => value
             .get("review")
+            .filter(|saved| saved.get("engine").is_none())
             .and_then(review::Report::decode)
             .map_or(Role::Assistant, |report| Role::Review(Arc::new(report))),
         Some("partial") => Role::Partial,
@@ -195,9 +194,6 @@ fn read_message(value: &Json) -> Option<Message> {
                 media: r.get("media").map(mcp::media::Media::decode).map(Arc::new),
                 approved_automatically: r.get("automatic_approval").and_then(Json::as_bool)
                     == Some(true),
-                children: r
-                    .get("children")
-                    .map_or_else(Vec::new, codex::children::Link::decode),
                 delegated: r
                     .get("delegated")
                     .and_then(delegation::Snapshot::decode)
@@ -222,7 +218,7 @@ fn read_message(value: &Json) -> Option<Message> {
     };
     Some(Message {
         role,
-        text: string(value, "text")?.into(),
+        text: history::text::Text::decode(string(value, "text")?, value.get("body"))?,
     })
 }
 fn write_change(c: &Change) -> Json {
@@ -378,7 +374,7 @@ impl AgentChat {
                 let text = m
                     .text
                     .split_once(comments::FEEDBACK_START)
-                    .map_or(m.text.as_str(), |(text, _)| text);
+                    .map_or(m.text.preview(), |(text, _)| text);
                 let goal =
                     text.strip_prefix("/goal ").and_then(|args| {
                         match goals::Request::parse(args).ok()? {
@@ -426,11 +422,14 @@ impl AgentChat {
         lock.lock()?;
         let title = self.title();
         let in_progress = self.running() && !self.final_reply;
-        let stable = if in_progress {
+        let mut stable = if in_progress {
             self.turn_start
         } else {
             self.messages.len()
         };
+        if let Some(recovery) = &self.recovery {
+            stable = stable.min(recovery.start);
+        }
         let diff_comments = self.saved_diff_comments();
         let book = &mut self.sessions;
         let name = format!("{}.jsonl", book.id);
@@ -438,9 +437,6 @@ impl AgentChat {
         if dir.join(&name).exists() && header(&dir.join(&name))?.1 != book.revision {
             book.id = new_id();
             book.revision = 0;
-            if let Some(session) = &mut self.codex {
-                session.fork = session.thread.is_some();
-            }
         }
         let revision = book.revision + 1;
         let h = Json::object([
@@ -448,13 +444,24 @@ impl AgentChat {
             ("revision", Json::Number(revision as f64)),
             ("archived", Json::Bool(book.archived)),
         ]);
-        let (history_blocks, messages) = book.history_blocks.save(
+        let store = checkpoint::Store(dir.join("objects"));
+        let mut external_history = book.external_history;
+        let visible_history = book.history_blocks.save_with(
             &dir,
             &self.messages,
             stable,
             blocks::visible_bytes,
-            write_message,
-        )?;
+            |message, stable| {
+                if stable && let Some(text) = history::text::archive(message, &store)? {
+                    external_history = true;
+                    return Ok(encode_message_text(message, &text, false));
+                }
+                external_history |= message.text.object().is_some();
+                Ok(write_message(message))
+            },
+        );
+        book.external_history = external_history;
+        let (history_blocks, messages) = visible_history?;
         let [(wire_blocks, wire), (archived_blocks, archived_wire)] =
             model_history::save_records(book, &dir, &self.wire, &self.branches.archived)?;
         let (change_blocks, changes) = book.change_blocks.save(
@@ -465,7 +472,10 @@ impl AgentChat {
             write_change,
         )?;
         let body = Json::object([
-            ("version", Json::Number(2.0)),
+            (
+                "version",
+                Json::Number(if external_history { 3.0 } else { 2.0 }),
+            ),
             ("in_progress", Json::Bool(in_progress)),
             (
                 "streaming",
@@ -560,65 +570,16 @@ impl AgentChat {
             ),
             ("name", book.name.as_deref().map_or(Json::Null, json_text)),
             (
-                "codex_goal",
-                self.goal
-                    .as_ref()
-                    .zip(
-                        self.codex
-                            .as_ref()
-                            .filter(|c| !c.fork)
-                            .and_then(|c| c.thread.as_deref()),
-                    )
-                    .map_or(Json::Null, |(goal, thread)| goal.encode(thread)),
-            ),
-            (
                 "builtin_goal",
                 self.goal
                     .as_ref()
-                    .filter(|_| self.codex.is_none())
                     .map_or(Json::Null, |goal| goal.encode(&book.id)),
-            ),
-            (
-                "codex",
-                self.codex.as_ref().map_or(Json::Null, |c| {
-                    Json::object([
-                        ("thread", c.thread.as_deref().map_or(Json::Null, json_text)),
-                        ("fork", Json::Bool(c.fork)),
-                        (
-                            "through",
-                            c.through.as_deref().map_or(Json::Null, json_text),
-                        ),
-                        ("replay", Json::Array(c.replay.clone())),
-                        (
-                            "legacy_fork",
-                            c.legacy.as_ref().map_or(Json::Null, |l| {
-                                Json::object([
-                                    ("thread", json_text(&l.thread)),
-                                    (
-                                        "inputs",
-                                        Json::Array(
-                                            l.inputs.iter().map(|s| json_text(s)).collect(),
-                                        ),
-                                    ),
-                                ])
-                            }),
-                        ),
-                        ("model", c.model.as_deref().map_or(Json::Null, json_text)),
-                        (
-                            "reasoning_effort",
-                            c.effort.as_deref().map_or(Json::Null, json_text),
-                        ),
-                    ])
-                }),
             ),
             ("patch", json_text(&self.patch)),
             (
                 "usage",
-                self.usage.map_or(Json::Null, |(n, l)| {
-                    Json::Array(vec![
-                        Json::Number(n as f64),
-                        l.map_or(Json::Null, |v| Json::Number(v as f64)),
-                    ])
+                self.usage.map_or(Json::Null, |n| {
+                    Json::Array(vec![Json::Number(n as f64), Json::Null])
                 }),
             ),
             ("changes", changes),
@@ -656,14 +617,20 @@ impl AgentChat {
             .ok_or_else(invalid)? as u64;
         let mut body = Json::parse(body).ok_or_else(invalid)?;
         let version = body.get("version").and_then(Json::as_number);
-        if !matches!(version, Some(1.0 | 2.0)) {
+        if !matches!(version, Some(1.0 | 2.0 | 3.0)) {
             return Err(invalid());
         }
         let dir = self.sessions.directory.as_deref().ok_or_else(invalid)?;
         let (history_blocks, mut messages) =
             Blocks::load(dir, &body, "history_blocks", "messages", read_message)?;
         self.branches = branching::Branches::read_metadata(body.get("branch_points"))?;
-        self.sessions.history_blocks = history_blocks;
+        self.sessions.external_history = version == Some(3.0);
+        self.sessions.history_blocks =
+            if version != Some(3.0) && messages.iter().any(history::text::archive_candidate) {
+                Blocks::default()
+            } else {
+                history_blocks
+            };
         self.folded_code = prompts::read_folds(body.get("folded_code"), messages.len());
         self.toggled_details = prompts::read_folds(body.get("toggled_details"), messages.len());
         if let Some(notes) = body.get("review_annotations").and_then(Json::as_object) {
@@ -687,7 +654,7 @@ impl AgentChat {
                 }
             }
         }
-        if version == Some(2.0) {
+        if matches!(version, Some(2.0 | 3.0)) {
             for value in body
                 .get("expanded")
                 .and_then(Json::as_array)
@@ -719,7 +686,7 @@ impl AgentChat {
             };
             messages.push(Message {
                 role: Role::Notice,
-                text,
+                text: text.into(),
             });
         }
         self.worktree = match body.get("worktree") {
@@ -741,44 +708,12 @@ impl AgentChat {
         };
         self.sessions.name = string(&body, "name").map(str::to_owned);
         self.sessions.archived = h.get("archived").and_then(Json::as_bool).unwrap_or(false);
-        self.codex = body
-            .get("codex")
-            .filter(|v| v.as_object().is_some())
-            .map(|c| codex::Session {
-                thread: string(c, "thread").map(str::to_owned),
-                fork: c.get("fork").and_then(Json::as_bool).unwrap_or(false),
-                through: string(c, "through").map(str::to_owned),
-                legacy: c.get("legacy_fork").and_then(|l| {
-                    Some(codex::LegacyFork {
-                        thread: string(l, "thread")?.to_owned(),
-                        inputs: l
-                            .get("inputs")?
-                            .as_array()?
-                            .iter()
-                            .map(|i| i.as_str().map(str::to_owned))
-                            .collect::<Option<_>>()?,
-                    })
-                }),
-                replay: c
-                    .get("replay")
-                    .and_then(Json::as_array)
-                    .unwrap_or(&[])
-                    .to_vec(),
-                model: string(c, "model").map(str::to_owned),
-                effort: string(c, "reasoning_effort")
-                    .or_else(|| {
-                        string(c, "effort").filter(|key| !matches!(*key, "off" | "default"))
-                    })
-                    .filter(|key| !key.trim().is_empty())
-                    .map(str::to_owned),
-            });
         self.patch = string(&body, "patch").unwrap_or_default().into();
-        self.usage = body.get("usage").and_then(Json::as_array).and_then(|a| {
-            Some((
-                a.first()?.as_number()? as usize,
-                a.get(1)?.as_number().map(|v| v as usize),
-            ))
-        });
+        self.usage = body
+            .get("usage")
+            .and_then(Json::as_array)
+            .and_then(|usage| usage.first()?.as_number())
+            .map(|value| value as usize);
         (self.sessions.change_blocks, self.changes) = if body.get("changes").is_some() {
             Blocks::load(dir, &body, "change_blocks", "changes", read_change)?
         } else {
@@ -805,18 +740,11 @@ impl AgentChat {
         }
         self.input
             .set_text(string(&body, "draft").unwrap_or_default());
-        self.goal = match &self.codex {
-            Some(session) if !session.fork => session
-                .thread
-                .as_deref()
-                .and_then(|thread| AgentGoalProgress::decode(body.get("codex_goal")?, thread)),
-            None => body.get("builtin_goal").and_then(|record| {
-                let mut goal = AgentGoalProgress::decode(record, id)?;
-                goal.pause();
-                Some(goal)
-            }),
-            Some(_) => None,
-        };
+        self.goal = body.get("builtin_goal").and_then(|record| {
+            let mut goal = AgentGoalProgress::decode(record, id)?;
+            goal.pause();
+            Some(goal)
+        });
         self.load_diff_comments(body.get("diff_comments"));
         self.pending = body
             .get("pending_input")
@@ -833,7 +761,7 @@ impl AgentChat {
                 .iter()
                 .rev()
                 .take(HISTORY_MESSAGES)
-                .map(|m| estimate_tokens(&m.text))
+                .map(|m| m.text.tokens())
                 .sum();
         }
         self.sessions.id = id.into();
@@ -910,7 +838,6 @@ impl AgentChat {
                 ..Sessions::default()
             },
             skills: self.skills.clone(),
-            codex_models: self.codex_models.clone(),
             ..Self::default()
         }
     }
@@ -925,6 +852,7 @@ impl AgentChat {
         fork.wire = self.wire.clone();
         fork.branches = self.branches.clone();
         fork.sessions.history_blocks = self.sessions.history_blocks.clone();
+        fork.sessions.external_history = self.sessions.external_history;
         fork.sessions.wire_blocks = self.sessions.wire_blocks.clone();
         fork.sessions.archived_wire_blocks = self.sessions.archived_wire_blocks.clone();
         fork.sessions.deferred_wire = self.sessions.deferred_wire.clone();
@@ -936,10 +864,6 @@ impl AgentChat {
         fork.estimate = self.estimate;
         fork.input
             .set_text(self.reply_draft.as_ref().unwrap_or(&self.input).text());
-        fork.codex = self.codex.clone();
-        if let Some(codex) = &mut fork.codex {
-            codex.fork = codex.thread.is_some();
-        }
         // Only the source owns in-flight calls. Close their copies in the fork.
         fork.cancel();
         fork
@@ -1038,21 +962,6 @@ impl App {
     }
 
     pub(super) fn new_agent_chat(&mut self, fork: bool) {
-        if fork
-            && self.agent.chat.running()
-            && self
-                .agent
-                .chat
-                .codex
-                .as_ref()
-                .is_some_and(|s| s.thread.is_none())
-        {
-            self.notify(
-                crate::app::NoticeKind::Info,
-                t!("agent-wait-for-thread").to_owned(),
-            );
-            return;
-        }
         let next = if fork {
             if self.agent.chat.active_worktree().is_some() {
                 if let Err(e) = self.create_agent_worktree(None, true) {
@@ -1251,7 +1160,7 @@ impl App {
             .skip(book.page * PAGE)
             .take(PAGE)
             .position(|(id, _)| id == &book.id)
-            .map(|row| row + 3)
+            .map(|row| row + 2)
     }
 
     pub(crate) fn agent_chat_choices(&self) -> Vec<String> {
@@ -1259,7 +1168,6 @@ impl App {
         let mut rows = vec![
             t!("agent-new-chat").to_owned(),
             t!("agent-fork-chat").to_owned(),
-            t!("agent-codex-chat").to_owned(),
         ];
         rows.extend(
             book.entries
@@ -1290,7 +1198,6 @@ impl App {
     pub(in crate::app) fn choose_agent_chat(&mut self, row: usize) {
         match row {
             0 | 1 => self.new_agent_chat(row == 1),
-            2 => self.new_codex_chat(),
             _ => {
                 let book = &self.agent.chat.sessions;
                 if let Some((id, _)) = book
@@ -1298,7 +1205,7 @@ impl App {
                     .iter()
                     .skip(book.page * PAGE)
                     .take(PAGE)
-                    .nth(row - 3)
+                    .nth(row - 2)
                 {
                     let id = id.clone();
                     let query = book.query.clone();

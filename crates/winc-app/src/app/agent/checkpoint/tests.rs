@@ -532,7 +532,7 @@ fn changed_parent_and_readonly_files_block_the_entire_selection() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "requires installed Codex OS sandbox and permission to listen on loopback"]
+#[ignore = "requires the platform command sandbox and permission to listen on loopback"]
 fn provider_file_tool_and_approved_shell_revert_together_after_reopening() {
     use std::io::{BufRead, BufReader};
     let project = tempdir().unwrap();

@@ -11,7 +11,9 @@ mod read;
 pub(super) mod search;
 #[cfg(test)]
 mod tests;
-pub(super) use capture::{capture, snapshot};
+pub(super) use capture::capture;
+#[cfg(all(test, unix))]
+use capture::snapshot;
 pub(super) use read::ReadRequest;
 pub(crate) use search::Snippet;
 
@@ -19,7 +21,7 @@ pub(crate) const OUTPUT_BLOCK: usize = 1;
 
 const INLINE: usize = 8 << 10;
 const EDGE: usize = 2 << 10;
-const LIMIT: usize = 32 << 20;
+pub(super) const LIMIT: usize = 32 << 20;
 // Leave room for the tail, the limit marker and a terminal diagnostic.
 const PREFIX_LIMIT: usize = LIMIT - INLINE;
 
@@ -47,33 +49,17 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    pub(super) fn stored_bytes(&self) -> usize {
-        self.object.as_ref().map_or(0, |object| object.bytes)
-    }
-
     pub(super) fn encode(&self) -> Json {
         let mut fields = vec![("limited", Json::Bool(self.limited))];
         if let Some(object) = &self.object {
-            fields.push(("hash", Json::String(object.hash.clone())));
-            fields.push(("bytes", Json::Number(object.bytes as f64)));
+            fields.extend(object.fields());
         }
         Json::object(fields)
     }
 
     pub(super) fn decode(value: &Json) -> Option<Self> {
         let limited = value.get("limited")?.as_bool()?;
-        let object = (|| {
-            let hash = value.get("hash")?.as_str()?;
-            let bytes = value.get("bytes")?.as_number()?;
-            (hash.len() == 64
-                && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                && bytes.fract() == 0.0
-                && (1.0..=LIMIT as f64).contains(&bytes))
-            .then(|| Object {
-                hash: hash.to_owned(),
-                bytes: bytes as usize,
-            })
-        })();
+        let object = Object::decode(value);
         Some(Self { object, limited })
     }
 }
@@ -96,18 +82,41 @@ fn invalid() -> io::Error {
 }
 
 impl Object {
+    pub(super) fn fields(&self) -> [(&'static str, Json); 2] {
+        [
+            ("hash", Json::String(self.hash.clone())),
+            ("bytes", Json::Number(self.bytes as f64)),
+        ]
+    }
+
+    pub(super) fn decode(value: &Json) -> Option<Self> {
+        let hash = value.get("hash")?.as_str()?;
+        let bytes = value.get("bytes")?.as_number()?;
+        (hash.len() == 64
+            && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && bytes.fract() == 0.0
+            && (1.0..=LIMIT as f64).contains(&bytes))
+        .then(|| Self {
+            hash: hash.to_owned(),
+            bytes: bytes as usize,
+        })
+    }
+
     fn save(store: &checkpoint::Store, text: &str) -> io::Result<Self> {
+        Self::save_in(&directory(store), text)
+    }
+
+    pub(super) fn save_in(dir: &Path, text: &str) -> io::Result<Self> {
         let object = Self {
             hash: format!("{:x}", Sha256::digest(text.as_bytes())),
             bytes: text.len(),
         };
-        let dir = directory(store);
-        checkpoint::private_dir(&dir)?;
+        checkpoint::private_dir(dir)?;
         let path = dir.join(&object.hash);
-        if fs::symlink_metadata(&path).is_ok() && object.read(store, &Cancel::default()).is_ok() {
+        if fs::symlink_metadata(&path).is_ok() && object.read_in(dir, &Cancel::default()).is_ok() {
             return Ok(object);
         }
-        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
         let mut zip = GzEncoder::new(&mut file, Compression::fast());
         zip.write_all(text.as_bytes())?;
         zip.finish()?;
@@ -117,7 +126,11 @@ impl Object {
     }
 
     pub(super) fn read(&self, store: &checkpoint::Store, cancel: &Cancel) -> io::Result<String> {
-        let dir = Dir::open_ambient_dir(directory(store), cap_std::ambient_authority())?;
+        self.read_in(&directory(store), cancel)
+    }
+
+    pub(super) fn read_in(&self, folder: &Path, cancel: &Cancel) -> io::Result<String> {
+        let dir = Dir::open_ambient_dir(folder, cap_std::ambient_authority())?;
         if !dir.symlink_metadata(&self.hash)?.is_file() {
             return Err(invalid());
         }

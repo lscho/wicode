@@ -15,9 +15,6 @@ mod find;
 pub(crate) mod groups;
 mod helper;
 
-pub(in crate::app) fn agent_ssh_args(at: &winc_backend::Location) -> Vec<String> {
-    helper::ssh_args(at, false)
-}
 mod keys;
 pub(crate) mod link;
 mod list_edge;

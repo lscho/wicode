@@ -149,9 +149,13 @@ impl Clipboard {
     pub(in crate::app) fn image_ticket(&mut self) -> ImageTicket {
         #[cfg(not(test))]
         self.system();
-        let at = self.writes.fetch_add(1, Ordering::AcqRel) + 1;
+        let at = self.reserve_write();
         let writes = Arc::clone(&self.writes);
         ImageTicket { writes, at }
+    }
+
+    pub(in crate::app) fn reserve_write(&mut self) -> u64 {
+        self.writes.fetch_add(1, Ordering::AcqRel) + 1
     }
 
     /// 序号为 `at` 的凭据发出之后是否没有新的写入。

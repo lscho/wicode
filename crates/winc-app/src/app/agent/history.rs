@@ -1,5 +1,4 @@
 //! History text shared by the Markdown renderer and the in-chat search index.
-use super::codex::children;
 use super::delegation;
 use super::images::attachment_blocks;
 use super::{Message, Role, ToolStatus};
@@ -7,10 +6,11 @@ use winc_preview::markdown::{self, Block, Inline, Run};
 pub(crate) mod details;
 mod find;
 mod search;
+pub(crate) mod text;
 pub(crate) use search::matcher;
 pub(crate) use search::{HistorySearch, MatchPart, Occurrence, extra_block, nth_match};
 
-pub(super) fn literal(text: &str) -> Block {
+pub(crate) fn literal(text: &str) -> Block {
     Block::Paragraph(Inline {
         text: text.to_owned(),
         runs: vec![Run {
@@ -202,11 +202,6 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
             if !message.text.is_empty() {
                 let language = match tool.call.name.as_str() {
                     "apply_patch" => "diff",
-                    "collabAgentToolCall" | "subAgentActivity"
-                        if winc_config::Json::parse(&message.text).is_some() =>
-                    {
-                        "json"
-                    }
                     "read_file" if tool.status == ToolStatus::Done => {
                         let path = tool.detail();
                         winc_syntax::detect(path.rsplit(['/', '\\']).next().unwrap_or(&path)).id
@@ -220,25 +215,7 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
                 };
                 payload.push(output(&message.text, language));
             }
-            let mut links = child_links(message);
-            if links.is_empty() {
-                payload
-            } else {
-                let summary = winc_i18n::t!("agent-child-tool-details");
-                links.push(Block::Details {
-                    open: false,
-                    summary: Inline {
-                        text: summary.to_owned(),
-                        runs: vec![Run {
-                            end: summary.len(),
-                            style: Default::default(),
-                        }],
-                        ..Inline::default()
-                    },
-                    blocks: payload,
-                });
-                links
-            }
+            payload
         }
         Role::Tool(tool) if tool.shows_output_when_collapsed() => {
             let line = error_line(&message.text);
@@ -374,40 +351,6 @@ fn delegated_results(args: &str, result: &str) -> Option<Vec<Block>> {
     }
     blocks.push(delegation_payload(args, result));
     Some(blocks)
-}
-
-fn child_links(message: &Message) -> Vec<Block> {
-    children::Link::for_message(message)
-        .iter()
-        .enumerate()
-        .map(|(index, child)| {
-            let label = child.label(index);
-            let text = if child.note.is_empty() {
-                label.clone()
-            } else {
-                format!("{label}\n{}", child.note)
-            };
-            let mut runs = vec![Run {
-                end: label.len(),
-                style: markdown::Style {
-                    link: 1,
-                    ..Default::default()
-                },
-            }];
-            if text.len() > label.len() {
-                runs.push(Run {
-                    end: text.len(),
-                    style: Default::default(),
-                });
-            }
-            Block::Paragraph(Inline {
-                runs,
-                links: vec![format!("{}{}", children::LINK, child.thread)],
-                text,
-                ..Default::default()
-            })
-        })
-        .collect()
 }
 
 fn symbol_locations(text: &str) -> Option<Vec<Block>> {

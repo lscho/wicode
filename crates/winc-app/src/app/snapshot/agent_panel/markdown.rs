@@ -226,7 +226,7 @@ fn keyboard_folds_copies_and_follows_a_link_without_using_the_pointer() {
     for i in 0..60 {
         app.agent.chat.messages.push(Message {
             role: Role::Assistant,
-            text: format!("第 {i} 条补充说明"),
+            text: format!("第 {i} 条补充说明").into(),
         });
     }
     paint(&mut app);
@@ -261,7 +261,7 @@ fn nested_fences_keep_their_own_controls_source_and_search_position() {
         .join("\n");
     app.agent.chat.messages.push(Message {
         role: Role::Assistant,
-        text: format!("### 工作树验证\n\n<details open><summary>对照步骤</summary>\n\n1. 获取当前分支\n\n   ~~~sh\n   git branch --show-current\n   ~~~\n\n<details><summary>逐项核对</summary>\n\n> ~~~rust\n{quoted}\n> ~~~\n\n</details>\n\n</details>\n\n保留两个工作目录的核对结果。"),
+        text: format!("### 工作树验证\n\n<details open><summary>对照步骤</summary>\n\n1. 获取当前分支\n\n   ~~~sh\n   git branch --show-current\n   ~~~\n\n<details><summary>逐项核对</summary>\n\n> ~~~rust\n{quoted}\n> ~~~\n\n</details>\n\n</details>\n\n保留两个工作目录的核对结果。").into(),
     });
     paint(&mut app);
     assert_eq!(headers(&app), [(0, true), (1, false)]);

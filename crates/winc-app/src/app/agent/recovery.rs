@@ -14,7 +14,6 @@ pub(super) struct Recovery {
     /// Rows whose approved operations have a result, and the one still outstanding.
     pub(super) effects: Vec<usize>,
     pub(super) pending: Option<usize>,
-    pub(super) native: Option<codex::NativeRecovery>,
     pub(super) review_baseline: Option<String>,
 }
 
@@ -73,7 +72,6 @@ impl Recovery {
             notice: None,
             effects: Vec::new(),
             pending: None,
-            native: None,
             review_baseline: None,
         }
     }
@@ -94,12 +92,6 @@ impl Recovery {
             ),
             ("pending", self.pending.map_or(Json::Null, index)),
             (
-                "native",
-                self.native
-                    .as_ref()
-                    .map_or(Json::Null, codex::NativeRecovery::encode),
-            ),
-            (
                 "review_baseline",
                 self.review_baseline
                     .clone()
@@ -112,6 +104,10 @@ impl Recovery {
         let Some(v) = value.filter(|v| **v != Json::Null) else {
             return Ok(None);
         };
+        // Interrupted requests from the retired runtime cannot be resumed by the local engine.
+        if v.get("native").is_some_and(|value| *value != Json::Null) {
+            return Ok(None);
+        }
         let invalid = || {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -159,18 +155,12 @@ impl Recovery {
             .iter()
             .map(|v| v.as_str().map(str::to_owned).ok_or_else(invalid))
             .collect::<Result<_, _>>()?;
-        let native = v
-            .get("native")
-            .filter(|v| **v != Json::Null)
-            .map(|v| codex::NativeRecovery::decode(v).ok_or_else(invalid))
-            .transpose()?;
         Ok(Some(Self {
             start,
             notice,
             effects,
             pending,
             tools,
-            native,
             review_baseline: v
                 .get("review_baseline")
                 .and_then(Json::as_str)
@@ -225,47 +215,6 @@ impl Receipt {
 }
 
 impl AgentChat {
-    pub(super) fn runtime_images(
-        &mut self,
-        root: &Path,
-        images: Vec<PathBuf>,
-        retry: bool,
-    ) -> std::io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
-        if images.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        if winc_backend::is_remote(root) {
-            let cwd = winc_backend::native_lossy(root);
-            if images.iter().any(|p| {
-                !p.starts_with(Path::new(cwd.as_ref()))
-                    || p.components().any(|c| c == Component::ParentDir)
-            }) {
-                return Err(std::io::Error::other("Image outside the SSH workspace"));
-            }
-            return Ok((images.clone(), images));
-        }
-        let store = self.checkpoint_store()?;
-        let names = if retry {
-            images
-        } else {
-            images
-                .iter()
-                .map(|p| store.pin_attachment(root, p))
-                .collect::<Result<_, _>>()?
-        };
-        let paths = names
-            .iter()
-            .map(|name| {
-                if retry {
-                    store.verified_attachment(name)
-                } else {
-                    store.attachment_path(name)
-                }
-            })
-            .collect::<Result<_, _>>()?;
-        Ok((names, paths))
-    }
-
     pub(crate) fn retry_row(&self) -> Option<usize> {
         self.recovery.as_ref()?.notice.filter(|_| !self.running())
     }
@@ -297,7 +246,9 @@ impl AgentChat {
                     key: effect_key(&t.call)?,
                     status: t.status,
                     output: saved_output.unwrap_or(&message.text).to_owned(),
-                    log: log.cloned().map(|log| (log, message.text.clone())),
+                    log: log
+                        .cloned()
+                        .map(|log| (log, message.text.preview().to_owned())),
                 })
             })
             .collect()
@@ -314,7 +265,7 @@ impl AgentChat {
         };
         self.messages.push(Message {
             role: Role::Notice,
-            text,
+            text: text.into(),
         });
     }
 
@@ -335,12 +286,11 @@ impl AgentChat {
         approval: &Approval,
         current: bool,
     ) -> std::io::Result<()> {
-        if self.codex.is_some()
-            || !(mcp::is_tool(&approval.tool)
-                || matches!(
-                    approval.tool.as_str(),
-                    "run_command" | "write_file" | "edit_file"
-                ))
+        if !(mcp::is_tool(&approval.tool)
+            || matches!(
+                approval.tool.as_str(),
+                "run_command" | "write_file" | "edit_file"
+            ))
         {
             return Ok(());
         }
@@ -400,16 +350,11 @@ impl AgentChat {
         } else {
             ToolStatus::Verified
         };
-        message.text = text.clone();
+        message.text = text.clone().into();
         t.history.log = None;
         r.pending = None;
-        if !unapplied || r.native.is_some() {
+        if !unapplied {
             r.effects.push(row);
-        }
-        if r.native.is_some() {
-            self.layout.content_changed(row);
-            self.invalidate_recovered_history();
-            return Ok(());
         }
         let id = t.call.id.clone();
         let fallback = || ChatMessage::new("user", format!("Tool {} result: {text}", t.call.name));
@@ -459,7 +404,7 @@ impl App {
             self.open_prompt(kind, TextField::default());
             return Ok(());
         }
-        let typed = chat.messages[r.start - 1].text.clone();
+        let typed = chat.messages[r.start - 1].text.preview().to_owned();
         self.start_agent_request(typed, true);
         Ok(())
     }

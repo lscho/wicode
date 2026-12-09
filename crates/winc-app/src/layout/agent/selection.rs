@@ -136,7 +136,7 @@ impl HistoryLayout {
         let mut point = None;
         for (&row, laid) in &self.rows {
             let top = self.offsets[row];
-            if !nearest && (y < top || y > top + laid.height) {
+            if laid.loading_body || !nearest && (y < top || y > top + laid.height) {
                 continue;
             }
             for (block, section) in laid.sections.iter().enumerate() {
@@ -215,7 +215,11 @@ impl HistoryLayout {
             if self.groups.at(i).is_some_and(|group| !group.open) {
                 continue;
             }
-            for fragment in selected_fragments(i, self.rows.get(&i)?, selection) {
+            let row = self.rows.get(&i)?;
+            if row.loading_body {
+                return None;
+            }
+            for fragment in selected_fragments(i, row, selection) {
                 if text.len() + fragment.len() + 1 > 8192 {
                     return None;
                 }
@@ -247,6 +251,9 @@ impl HistoryLayout {
                 temp = missing(i, group)?;
                 &temp
             };
+            if row.loading_body {
+                return None;
+            }
             for fragment in selected_fragments(i, row, job.selection) {
                 append_fragment(&mut job.text, fragment);
             }

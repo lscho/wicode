@@ -217,7 +217,7 @@ fn reader_can_switch_chat_tabs_and_page_through_a_virtual_history() {
     app.agent.chat.messages = (0..10_000)
         .map(|i| Message {
             role: MessageRole::Assistant,
-            text: format!("Saved message {i}"),
+            text: format!("Saved message {i}").into(),
         })
         .collect();
     app.agent.chat.input.set_text("Original draft");

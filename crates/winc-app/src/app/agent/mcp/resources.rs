@@ -27,7 +27,7 @@ pub(in crate::app::agent) enum Action {
     },
 }
 
-fn valid_name(name: &str) -> bool {
+pub(in crate::app::agent) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name
@@ -504,7 +504,14 @@ impl App {
         };
         let Role::Tool(tool) = &row.role else { return };
         let server = tool.detail();
-        let Some(data) = Json::parse(&row.text) else {
+        let Ok(text) = self.agent.chat.read_body(row) else {
+            self.notify(
+                crate::app::NoticeKind::Warning,
+                t!("agent-history-body-unavailable").to_owned(),
+            );
+            return;
+        };
+        let Some(data) = Json::parse(&text) else {
             return;
         };
         if let Some((verb, index)) = operation
@@ -562,6 +569,6 @@ impl App {
             .messages
             .iter()
             .find(|row| owns_link(row, &link))?;
-        resource_text(&Json::parse(&row.text)?)
+        resource_text(&Json::parse(&self.agent.chat.read_body(row).ok()?)?)
     }
 }

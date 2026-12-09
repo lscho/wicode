@@ -111,28 +111,11 @@ impl App {
         } else {
             None
         };
-        let mut next = if fork {
+        let next = if fork {
             self.agent.chat.fork()
         } else {
             self.agent.chat.sibling()
         };
-        if !fork {
-            next.codex = self.agent.chat.codex.clone().map(|mut s| {
-                s.thread = None;
-                s.fork = false;
-                s.through = None;
-                s.replay.clear();
-                s.legacy = None;
-                s
-            });
-            if next.codex.is_none()
-                && self
-                    .agent_service()
-                    .is_some_and(|service| service.provider.is_none() && service.model().is_none())
-            {
-                next.codex = Some(Default::default());
-            }
-        }
         self.create_chat_checkout(revision, source, next)
     }
 
@@ -481,7 +464,7 @@ impl App {
             if let Some(row) = chat.running_tool(&id.to_string())
                 && let Role::Tool(tool) = &mut row.role
             {
-                row.text = detail.clone();
+                row.text = detail.clone().into();
                 tool.status = if failed {
                     ToolStatus::Failed
                 } else {

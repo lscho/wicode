@@ -8,21 +8,20 @@ use std::sync::mpsc;
 use winc_preview::image::Source;
 
 #[test]
-fn builtin_submission_keeps_two_versions_of_the_same_attachment() {
-    check_submission(false);
+fn chat_completions_submission_keeps_two_versions_of_an_attachment() {
+    check_submission(winc_config::AiProtocol::ChatCompletions);
 }
 
 #[test]
-#[ignore = "requires installed Codex CLI and a loopback listener"]
-fn native_submission_keeps_two_versions_of_the_same_attachment() {
-    check_submission(true);
+fn responses_submission_keeps_two_versions_of_an_attachment() {
+    check_submission(winc_config::AiProtocol::Responses);
 }
 
-fn model_reply(conn: &mut TcpStream, native: bool) {
+fn model_reply(conn: &mut TcpStream, responses: bool) {
     let item = r#"{"type":"message","id":"response_message","role":"assistant","content":[{"type":"output_text","text":"已核对截图。","annotations":[]}],"status":"completed"}"#;
-    let payload = if native {
+    let payload = if responses {
         format!(
-            "event: response.output_item.done\ndata: {{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{item}}}\n\nevent: response.completed\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"fixture\",\"status\":\"completed\",\"output\":[{item}],\"usage\":{{\"input_tokens\":12,\"output_tokens\":5,\"total_tokens\":17}}}}}}\n\n"
+            "event: response.output_text.delta\ndata: {{\"type\":\"response.output_text.delta\",\"delta\":\"已核对截图。\"}}\n\nevent: response.output_item.done\ndata: {{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{item}}}\n\nevent: response.completed\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"fixture\",\"status\":\"completed\",\"output\":[{item}],\"usage\":{{\"input_tokens\":12,\"output_tokens\":5,\"total_tokens\":17}}}}}}\n\n"
         )
     } else {
         "data: {\"choices\":[{\"delta\":{\"content\":\"已核对截图。\"}}]}\n\ndata: [DONE]\n\n"
@@ -57,7 +56,7 @@ fn rgba(picture: &Picture) -> &[u8] {
     }
 }
 
-fn check_submission(native: bool) {
+fn check_submission(protocol: winc_config::AiProtocol) {
     let project = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
@@ -72,26 +71,21 @@ fn check_submission(native: bool) {
         let mut requests = Vec::new();
         test_server::serve_requests(listener, wait, |conn, body| {
             requests.push(body);
-            model_reply(conn, native);
+            model_reply(conn, protocol == winc_config::AiProtocol::Responses);
         });
         requests
     });
-    if native {
-        fs::write(state.path().join("config.toml"), format!(
-            "model = \"gpt-5.4\"\nmodel_provider = \"fixture\"\n[model_providers.fixture]\nname = \"Loopback\"\nbase_url = \"http://{address}/v1\"\nwire_api = \"responses\"\nsupports_websockets = false\nrequest_max_retries = 0\nstream_max_retries = 0\n[analytics]\nenabled = false\n"
-        )).unwrap();
-    }
     let open = || {
         let mut app = blank_app(true);
         app.store.state_path = Some(state.path().join("state.json"));
         app.open_folder_now(&root);
         app.config.ai_model = Some("fixture".into());
+        app.config.ai_protocol = Some(protocol);
         app.config.ai_base_url = Some(format!("http://{address}/v1"));
         app.config.ai_timeout = Some(10);
         app.format.formatter = winc_editor::format::Formatter::with_vars(vec![
             ("PATH".into(), std::env::var_os("PATH").unwrap()),
             ("HOME".into(), state.path().as_os_str().to_owned()),
-            ("CODEX_HOME".into(), state.path().as_os_str().to_owned()),
             ("HTTP_PROXY".into(), "http://127.0.0.1:1".into()),
             ("HTTPS_PROXY".into(), "http://127.0.0.1:1".into()),
             ("NO_PROXY".into(), "localhost,127.0.0.1".into()),
@@ -100,9 +94,6 @@ fn check_submission(native: bool) {
         app
     };
     let mut app = open();
-    if native {
-        app.new_codex_chat();
-    }
     let session = app.agent.chat.session_id().to_owned();
     let mut rows = Vec::new();
     for (version, bytes) in original.iter().enumerate() {
@@ -111,7 +102,7 @@ fn check_submission(native: bool) {
         let prompt = format!("核对第 {} 次构建的截图 @\"构建 100%.png\"", version + 1);
         app.agent.chat.input.set_text(&prompt);
         app.submit_agent();
-        assert_eq!(app.agent.chat.messages[row].text, prompt);
+        assert_eq!(app.agent.chat.messages[row].text.preview(), prompt);
         assert_eq!(
             app.agent.chat.messages[row].sent_images()[0].source,
             "构建 100%.png"
@@ -136,9 +127,7 @@ fn check_submission(native: bool) {
         let last = body[offset..].split('"').next().unwrap();
         use base64ct::{Base64, Encoding};
         let bytes = Base64::decode_vec(last.split_once(',').unwrap().1).unwrap();
-        if !native {
-            assert_eq!(bytes, original[version]);
-        }
+        assert_eq!(bytes, original[version]);
         let picture = image::load_bytes(&bytes).unwrap();
         assert_eq!(&rgba(&picture)[..4], &colors[version]);
     }
@@ -154,7 +143,7 @@ fn check_submission(native: bool) {
             &colors[version]
         );
     }
-    if !native {
+    if protocol == winc_config::AiProtocol::ChatCompletions {
         shoot_if_asked(&mut app, "agent-history-sent-images");
     }
     tap(&mut app, &HistoryAction::SentImageSource(rows[0], 0));

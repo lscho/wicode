@@ -122,7 +122,6 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             if cancel.is_cancelled() {
                 return;
             }
-            let curl = crate::web::curl();
             let sink = emit.clone();
             let on_delta =
                 std::sync::Arc::new(move |delta: &str| sink(AgentEvent::Delta(delta.to_owned())));
@@ -156,15 +155,34 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     }));
                 }
             });
-            let reply = match ai::stream_tools(
-                &endpoint,
-                &request,
-                &tools,
-                curl,
-                &cancel,
-                on_delta,
-                Some(on_hosted),
-            ) {
+            let request_model = || {
+                ai::stream_tools(
+                    &endpoint,
+                    &request,
+                    &tools,
+                    crate::web::curl(),
+                    &cancel,
+                    on_delta.clone(),
+                    Some(on_hosted.clone()),
+                )
+            };
+            let result = request_model();
+            let result = match result {
+                // curl 7 means the connection could not be established. The model
+                // has not received this request, so it is safe to send it again.
+                Err(
+                    error @ ai::AiError::Send(winc_editor::http::SendError::Curl {
+                        code: Some(7),
+                        ..
+                    }),
+                ) if !cancel.is_cancelled() => {
+                    emit(AgentEvent::ModelRetry(describe_ai_error(&error)));
+                    std::thread::sleep(Duration::from_millis(250));
+                    request_model()
+                }
+                result => result,
+            };
+            let reply = match result {
                 Ok(reply) => reply,
                 Err(error) => {
                     emit(AgentEvent::Failed(describe_ai_error(&error)));
@@ -173,7 +191,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             };
             requests += 1;
             if let Some(n) = reply.tokens {
-                emit(AgentEvent::Usage(n, None));
+                emit(AgentEvent::Usage(n));
             }
             // 优先使用原生调用，兼容只返回文本的模型。
             let (text, calls, native) = if reply.calls.is_empty() {

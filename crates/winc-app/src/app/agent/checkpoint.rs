@@ -191,27 +191,6 @@ impl Store {
         Ok(path)
     }
 
-    /// The runtime accepts a local filename. Pin the bytes that the user actually
-    /// attached so an unaccepted request can be submitted again after an edit.
-    pub(super) fn pin_attachment(&self, root: &Path, path: &Path) -> io::Result<PathBuf> {
-        let rel = path
-            .strip_prefix(root)
-            .map_err(|_| other("Image outside the workspace"))?;
-        let dir = Dir::open_ambient_dir(root, cap_std::ambient_authority())?;
-        let mut options = cap_std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let input = dir.open_with(rel, &options)?;
-        if !input.metadata()?.is_file() || !images::image_file(path) {
-            return Err(other("Expected an image file"));
-        }
-        self.save_attachment(path, input)
-    }
-
     pub(super) fn save_attachment(&self, source: &Path, input: impl Read) -> io::Result<PathBuf> {
         let directory = self.attachment_directory();
         private_dir(&directory)?;

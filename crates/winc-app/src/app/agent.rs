@@ -1,10 +1,5 @@
-//! Project chats, built-in model tools, and Codex runtime events.
-//! Local file tools operate on the project or its isolated checkout. Codex can
-//! also run on a connected SSH host.
-#![allow(
-    clippy::disallowed_methods,
-    reason = "内置文件工具和会话存储访问本地路径，SSH 对话在远端 Codex 中运行"
-)]
+//! Project chats and the local agent tool engine.
+#![allow(clippy::disallowed_methods, reason = "文件工具和会话存储访问本地路径")]
 
 mod activity;
 use activity::ReadKind;
@@ -12,8 +7,6 @@ pub(crate) use activity::{ActivityHistory, ReadCommand, StepKind};
 mod branching;
 mod checkpoint;
 pub(in crate::app) use checkpoint::WorkspaceWrite;
-mod codex;
-pub(crate) use codex::APPROVAL_REVIEW;
 mod commands;
 mod comments;
 pub use comments::DiffCommentAnchor;
@@ -178,7 +171,7 @@ pub(crate) struct Message {
     /// 消息的角色。
     pub(crate) role: Role,
     /// 消息文字。
-    pub(crate) text: String,
+    pub(crate) text: history::text::Text,
 }
 
 /// 消息的角色。
@@ -251,8 +244,6 @@ pub(crate) enum AgentEvent {
     McpTools(Vec<String>),
     McpDiscovery(String),
     McpInventory(String),
-    CommandRead(String, ReadCommand),
-    ChildLinks(String, Vec<codex::children::Link>),
     Delegated {
         call: String,
         snapshot: Arc<delegation::Snapshot>,
@@ -276,29 +267,18 @@ pub(crate) enum AgentEvent {
         wire: ChatMessage,
         output: String,
     },
-    Thread(String),
-    CodexDispatch {
-        tip: Option<codex::Tip>,
-        reply: std::sync::mpsc::Sender<Result<codex::Submission, String>>,
-    },
-    CodexTurnStarted(String),
-    CodexStartRejected,
-    CodexTurnFinished(String),
-    RuntimeRetry(String),
+    ModelRetry(String),
     GoalProgress {
-        thread: Option<String>,
         progress: Option<AgentGoalProgress>,
         report: bool,
     },
     InternalPrompt(ChatMessage),
-    Models(Vec<codex::Model>),
     Sources(Vec<(String, String)>),
-    Usage(usize, Option<usize>),
+    Usage(usize),
     Estimate(usize),
     Compacted(usize, ChatMessage),
     Plan(String),
     ReviewReport(Arc<review::Report>),
-    Patch(String),
     Steered(String),
     Notice(String),
     Failed(String),
@@ -341,7 +321,6 @@ pub(crate) struct AgentState {
     pub(crate) tasks: tasks::TaskList,
     pub(crate) images: images::HistoryImages,
     turn_review: Option<undo::TurnReview>,
-    child_load: Option<codex::children::Load>,
     log_read: Option<logs::ReadRequest>,
     model_loading: Option<model_loading::Loading>,
     pub(in crate::app) remote_task: Option<TaskTarget>,
@@ -361,7 +340,6 @@ impl Default for AgentState {
             tasks: Default::default(),
             images: Default::default(),
             turn_review: None,
-            child_load: None,
             log_read: None,
             model_loading: None,
             remote_task: None,
@@ -387,13 +365,10 @@ pub(crate) struct AgentChat {
     worktree_preview: Option<(String, String)>,
     worktree_result: Option<std::sync::mpsc::Receiver<Result<worktree::Outcome, String>>>,
     handoff_guard: Option<worktree::HandoffGuard>,
-    codex: Option<codex::Session>,
     goal: Option<AgentGoalProgress>,
     goal_commands: Option<std::sync::mpsc::Sender<goals::Request>>,
     child_cancels: BTreeMap<String, Cancel>,
-    codex_models: Vec<codex::Model>,
-    turn_model: Option<String>,
-    pub(crate) usage: Option<(usize, Option<usize>)>,
+    pub(crate) usage: Option<usize>,
     estimate: usize,
     plan_row: Option<usize>,
     patch: String,
@@ -457,7 +432,7 @@ impl Approval {
     }
 
     pub(crate) fn browser_login(&self) -> bool {
-        matches!(self.tool.as_str(), "codex_login" | "mcp_login")
+        self.tool == "mcp_login"
     }
 }
 
@@ -498,12 +473,9 @@ impl Default for AgentChat {
             worktree_preview: None,
             worktree_result: None,
             handoff_guard: None,
-            codex: None,
             goal: None,
             goal_commands: None,
             child_cancels: BTreeMap::new(),
-            codex_models: Vec::new(),
-            turn_model: None,
             usage: None,
             estimate: 0,
             plan_row: None,
@@ -548,7 +520,6 @@ impl AgentChat {
         self.retry_reason = None;
         self.turn_start = self.messages.len();
         self.final_reply = false;
-        self.turn_model = self.codex.as_ref().and_then(|s| s.model.clone());
         self.running = Some((id, cancel.clone()));
         (id, cancel)
     }
@@ -582,8 +553,7 @@ impl AgentChat {
         if let Some((_, cancel)) = self.running.take() {
             cancel.cancel();
         }
-        if self.codex.is_none()
-            && self.goal_commands.is_some()
+        if self.goal_commands.is_some()
             && let Some(goal) = &mut self.goal
         {
             goal.pause();
@@ -609,7 +579,7 @@ impl AgentChat {
         if let Some(i) = self.streaming.take()
             && let Some(row) = self.messages.get_mut(i)
         {
-            row.text = visible_text(&row.text, true);
+            row.text = visible_text(&row.text, true).into();
             row.role = Role::Partial;
             self.layout.content_changed(i);
         }
@@ -890,6 +860,7 @@ fn execute(
                 checkpoint::observe(&files.root, files.store.as_ref(), cancel, emit, || {
                     winc_editor::shell::run_agent_command(
                         shell,
+                        &files.root,
                         &cwd,
                         &command,
                         timeout,

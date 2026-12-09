@@ -230,34 +230,6 @@ fn url_consent_records_the_domain_and_distinguishes_decline_cancel_and_completio
 }
 
 #[test]
-fn codex_extended_forms_keep_the_json_entry_path() {
-    for mode in ["openai/form", "openaiForm"] {
-        let params = Json::object([
-            ("mode", text(mode)),
-            ("serverName", text("runtime")),
-            ("message", text("Extra options")),
-            (
-                "requestedSchema",
-                Json::parse(r#"{"type":"object","properties":{"input":{"type":"object"}}}"#)
-                    .unwrap(),
-            ),
-        ]);
-        let result = native(&params, true, &|request| {
-            let request = request.elicitation.unwrap();
-            assert!(request.takes_text());
-            assert!(matches!(request.kind, Kind::JsonForm(_)));
-            Decision::Text(r#"{"input":{"enabled":true}}"#.into())
-        });
-        assert_eq!(value(&result, "action"), Some("accept"));
-        assert_eq!(
-            result.get("content").unwrap().compact(),
-            r#"{"input":{"enabled":true}}"#
-        );
-        assert!(request(&params, true, false, None, &|s| s).is_none());
-    }
-}
-
-#[test]
 fn a_long_browser_address_can_be_reviewed_before_any_navigation() {
     let mut app = blank_app(true);
     app.show_agent_tab();

@@ -7,7 +7,7 @@ use tempfile::tempdir;
 fn user(text: &str) -> Message {
     Message {
         role: Role::User,
-        text: text.to_owned(),
+        text: text.to_owned().into(),
     }
 }
 

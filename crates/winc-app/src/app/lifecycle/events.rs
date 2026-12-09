@@ -596,7 +596,7 @@ impl App {
             | UserEvent::AgentWorktreeReady(_)
             | UserEvent::AgentSearchReady(_)
             | UserEvent::AgentLogRead(_)
-            | UserEvent::AgentLogSearchReady
+            | UserEvent::AgentHistoryDataReady
             | UserEvent::AgentModelHistoryReady(_)
             | UserEvent::AiKeySaved(_)
             | UserEvent::RemoteConnected
@@ -801,7 +801,6 @@ impl App {
             UserEvent::ImageReady => self.poll_images(),
             UserEvent::Terminal => self.poll_terminal(),
             UserEvent::AgentUpdate(id, event) => self.agent_update(id, *event),
-            UserEvent::AgentChildReady(id, result) => self.agent_child_ready(id, result),
             UserEvent::AgentApproval(id, ticket, request) => {
                 self.agent_approval(id, ticket, *request);
             }

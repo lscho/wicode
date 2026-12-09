@@ -77,6 +77,7 @@ pub(crate) struct Row {
     pub(crate) key: u64,
     pub(crate) height: f32,
     pub(crate) sections: Vec<Section>,
+    pub(crate) loading_body: bool,
     /// A failed image uses alternative text, a loading image has zero dimensions.
     pub(crate) images: Vec<(std::path::PathBuf, Option<(u32, u32)>)>,
     pub(crate) match_y: Option<f32>,
@@ -91,6 +92,7 @@ enum Anchor {
 pub(crate) struct HistoryLayout {
     pub(crate) rows: BTreeMap<usize, Row>,
     pub(crate) groups: ToolGroups,
+    pub(crate) bodies: crate::app::agent::history::text::Cache,
     // Extents include the gap below a visible row. Previously visited rows keep
     // their measured extent even after their Markdown drawing items are evicted.
     extents: Vec<f32>,
@@ -129,7 +131,6 @@ impl HistoryLayout {
     pub(crate) fn prepare(
         &mut self,
         messages: &[crate::app::agent::Message],
-        native: bool,
         view: f32,
         scroll: f32,
         previous_max: f32,
@@ -156,8 +157,7 @@ impl HistoryLayout {
         };
         let mut dirty = self.extents.len().min(count);
         self.extents.resize(count, ESTIMATE);
-        self.groups
-            .refresh(messages, native, &mut self.extents, &mut dirty);
+        self.groups.refresh(messages, &mut self.extents, &mut dirty);
         let index = index.min(count);
         let index = self
             .groups

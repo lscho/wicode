@@ -79,53 +79,6 @@ pub(super) fn ask(
     }
 }
 
-pub(super) fn runtime(
-    params: &Json,
-    ours: bool,
-    emit: &dyn Fn(AgentEvent),
-    respond: &dyn Fn(ApprovalRequest) -> Decision,
-) -> Json {
-    let mut answers = BTreeMap::new();
-    if ours {
-        for question in params
-            .get("questions")
-            .and_then(Json::as_array)
-            .unwrap_or(&[])
-        {
-            if question.get("isSecret").and_then(Json::as_bool) == Some(true) {
-                continue;
-            }
-            let Some(key) = question
-                .get("id")
-                .and_then(Json::as_str)
-                .filter(|s| !s.is_empty())
-            else {
-                continue;
-            };
-            let id = format!("question-{}", NEXT_TICKET.fetch_add(1, Ordering::Relaxed));
-            emit(AgentEvent::Started(ai::ToolCall {
-                id: id.clone(),
-                name: "request_user_input".into(),
-                arguments: question.compact(),
-            }));
-            let (status, output) = ask(&id, question, respond);
-            if status == ToolStatus::Done {
-                answers.insert(
-                    key.to_owned(),
-                    Json::object([("answers", Json::Array(vec![Json::String(output.clone())]))]),
-                );
-            }
-            emit(AgentEvent::Result {
-                id,
-                status,
-                wire: ChatMessage::new("assistant", ""),
-                output,
-            });
-        }
-    }
-    Json::object([("answers", Json::Object(answers))])
-}
-
 impl AgentChat {
     pub(super) fn restore_question_draft(&mut self) {
         if let Some(draft) = self.reply_draft.take() {

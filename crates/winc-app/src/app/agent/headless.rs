@@ -8,8 +8,6 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let mut config_path = None;
     let mut json = false;
     let mut approve = false;
-    let mut use_codex = false;
-    let mut session = codex::Session::default();
     let mut root = std::env::current_dir().map_err(|e| e.to_string())?;
     let mut prompt = Vec::new();
     let mut args = args.peekable();
@@ -21,30 +19,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             }
             Some("--json") => json = true,
             Some("--interactive") => approve = true,
-            Some("--codex") => use_codex = true,
-            Some("--resume" | "--fork") => {
-                if session.thread.is_some() {
-                    return Err("Choose one Codex thread".into());
-                }
-                session.fork = arg == "--fork";
-                session.thread = Some(
-                    args.next()
-                        .and_then(|v| v.into_string().ok())
-                        .filter(|s| !s.is_empty())
-                        .ok_or("Missing Codex thread ID")?,
-                );
-                use_codex = true;
-            }
             Some("--config") => {
                 config_path = Some(PathBuf::from(args.next().ok_or("Missing --config path")?))
-            }
-            Some("--last-turn") => {
-                session.through = Some(
-                    args.next()
-                        .and_then(|v| v.into_string().ok())
-                        .filter(|v| !v.is_empty())
-                        .ok_or("Missing Codex turn ID")?,
-                );
             }
             Some("--cwd") => root = PathBuf::from(args.next().ok_or("Missing --cwd path")?),
             Some("--") => {
@@ -56,9 +32,6 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             }
             _ => prompt.push(arg.to_string_lossy().into_owned()),
         }
-    }
-    if session.through.is_some() && !session.fork {
-        return Err("--last-turn requires --fork THREAD_ID".into());
     }
     let mut prompt = prompt.join(" ");
     if prompt.is_empty() || prompt == "-" {
@@ -151,31 +124,22 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             AgentEvent::Delegated { snapshot, .. } => {
                 ("child_state", snapshot.wire(true).compact())
             }
-            AgentEvent::GoalProgress {
-                thread,
-                progress,
-                report,
-            } => {
-                if thread.is_none()
-                    && progress
-                        .as_ref()
-                        .is_some_and(|p| matches!(p.status.as_str(), "blocked" | "budgetLimited"))
+            AgentEvent::GoalProgress { progress, report } => {
+                if progress
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.status.as_str(), "blocked" | "budgetLimited"))
                 {
                     errors.store(true, Ordering::Relaxed);
                 }
                 if json {
-                    let goal = progress.as_ref().map_or(Json::Null, |goal| {
-                        goal.encode(thread.as_deref().unwrap_or_default())
-                    });
+                    let goal = progress.as_ref().map_or(Json::Null, |goal| goal.encode(""));
                     println!(
                         "{}",
                         Json::object([("event", Json::String("goal".into())), ("data", goal)])
                             .compact()
                     );
                 }
-                if !report
-                    && (json || thread.is_some() || progress.as_ref().is_none_or(|p| p.active()))
-                {
+                if !report && (json || progress.as_ref().is_none_or(|p| p.active())) {
                     return;
                 }
                 (
@@ -209,11 +173,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 }
                 ("answer", report.text(false))
             }
-            AgentEvent::RuntimeRetry(s) => ("retry", s),
-            AgentEvent::Usage(n, _) => ("tokens", n.to_string()),
-            AgentEvent::Patch(s) => ("diff", s),
-            AgentEvent::Thread(id) => ("thread", id),
-            AgentEvent::CodexTurnFinished(id) => ("turn", id),
+            AgentEvent::ModelRetry(s) => ("retry", s),
+            AgentEvent::Usage(n) => ("tokens", n.to_string()),
             AgentEvent::Changed(c) => ("changed", c.path),
             AgentEvent::Done => ("done", String::new()),
             _ => return,
@@ -234,7 +195,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         } else if kind == "answer" {
             println!("{value}");
         } else if kind == "retry" {
-            eprintln!("{} {value}", t!("agent-runtime-retrying"));
+            eprintln!("{} {value}", t!("agent-model-retrying"));
         } else if matches!(kind, "error" | "mcp_warning") {
             eprintln!("{value}");
         }
@@ -246,7 +207,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         if !approve {
             return Decision::Deny;
         }
-        if !use_codex && scope.approves(&request.tool, request.edit.as_deref()) {
+        if scope.approves(&request.tool, request.edit.as_deref()) {
             eprintln!(
                 "{} · {}",
                 t!("agent-permissions-auto-approved"),
@@ -329,14 +290,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let cancel = Cancel::default();
     let shell = Shell::default();
     let web = prompt.starts_with("/web ");
-    let (action, review) = review::route(use_codex, codex::action(prompt.trim())?);
-    if matches!(
-        action,
-        Some(codex::Action::Account(codex::AccountMode::Login))
-    ) {
-        return Err(t!("agent-account-login-desktop").to_owned());
-    }
-    if matches!(action, Some(codex::Action::McpLogin(_))) {
+    let (action, review) = review::split_request(commands::request(prompt.trim())?);
+    if matches!(action, Some(commands::Request::McpLogin(_))) {
         return Err(t!("agent-mcp-login-desktop").to_owned());
     }
     let prompt = if let Some(task) = prompt.strip_prefix("/plan ") {
@@ -346,156 +301,125 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     } else {
         prompt
     };
-    if use_codex {
-        if config_path.is_some() {
-            return Err(
-                "--config selects a Winc provider. Codex uses its own configuration.".into(),
-            );
+    let goal = match &action {
+        Some(commands::Request::Goal(request @ goals::Request::Set { .. })) => {
+            Some(AgentGoalProgress::start_builtin(request, None)?)
         }
-        let action = if web {
-            Some(codex::Action::Web)
-        } else {
-            action
-        };
-        if let Err(e) = (codex::Turn {
-            session,
-            root,
-            prompt,
-            images: Vec::new(),
-            scope,
+        Some(commands::Request::Goal(goals::Request::Status)) => {
+            emit(AgentEvent::GoalProgress {
+                progress: None,
+                report: true,
+            });
+            emit(AgentEvent::Done);
+            return Ok(());
+        }
+        Some(commands::Request::Goal(_)) => return Err(t!("agent-goal-cli-desktop").to_owned()),
+        _ => None,
+    };
+    let config = match config_path {
+        Some(path) => {
+            let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let (config, problems) = winc_config::Config::parse(&source);
+            if !problems.is_empty() {
+                return Err(problems.join("\n"));
+            }
+            config
+        }
+        None => winc_config::Config::load().0,
+    };
+    let external = mcp::Plan::new(&config.ai_mcp_servers, Some(&root));
+    if let Some(action) = mcp::Action::from(action.as_ref()) {
+        let result = external.run_action(
             action,
-            tracking: None,
-            goal_commands: None,
-            native_review: None,
-        })
-        .run(&shell, &cancel, rx, &emit, &ask, None)
-        {
-            emit(AgentEvent::Notice(e));
+            Some(&root),
+            permissions::Scope::new(profile, false),
+            &shell,
+            &cancel,
+            &emit,
+            &ask,
+            None,
+        );
+        emit(AgentEvent::Done);
+        return result;
+    }
+    let service = config
+        .ai_project_service(Some(&project))
+        .ok_or_else(|| t!("agent-not-configured").to_owned())?;
+    let mut endpoint =
+        Endpoint::from_service(service).ok_or_else(|| t!("agent-not-configured").to_owned())?;
+    crate::credentials::unlock_ai_key(&mut endpoint, service.key_reference())?;
+    if let Some(target) = review {
+        let result = review::Request::new(target, config.git_path)
+            .run(&endpoint, &root, &shell, &cancel, &rx, &emit);
+        if let Err(e) = &result {
+            emit(AgentEvent::Failed(e.clone()));
         }
         emit(AgentEvent::Done);
-    } else {
-        let goal = match &action {
-            Some(codex::Action::Goal(request @ goals::Request::Set { .. })) => {
-                Some(AgentGoalProgress::start_builtin(request, None)?)
-            }
-            Some(codex::Action::Goal(goals::Request::Status)) => {
-                emit(AgentEvent::GoalProgress {
-                    thread: None,
-                    progress: None,
-                    report: true,
-                });
-                emit(AgentEvent::Done);
-                return Ok(());
-            }
-            Some(codex::Action::Goal(_)) => return Err(t!("agent-goal-cli-desktop").to_owned()),
-            _ => None,
-        };
-        let config = match config_path {
-            Some(path) => {
-                let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-                let (config, problems) = winc_config::Config::parse(&source);
-                if !problems.is_empty() {
-                    return Err(problems.join("\n"));
-                }
-                config
-            }
-            None => winc_config::Config::load().0,
-        };
-        let external = mcp::Plan::new(&config.ai_mcp_servers, Some(&root));
-        if let Some(action) = mcp::Action::from(action.as_ref()) {
-            let result = external.run_action(
-                action,
-                Some(&root),
-                permissions::Scope::new(profile, false),
-                &shell,
-                &cancel,
-                &emit,
-                &ask,
-                None,
-            );
-            emit(AgentEvent::Done);
-            return result;
-        }
-        let service = config
-            .ai_project_service(Some(&project))
-            .ok_or_else(|| t!("agent-not-configured").to_owned())?;
-        let mut endpoint =
-            Endpoint::from_service(service).ok_or_else(|| t!("agent-not-configured").to_owned())?;
-        crate::credentials::unlock_ai_key(&mut endpoint, service.key_reference())?;
-        if let Some(target) = review {
-            let result = review::Request::new(target, config.git_path)
-                .run(&endpoint, &root, &shell, &cancel, &rx, &emit);
-            if let Err(e) = &result {
-                emit(AgentEvent::Failed(e.clone()));
-            }
-            emit(AgentEvent::Done);
-            return result;
-        }
-        if action.is_some() && goal.is_none()
-            || web && endpoint.protocol != winc_config::AiProtocol::Responses
-        {
-            return Err(t!("agent-runtime-required").to_owned());
-        }
-        let mut tools = tool_defs();
-        tools.extend(delegation::definitions());
-        if !approve {
-            tools.retain(|t| t.name != "request_user_input");
-        }
-        tools.retain(|t| scope.permits_tool(&t.name));
-        if goal.is_some() {
-            tools.push(goals::builtin::definition());
-        }
-        if web {
-            tools.push(ToolDef {
-                name: "web_search".into(),
-                description: "Search the web".into(),
-                schema: Json::Null,
-            });
-        }
-        let mut instructions = system_prompt(locale(), Some(&root), None, &tools);
-        let files = Files::open(&root, Buffers::new())?;
-        for (p, text) in context::guidance(&files, Path::new(".")) {
-            instructions.push_str(&format!(
-                "\n{}:\n{}",
-                p.display(),
-                text.chars().take(12000).collect::<String>()
-            ));
-        }
-        let prompt = goal.as_ref().map_or(prompt, |p| p.instruction(false));
-        let history = vec![
-            ChatMessage::new("system", instructions),
-            ChatMessage::new("user", prompt),
-        ];
-        let (_controls, commands) = std::sync::mpsc::channel();
-        let goal = goal.map(|progress| {
-            emit(AgentEvent::GoalProgress {
-                thread: None,
-                progress: Some(progress.clone()),
-                report: false,
-            });
-            goals::builtin::Run::new(progress, commands)
-        });
-        agent_job(
-            job::Job {
-                endpoint,
-                history,
-                root: Some(root),
-                buffers: Buffers::new(),
-                store: None,
-                shell,
-                tools,
-                mcp: external,
-                scope,
-                receipts: Vec::new(),
-                goal,
-                delegation: delegation::Context::default(),
-                cancel,
-                steering: rx,
-            },
-            emit,
-            ask,
-        );
+        return result;
     }
+    if action.is_some() && goal.is_none()
+        || web && endpoint.protocol != winc_config::AiProtocol::Responses
+    {
+        return Err(t!("agent-web-provider").to_owned());
+    }
+    let mut tools = tool_defs();
+    tools.extend(delegation::definitions());
+    if !approve {
+        tools.retain(|t| t.name != "request_user_input");
+    }
+    tools.retain(|t| scope.permits_tool(&t.name));
+    if goal.is_some() {
+        tools.push(goals::builtin::definition());
+    }
+    if web {
+        tools.push(ToolDef {
+            name: "web_search".into(),
+            description: "Search the web".into(),
+            schema: Json::Null,
+        });
+    }
+    let mut instructions = system_prompt(locale(), Some(&root), None, &tools);
+    let files = Files::open(&root, Buffers::new())?;
+    for (p, text) in context::guidance(&files, Path::new(".")) {
+        instructions.push_str(&format!(
+            "\n{}:\n{}",
+            p.display(),
+            text.chars().take(12000).collect::<String>()
+        ));
+    }
+    let prompt = goal.as_ref().map_or(prompt, |p| p.instruction(false));
+    let history = vec![
+        ChatMessage::new("system", instructions),
+        ChatMessage::new("user", prompt),
+    ];
+    let (_controls, commands) = std::sync::mpsc::channel();
+    let goal = goal.map(|progress| {
+        emit(AgentEvent::GoalProgress {
+            progress: Some(progress.clone()),
+            report: false,
+        });
+        goals::builtin::Run::new(progress, commands)
+    });
+    agent_job(
+        job::Job {
+            endpoint,
+            history,
+            root: Some(root),
+            buffers: Buffers::new(),
+            store: None,
+            shell,
+            tools,
+            mcp: external,
+            scope,
+            receipts: Vec::new(),
+            goal,
+            delegation: delegation::Context::default(),
+            cancel,
+            steering: rx,
+        },
+        emit,
+        ask,
+    );
     if failed.load(Ordering::Relaxed) {
         Err("Agent task failed".into())
     } else {

@@ -47,7 +47,6 @@ fn cold_process_restores_large_command_history() {
         app.store.state_path = Some(fixture.join("state.json"));
         app.open_folder_now(&project);
         let chat = &mut app.agent.chat;
-        chat.codex = Some(codex::Session::default());
         chat.messages.push(Message {
             role: Role::User,
             text: "Check the project".into(),

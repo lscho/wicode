@@ -33,13 +33,12 @@ impl AgentChat {
                 | AgentEvent::Started(_)
                 | AgentEvent::McpStarted(..)
                 | AgentEvent::Plan(_)
-                | AgentEvent::CodexTurnFinished(_)
                 | AgentEvent::Failed(_)
         ) {
             self.retry_reason = None;
         }
         match event {
-            AgentEvent::RuntimeRetry(reason) => self.retry_reason = Some(reason),
+            AgentEvent::ModelRetry(reason) => self.retry_reason = Some(reason),
             AgentEvent::FilesReady => self.read_file_events(),
             AgentEvent::Delta(text) => {
                 if let Some(i) = self.streaming {
@@ -51,7 +50,7 @@ impl AgentChat {
                     self.streaming = Some(self.messages.len());
                     self.messages.push(Message {
                         role: Role::Assistant,
-                        text,
+                        text: text.into(),
                     });
                 }
             }
@@ -66,7 +65,7 @@ impl AgentChat {
                 self.wire.push(ChatMessage::new("assistant", &text));
                 self.messages.push(Message {
                     role: Role::Review(report),
-                    text,
+                    text: text.into(),
                 });
                 self.final_reply = true;
                 self.recovery = None;
@@ -93,89 +92,34 @@ impl AgentChat {
                         }
                     } else {
                         self.layout.content_changed(at);
-                        self.messages[at].text = text;
+                        self.messages[at].text = text.into();
                     }
                 } else if !text.is_empty() {
                     self.messages.push(Message {
                         role: Role::Assistant,
-                        text,
+                        text: text.into(),
                     });
                 }
                 self.wire.push(message);
             }
-            AgentEvent::Thread(thread) => {
-                if let Some(session) = &mut self.codex {
-                    if session.thread.as_deref() != Some(&thread) {
-                        self.goal = None;
-                    }
-                    session.thread = Some(thread);
-                    session.fork = false;
-                    session.through = None;
-                    session.replay.clear();
-                    session.legacy = None;
-                }
-            }
-            AgentEvent::GoalProgress {
-                thread,
-                progress,
-                report,
-            } => {
-                let owns_goal = match &self.codex {
-                    Some(session) => !session.fork && session.thread == thread,
-                    None => thread.is_none(),
-                };
-                if owns_goal {
-                    self.goal = progress;
-                    if report {
-                        self.report_goal();
-                    }
+            AgentEvent::GoalProgress { progress, report } => {
+                self.goal = progress;
+                if report {
+                    self.report_goal();
                 }
             }
             AgentEvent::InternalPrompt(message) => {
                 self.append_sources();
                 self.wire.push(message);
             }
-            AgentEvent::CodexDispatch { .. } | AgentEvent::SymbolQuery(_) => {} // Routed by the window.
-            AgentEvent::CodexTurnStarted(turn) => {
-                if let Some(sent) = self
-                    .recovery
-                    .as_mut()
-                    .and_then(|r| r.native.as_mut())
-                    .and_then(|n| n.sent.as_mut())
-                {
-                    sent.turn = Some(turn);
-                }
-            }
-            AgentEvent::CodexStartRejected => {
-                if let Some(native) = self.recovery.as_mut().and_then(|r| r.native.as_mut()) {
-                    native.start_rejected();
-                }
-            }
-            AgentEvent::CodexTurnFinished(turn) => self.record_codex_boundary(turn),
+            AgentEvent::SymbolQuery(_) => {} // Routed by the window.
             AgentEvent::Sources(sources) => self.sources.extend(sources),
-            AgentEvent::Models(models) => {
-                self.codex_models = models;
-                let supported = self.codex_model().map(|model| &model.efforts);
-                let reset = supported.is_some_and(|levels| {
-                    self.codex
-                        .as_ref()
-                        .and_then(|session| session.effort.as_ref())
-                        .is_some_and(|effort| !levels.contains(effort))
-                });
-                if let Some(session) = &mut self.codex
-                    && reset
-                {
-                    session.effort = None;
-                }
-            }
             AgentEvent::Estimate(tokens) => {
                 self.estimate = tokens;
                 self.usage = None;
             }
-            AgentEvent::Usage(tokens, limit) => {
-                if self.codex.as_ref().and_then(|s| s.model.as_ref()) == self.turn_model.as_ref() {
-                    self.usage = Some((tokens, limit));
-                }
+            AgentEvent::Usage(tokens) => {
+                self.usage = Some(tokens);
             }
             AgentEvent::Compacted(prefix, summary) => {
                 if prefix > 0 && prefix <= self.wire.len() {
@@ -184,7 +128,6 @@ impl AgentChat {
                     self.estimate = self.wire.iter().map(transcript::cost).sum();
                 }
             }
-            AgentEvent::Patch(patch) => self.patch = patch,
             AgentEvent::Steered(text) => {
                 if let Some(at) = self.pending.iter().position(|s| s == &text) {
                     self.pending.remove(at);
@@ -193,7 +136,7 @@ impl AgentChat {
                 self.wire.push(ChatMessage::new("user", &text));
                 self.messages.push(Message {
                     role: Role::User,
-                    text,
+                    text: text.into(),
                 });
             }
             AgentEvent::Plan(text) => {
@@ -201,12 +144,12 @@ impl AgentChat {
                     self.layout.content_changed(i);
                 }
                 if let Some(row) = self.plan_row.and_then(|i| self.messages.get_mut(i)) {
-                    row.text = text;
+                    row.text = text.into();
                 } else {
                     self.plan_row = Some(self.messages.len());
                     self.messages.push(Message {
                         role: Role::Assistant,
-                        text,
+                        text: text.into(),
                     });
                 }
             }
@@ -224,12 +167,12 @@ impl AgentChat {
                 if let Some(message) = self.running_tool(&id) {
                     if matches!(&message.role, Role::Tool(tool) if tool.history.mcp.is_some() || tool.call.name == resources::WATCH)
                     {
-                        message.text = text;
+                        message.text = text.into();
                     } else {
                         message.text.push_str(&text);
                     }
                     if message.text.len() > FILE_LIMIT {
-                        message.text = truncate(&message.text);
+                        message.text = truncate(&message.text).into();
                     }
                 }
             }
@@ -241,31 +184,13 @@ impl AgentChat {
                 {
                     self.layout.content_changed(i);
                     let message = &mut self.messages[i];
-                    message.text = preview;
+                    message.text = preview.into();
                     if let Role::Tool(tool) = &mut message.role {
                         tool.history.log = record.map(Arc::new);
                     }
                 }
             }
             AgentEvent::CommandResult(_) => unreachable!("normalized at the event boundary"),
-            AgentEvent::CommandRead(id, read) => {
-                if let Some(Message {
-                    role: Role::Tool(tool),
-                    ..
-                }) = self.running_tool(&id)
-                {
-                    tool.history.command_read = Some(read);
-                }
-            }
-            AgentEvent::ChildLinks(id, links) => {
-                if let Some(Message {
-                    role: Role::Tool(tool),
-                    ..
-                }) = self.running_tool(&id)
-                {
-                    tool.history.children = links;
-                }
-            }
             AgentEvent::Delegated {
                 call,
                 snapshot,
@@ -281,7 +206,7 @@ impl AgentChat {
                         expanded: false,
                         history: Default::default(),
                     }),
-                    text: String::new(),
+                    text: String::new().into(),
                 };
                 if let Some(at) = before_answer {
                     self.messages.insert(at, row);
@@ -315,7 +240,7 @@ impl AgentChat {
                             ..Default::default()
                         },
                     }),
-                    text: String::new(),
+                    text: String::new().into(),
                 });
             }
             AgentEvent::McpTools(tools) => {
@@ -336,7 +261,7 @@ impl AgentChat {
             }
             AgentEvent::McpInventory(text) => self.messages.push(Message {
                 role: Role::Assistant,
-                text,
+                text: text.into(),
             }),
             AgentEvent::Result {
                 id,
@@ -370,13 +295,13 @@ impl AgentChat {
                             message.text = truncate(&format!(
                                 "{}\n{output}",
                                 message.text.trim_end_matches('\n')
-                            ));
+                            )).into();
                         }
                     } else {
-                        message.text = output;
+                        message.text = output.into();
                     }
                 }
-                if self.codex.is_none() && (wire.role == "tool" || wire.tool_call_id.is_some()) {
+                if wire.role == "tool" || wire.tool_call_id.is_some() {
                     self.wire.push(wire);
                 }
             }
@@ -385,15 +310,14 @@ impl AgentChat {
             | AgentEvent::McpDiscovery(text) => {
                 self.messages.push(Message {
                     role: Role::Notice,
-                    text,
+                    text: text.into(),
                 });
             }
             AgentEvent::Failed(text) => self.record_failure(text),
             AgentEvent::Done => {
                 self.read_file_events();
                 self.file_events = None;
-                if self.codex.is_none()
-                    && self.goal_commands.is_some()
+                if self.goal_commands.is_some()
                     && let Some(goal) = &mut self.goal
                     && goal.active()
                     && !self
@@ -434,14 +358,17 @@ impl AgentChat {
         if let Some(Message {
             role: Role::Assistant,
             text,
-        }) = self.messages.last_mut()
+        }) = self
+            .messages
+            .last_mut()
+            .filter(|row| row.text.object().is_none())
         {
             text.push_str("\n\n");
             text.push_str(&section);
         } else {
             self.messages.push(Message {
                 role: Role::Assistant,
-                text: section,
+                text: section.into(),
             });
         }
     }

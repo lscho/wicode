@@ -1,18 +1,14 @@
-//! Approved editor-agent commands run through the installed Codex OS sandbox.
+//! Platform isolation for commands approved in the project agent.
 use super::*;
+use winc_i18n::t;
 
-const FILESYSTEM: &str = r#"":minimal"="read",":workspace_roots"={"."="write",".git"="read",".codex"="read",".agents"="read"}"#;
-// Seatbelt's minimal platform policy can allow writes in shared temporary directories.
-const TEMPORARY_READ: &str = if cfg!(target_os = "macos") {
-    r#",":tmpdir"="read",":slash_tmp"="read","/private/var/tmp"="read""#
-} else {
-    r#",":tmpdir"="read",":slash_tmp"="read""#
-};
+#[cfg(target_os = "macos")]
+const PROTECTED: [&str; 3] = [".git", ".agents", ".winc"];
 
 /// Filesystem and network policy for a reviewed Agent command.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum AgentCommandPolicy {
-    /// Retain the default platform directories and block command network access.
+    /// Allow workspace writes and a private temporary directory with network access disabled.
     #[default]
     Default,
     /// Limit writes to the workspace, including when it sits in a temporary directory.
@@ -20,7 +16,7 @@ pub enum AgentCommandPolicy {
         /// Whether sandboxed commands may connect to the network.
         network_access: bool,
     },
-    /// Use the runtime's full-access profile after the user enables it for the project.
+    /// Run with the user's permissions after explicit approval or project configuration.
     FullAccess,
 }
 
@@ -31,8 +27,13 @@ pub enum AgentCommandPolicy {
 ///
 /// A missing sandbox, unsupported policy, cancellation, spawn failure, and timeout are returned
 /// to the caller. A nonzero guest exit status is preserved in the output.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The workspace boundary and command directory are distinct."
+)]
 pub fn run_agent_command(
     shell: &Shell,
+    workspace: &Path,
     dir: &Path,
     script: &str,
     timeout: Duration,
@@ -40,10 +41,41 @@ pub fn run_agent_command(
     policy: AgentCommandPolicy,
     log: Arc<dyn Fn(String) + Send + Sync>,
 ) -> Result<CommandOutput, String> {
-    let binary = shell
-        .find("codex")
-        .ok_or("Codex CLI is required for sandboxed commands. Install it and reopen Winc.")?;
-    let mut cmd = Command::new(binary);
+    let workspace = workspace
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let dir = dir.canonicalize().map_err(|error| error.to_string())?;
+    if !dir.starts_with(&workspace) {
+        return Err(t!("agent-shell-outside-workspace").to_owned());
+    }
+    let private = match policy {
+        AgentCommandPolicy::FullAccess => None,
+        _ => Some(
+            tempfile::Builder::new()
+                .prefix("winc-command-")
+                .tempdir()
+                .map_err(|error| error.to_string())?,
+        ),
+    };
+    let temporary = private
+        .as_ref()
+        .map(|dir| dir.path().canonicalize())
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let mut cmd = match (&temporary, policy) {
+        (Some(temporary), policy) => isolation(
+            &workspace,
+            &dir,
+            temporary,
+            matches!(
+                policy,
+                AgentCommandPolicy::Workspace {
+                    network_access: true
+                }
+            ),
+        )?,
+        (None, _) => platform_shell(),
+    };
     cmd.env_clear();
     for (key, value) in shell.vars() {
         if [
@@ -67,29 +99,16 @@ pub fn run_agent_command(
             cmd.env(key, value);
         }
     }
-    cmd.current_dir(dir)
-        .stderr(std::process::Stdio::piped())
-        .args(["sandbox", "--include-managed-config"]);
-    match policy {
-        AgentCommandPolicy::FullAccess => cmd.args(["-P", ":danger-full-access"]),
-        _ => {
-            let (temporary, network_access) = match policy {
-                AgentCommandPolicy::Workspace { network_access } => {
-                    (TEMPORARY_READ, network_access)
-                }
-                _ => ("", false),
-            };
-            let profile = format!(
-                "permissions.winc-editor={{filesystem={{{FILESYSTEM}{temporary}}},network={{enabled={network_access}}}}}"
-            );
-            cmd.args(["-c", &profile, "-P", "winc-editor"])
+    if let Some(temporary) = &temporary {
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            cmd.env(key, temporary);
         }
-    };
-    cmd.arg("-C").arg(dir).arg("--");
+    }
+    cmd.current_dir(&dir).stderr(std::process::Stdio::piped());
     #[cfg(windows)]
-    cmd.args(["cmd.exe", "/D", "/S", "/C", script]);
+    cmd.args(["/D", "/S", "/C", script]);
     #[cfg(not(windows))]
-    cmd.args(["/bin/sh", "-c", script]);
+    cmd.args(["-c", script]);
     let watch = || -> Option<process::Watch> {
         let log = log.clone();
         let pending = Mutex::new(Vec::new());
@@ -117,22 +136,81 @@ pub fn run_agent_command(
     })
 }
 
+fn platform_shell() -> Command {
+    #[cfg(windows)]
+    let program = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let program = "/bin/sh";
+    Command::new(program)
+}
+
+#[cfg(target_os = "macos")]
+fn isolation(
+    workspace: &Path,
+    _dir: &Path,
+    temporary: &Path,
+    network: bool,
+) -> Result<Command, String> {
+    let program = Path::new("/usr/bin/sandbox-exec");
+    if !program.is_file() {
+        return Err(t!("agent-shell-sandbox-unavailable").to_owned());
+    }
+    let mut profile = String::from(
+        r#"(version 1)
+           (allow default)
+           (deny file-write*)
+           (allow file-write* (subpath (param "WORKSPACE")) (subpath (param "SCRATCH")))
+           (allow file-write-data (literal "/dev/null"))
+           (deny file-write* (subpath (param "LOCK_0")) (subpath (param "LOCK_1")) (subpath (param "LOCK_2")))"#,
+    );
+    if !network {
+        profile.push_str("\n(deny network*)");
+    }
+    let mut cmd = Command::new(program);
+    cmd.args(["-p", &profile]);
+    for (key, path) in [("WORKSPACE", workspace), ("SCRATCH", temporary)] {
+        let mut parameter = std::ffi::OsString::from(format!("{key}="));
+        parameter.push(path);
+        cmd.arg("-D").arg(parameter);
+    }
+    for (i, name) in PROTECTED.iter().enumerate() {
+        let mut parameter = std::ffi::OsString::from(format!("LOCK_{i}="));
+        parameter.push(workspace.join(name));
+        cmd.arg("-D").arg(parameter);
+    }
+    cmd.arg("/bin/sh");
+    Ok(cmd)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn isolation(
+    _workspace: &Path,
+    _dir: &Path,
+    _temporary: &Path,
+    _network: bool,
+) -> Result<Command, String> {
+    Err(t!("agent-shell-sandbox-unavailable").to_owned())
+}
+
 #[cfg(all(test, unix))]
 #[test]
 fn compiler_errors_reach_the_live_log_and_the_command_result() {
-    use crate::{test_util::scratch, tools::format::tests::fake_tool};
+    use crate::test_util::scratch;
     let dir = scratch("command-output");
-    fake_tool(&dir, "codex", "echo compiling\necho '编译失败' >&2\nexit 3");
     let shell = Shell::with_vars(vec![("PATH".into(), dir.as_os_str().into())]);
     let log = Arc::new(Mutex::new(String::new()));
     let sink = Arc::clone(&log);
     let output = run_agent_command(
         &shell,
         &dir,
-        "build",
+        &dir,
+        "echo compiling; echo '编译失败' >&2; exit 3",
         Duration::from_secs(10),
         &Cancel::default(),
-        AgentCommandPolicy::Default,
+        AgentCommandPolicy::FullAccess,
         Arc::new(move |text| sink.lock().unwrap().push_str(&text)),
     )
     .unwrap();
@@ -144,9 +222,9 @@ fn compiler_errors_reach_the_live_log_and_the_command_result() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "macos"))]
 #[test]
-#[ignore = "requires the installed Codex CLI, OS sandbox, and a loopback listener"]
+#[ignore = "requires the platform command sandbox and a loopback listener"]
 fn command_network_access_changes_without_broadening_workspace_writes() {
     use std::io::Write;
     use std::net::TcpListener;
@@ -156,13 +234,16 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     let outside = tempfile::tempdir().unwrap();
     let shared = tempfile::tempdir_in("/tmp").unwrap();
     let path = project.path().canonicalize().unwrap();
+    let child = path.join("src");
+    std::fs::create_dir(&child).unwrap();
+    std::fs::create_dir(path.join(".git")).unwrap();
     let outside_file = outside.path().join("outside");
     let shared_file = shared.path().join("outside");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
     let command = format!(
-        "printf sandboxed > inside; printf outside > '{}'; printf outside > '{}'; curl -fsS --noproxy '*' --max-time 3 http://{address}/",
+        "printf sandboxed > ../inside && printf local > here && printf scratch > \"$TMPDIR/result\" || exit 8; printf git > ../.git/protected; printf outside > '{}'; printf outside > '{}'; curl -fsS --noproxy '*' --max-time 3 http://{address}/",
         outside_file.display(),
         shared_file.display(),
     );
@@ -170,6 +251,7 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
         run_agent_command(
             &Shell::default(),
             &path,
+            &child,
             &command,
             Duration::from_secs(10),
             &Cancel::default(),
@@ -190,6 +272,11 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     );
     assert!(!outside_file.exists());
     assert!(!shared_file.exists());
+    assert!(!path.join(".git/protected").exists());
+    assert_eq!(
+        std::fs::read_to_string(child.join("here")).unwrap(),
+        "local"
+    );
     let server = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -222,12 +309,14 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     assert_eq!(allowed.stdout, "network");
     assert!(!outside_file.exists());
     assert!(!shared_file.exists());
+    assert!(!path.join(".git/protected").exists());
     server.join().unwrap();
 
     let script = format!("printf full-access > '{}'", outside_file.display());
     let full = run_agent_command(
         &Shell::default(),
         &path,
+        &child,
         &script,
         Duration::from_secs(10),
         &Cancel::default(),
@@ -240,11 +329,32 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
         std::fs::read_to_string(outside_file).unwrap(),
         "full-access"
     );
+
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let elapsed = Instant::now();
+    let interrupted = run_agent_command(
+        &Shell::default(),
+        &path,
+        &child,
+        "printf starting; /bin/sleep 30; printf late > late",
+        Duration::from_secs(15),
+        &cancel,
+        AgentCommandPolicy::Default,
+        Arc::new(move |output| {
+            if output.contains("starting") {
+                stop.cancel();
+            }
+        }),
+    );
+    assert!(interrupted.is_err() && cancel.is_cancelled());
+    assert!(elapsed.elapsed() < Duration::from_secs(10));
+    assert!(!child.join("late").exists());
 }
 
 /// A local stdio server with the same process-tree cancellation as other editor tools.
 pub struct AgentProcess {
-    /// Child pipes used for the app-server protocol.
+    /// Child pipes used for the stdio protocol.
     pub child: std::process::Child,
     cancel: Cancel,
 }
@@ -278,7 +388,8 @@ impl AgentProcess {
 impl Drop for AgentProcess {
     fn drop(&mut self) {
         self.cancel.finished();
-        // Closing stdin lets App Server flush the completed turn before the next resume.
+        // Give services a brief chance to exit after their pipes close.
+        drop(self.child.stdin.take());
         for _ in 0..10 {
             if self.child.try_wait().is_ok_and(|s| s.is_some()) {
                 return;

@@ -8,7 +8,6 @@ mod evidence;
 use evidence::Evidence;
 mod report;
 pub(crate) use report::Report;
-pub(super) use report::native;
 #[cfg(test)]
 mod tests;
 
@@ -101,7 +100,6 @@ fn baseline(chat: &AgentChat, target: &Target, against: Option<&str>) -> Option<
         Role::Review(report)
             if report.target == *target
                 && report.checkout == checkout(chat)
-                && report.is_native() == chat.codex.is_some()
                 && against.is_none_or(|id| report.id() == id) =>
         {
             Some(report.clone())
@@ -110,13 +108,12 @@ fn baseline(chat: &AgentChat, target: &Target, against: Option<&str>) -> Option<
     })
 }
 
-pub(super) fn route(
-    native: bool,
-    action: Option<codex::Action>,
-) -> (Option<codex::Action>, Option<Target>) {
-    match (native, action) {
-        (false, Some(codex::Action::Review(target))) => (None, Some(target)),
-        (_, action) => (action, None),
+pub(super) fn split_request(
+    request: Option<commands::Request>,
+) -> (Option<commands::Request>, Option<Target>) {
+    match request {
+        Some(commands::Request::Review(target)) => (None, Some(target)),
+        request => (request, None),
     }
 }
 
@@ -158,14 +155,14 @@ impl Request {
             .unwrap_or_default();
         let saved = rows.iter().find_map(|m| match &m.role {
             Role::Tool(t) if t.call.name == "review_changes" && t.status == ToolStatus::Done => {
-                Some((t.call.id.clone(), m.text.clone()))
+                Some((t.call.id.clone(), m.text.preview().to_owned()))
             }
             _ => None,
         });
         let notes = rows
             .iter()
             .filter(|m| m.is_user())
-            .map(|m| m.text.clone())
+            .map(|m| m.text.preview().to_owned())
             .collect();
         let prior = if retry {
             recovery.and_then(|r| r.review_baseline.as_deref())
@@ -283,7 +280,7 @@ impl Request {
                 )
                 .map_err(|e| describe_ai_error(&e))?;
                 if let Some(tokens) = reply.tokens {
-                    emit(AgentEvent::Usage(tokens, None));
+                    emit(AgentEvent::Usage(tokens));
                 }
                 if !reply.calls.is_empty() {
                     return Err(t!("agent-review-invalid-reply").to_owned());
@@ -352,7 +349,7 @@ impl App {
         let (_, report) = self.review_row(id)?;
         let current_checkout = report.checkout == checkout(&self.agent.chat);
         let row = self.agent.chat.messages.iter().find(|m| matches!(&m.role, Role::Tool(t) if t.call.id == id && evidence_tool(&t.call.name) && t.status == ToolStatus::Done))?;
-        let evidence = Evidence::decode(&row.text)?;
+        let evidence = Evidence::decode(&self.agent.chat.read_body(row).ok()?)?;
         let e = evidence.excerpts.get(section)?;
         if line < e.start || line - e.start >= e.text.split('\n').count() {
             return None;

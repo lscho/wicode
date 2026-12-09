@@ -186,13 +186,13 @@ fn a_lost_pseudo_console_stops_input_and_offers_a_restart() {
     show_terminal(&mut app, "$ last screen");
     let log = app.attach_recording_helper(&dir);
     let id = app.terminal.tabs[0].id;
-    app.terminal.tabs[0].process = "codex".into();
+    app.terminal.tabs[0].process = "workspace-cli".into();
 
     // 程序还在运行，但已经够不着：输入不再发出去，关标签时仍然要确认。
     app.terminal_message(FromHelper::Disconnected { tab: id });
     let tab = app.terminal.tab().unwrap();
     assert_eq!(tab.ended, Some(TabEnd::Disconnected));
-    assert_eq!(tab.busy(), Some("codex"));
+    assert_eq!(tab.busy(), Some("workspace-cli"));
     assert_eq!(tab.unseen, None);
     app.terminal_input(b"a".to_vec());
     let sent = app.sent_to_helper(&log);

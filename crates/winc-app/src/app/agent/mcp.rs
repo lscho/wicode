@@ -34,12 +34,12 @@ pub(super) enum Action {
 }
 
 impl Action {
-    pub(super) fn from(action: Option<&codex::Action>) -> Option<Self> {
+    pub(super) fn from(action: Option<&commands::Request>) -> Option<Self> {
         match action? {
-            codex::Action::Mcp | codex::Action::ReloadMcp => Some(Self::Inventory),
-            codex::Action::McpLogin(name) => Some(Self::Login(name.clone())),
-            codex::Action::McpLogout(name) => Some(Self::Logout(name.clone())),
-            codex::Action::McpResource(action) => Some(Self::Resource(action.clone())),
+            commands::Request::Mcp | commands::Request::ReloadMcp => Some(Self::Inventory),
+            commands::Request::McpLogin(name) => Some(Self::Login(name.clone())),
+            commands::Request::McpLogout(name) => Some(Self::Logout(name.clone())),
+            commands::Request::McpResource(action) => Some(Self::Resource(action.clone())),
             _ => None,
         }
     }

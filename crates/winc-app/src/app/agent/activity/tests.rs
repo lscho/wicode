@@ -5,7 +5,7 @@ use crate::layout::agent::HistoryAction;
 fn message(role: Role, text: &str) -> Message {
     Message {
         role,
-        text: text.to_owned(),
+        text: text.to_owned().into(),
     }
 }
 

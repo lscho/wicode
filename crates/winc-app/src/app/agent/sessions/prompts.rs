@@ -1,7 +1,7 @@
 //! Small per-prompt cursors live in the atomic chat file alongside fold state.
 //! Compacted model messages use the same immutable blocks as the active history.
 use super::*;
-use branching::{Boundary, Branches, OpenTurn, Prompt};
+use branching::{Branches, OpenTurn, Prompt};
 
 pub(super) fn write_folds(folds: &BTreeMap<usize, BTreeSet<usize>>) -> Json {
     Json::Object(
@@ -48,27 +48,6 @@ fn index(obj: &Json, key: &str) -> io::Result<usize> {
         .ok_or_else(invalid)
 }
 
-fn boundary(b: Option<&Boundary>) -> Json {
-    b.map_or(Json::Null, |b| {
-        Json::object([
-            ("thread", json_text(&b.thread)),
-            ("turn", json_text(&b.turn)),
-            ("after", Json::Number(b.after as f64)),
-        ])
-    })
-}
-
-fn read_boundary(v: Option<&Json>) -> io::Result<Option<Boundary>> {
-    match v {
-        None | Some(Json::Null) => Ok(None),
-        Some(v) => Ok(Some(Boundary {
-            thread: string(v, "thread").ok_or_else(invalid)?.into(),
-            turn: string(v, "turn").ok_or_else(invalid)?.into(),
-            after: index(v, "after")?,
-        })),
-    }
-}
-
 impl Branches {
     pub(super) fn metadata(&self) -> Json {
         let points = self
@@ -79,7 +58,6 @@ impl Branches {
                     ("prompt", Json::Number(ordinal as f64)),
                     ("wire", Json::Number(p.wire as f64)),
                     ("changes", Json::Number(p.changes as f64)),
-                    ("codex", boundary(p.codex.as_ref())),
                     (
                         "partial",
                         p.partial.as_ref().map_or(Json::Null, |open| {
@@ -99,10 +77,7 @@ impl Branches {
                 ])
             })
             .collect();
-        Json::object([
-            ("points", Json::Array(points)),
-            ("codex", boundary(self.last_codex.as_ref())),
-        ])
+        Json::object([("points", Json::Array(points))])
     }
 
     pub(super) fn read_metadata(value: Option<&Json>) -> io::Result<Self> {
@@ -139,7 +114,6 @@ impl Branches {
                 Prompt {
                     wire: index(p, "wire")?,
                     changes: index(p, "changes")?,
-                    codex: read_boundary(p.get("codex"))?,
                     partial,
                 },
             );
@@ -147,7 +121,6 @@ impl Branches {
         Ok(Self {
             prompts,
             archived: Vec::new(),
-            last_codex: read_boundary(value.get("codex"))?,
         })
     }
 }

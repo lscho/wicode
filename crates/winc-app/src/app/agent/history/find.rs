@@ -2,7 +2,7 @@
 use super::super::*;
 
 impl AgentChat {
-    fn show_history_match(&mut self) -> bool {
+    fn show_history_match(&mut self, asynchronous: bool) -> bool {
         let Some(hit) = self.layout.search.as_ref().and_then(|s| s.active) else {
             return false;
         };
@@ -10,8 +10,35 @@ impl AgentChat {
         if let Role::Tool(tool) = &mut self.messages[hit.row].role {
             tool.expanded = true;
         }
+        let original = &self.messages[hit.row];
+        let cached = original
+            .text
+            .object()
+            .and_then(|object| self.layout.bodies.result(object));
+        let search = self.layout.search.as_mut().unwrap();
+        if asynchronous && original.text.object().is_some() && cached.is_none() {
+            if search.awaiting_body != Some(hit) {
+                search.awaiting_body = Some(hit);
+                self.layout.reveal(hit.row);
+            }
+            return true;
+        }
+        search.awaiting_body = None;
         if let history::MatchPart::Block(b) = hit.part {
-            let message = &self.messages[hit.row];
+            let resolved = match cached {
+                Some(Some(text)) => Some(text.to_owned()),
+                Some(None) => None,
+                None if original.text.object().is_some() => self
+                    .read_body(original)
+                    .ok()
+                    .map(std::borrow::Cow::into_owned),
+                None => None,
+            }
+            .map(|text| Message {
+                role: original.role.clone(),
+                text: text.into(),
+            });
+            let message = resolved.as_ref().unwrap_or(original);
             if message.text.as_bytes().contains(&b'<') || self.folded_code.contains_key(&hit.row) {
                 let search = self.layout.search.as_ref().unwrap();
                 let mut next = history::details::Numbers::default();
@@ -66,8 +93,12 @@ impl App {
             store.as_ref(),
             self.link.proxy.as_ref(),
         );
-        if previous != search.active || loaded {
-            chat.show_history_match();
+        let body_arrived = search
+            .awaiting_body
+            .and_then(|hit| chat.messages.get(hit.row)?.text.object())
+            .is_some_and(|object| chat.layout.bodies.result(object).is_some());
+        if previous != search.active || loaded || body_arrived {
+            chat.show_history_match(self.link.proxy.is_some());
         }
     }
 
@@ -109,7 +140,7 @@ impl App {
         let chat = &mut self.agent.chat;
         if let Some(search) = &mut chat.layout.search {
             search.step(backwards);
-            chat.show_history_match();
+            chat.show_history_match(self.link.proxy.is_some());
             self.refresh_agent_history_search();
             self.request_redraw();
         }

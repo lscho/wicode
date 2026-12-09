@@ -181,7 +181,7 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
         let title = if loading_context {
             t!("agent-loading-model-history")
         } else {
-            t!("agent-runtime-retrying")
+            t!("agent-model-retrying")
         };
         let reason = app.agent.chat.retry_reason.as_deref().unwrap_or_default();
         let line = reason
@@ -386,7 +386,7 @@ fn draw_tools(app: &mut App, frame: &mut Frame<'_>, p: &Palette, tools: Rect) {
         model
     };
     let thinking = (app.agent_thinking_choices().len() > 1).then(|| app.agent_thinking());
-    let think_label = thinking.as_ref().map(AgentThinking::label);
+    let think_label = thinking.map(AgentThinking::label);
     let usage = app.agent_context();
     let context_label = if usage.limit == 0 {
         "—".to_owned()
@@ -532,7 +532,6 @@ fn draw_approval(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, 
     let login = approval.browser_login();
     let mcp_call = approval.mcp_call();
     let preview: String = match approval.tool.as_str() {
-        "codex_login" => t!("agent-account-browser-hint").to_owned(),
         "mcp_login" => t!(
             "agent-mcp-browser-hint",
             origin = approval.detail.lines().next().unwrap_or_default()
@@ -843,7 +842,7 @@ fn draw_menu(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, comp
         AgentMenuKind::Skill => skills.iter().map(|(name, _)| name.clone()).collect(),
         _ => thinking
             .iter()
-            .map(|level| thinking_choice(app, level))
+            .map(|level| level.label().to_owned())
             .collect(),
     };
     if items.is_empty() {
@@ -978,16 +977,6 @@ fn draw_menu(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, comp
             1.0,
             p.text_dim,
         );
-    }
-}
-
-fn thinking_choice(app: &App, level: &AgentThinking) -> String {
-    if matches!(level, AgentThinking::Codex(None))
-        && let Some(default) = app.agent_default_thinking()
-    {
-        t!("agent-thinking-default-detail", level = default.label())
-    } else {
-        level.label().to_owned()
     }
 }
 

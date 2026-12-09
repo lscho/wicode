@@ -1,4 +1,4 @@
-//! User interaction within an MCP request, shared by Winc and Codex runtimes.
+//! User interaction within an MCP request.
 use super::*;
 use std::fmt;
 
@@ -26,7 +26,6 @@ pub(crate) struct Request {
 #[derive(Debug, Clone)]
 pub(crate) enum Kind {
     Form(Editor),
-    JsonForm(Arc<Json>),
     Url(Browser),
 }
 
@@ -110,7 +109,6 @@ impl Request {
                 editor.form.description(),
                 Json::Object(editor.form.defaults(true)).compact(),
             )),
-            Kind::JsonForm(schema) => Some((schema.write(0), "{}".into())),
             Kind::Url(_) => None,
         }
     }
@@ -118,7 +116,6 @@ impl Request {
     pub(in crate::app::agent) fn draft(&self) -> Option<String> {
         match &self.kind {
             Kind::Form(editor) => Some(editor.draft()),
-            Kind::JsonForm(_) => Some("{}".into()),
             Kind::Url(_) => None,
         }
     }
@@ -133,9 +130,6 @@ impl Request {
     fn payload(&self, answer: &str) -> Result<Json, String> {
         match &self.kind {
             Kind::Form(editor) => editor.form.payload(answer),
-            Kind::JsonForm(_) => Json::parse(answer)
-                .filter(|v| v.as_object().is_some())
-                .ok_or_else(|| t!("agent-form-json").to_owned()),
             Kind::Url(_) => Err(t!("agent-form-json").to_owned()),
         }
     }
@@ -188,7 +182,6 @@ fn label(value: &str) -> String {
 fn request(
     params: &Json,
     allow_url: bool,
-    native: bool,
     peer_cancel: Option<Cancel>,
     redact: &dyn Fn(String) -> String,
 ) -> Option<Request> {
@@ -200,9 +193,6 @@ fn request(
                 return None;
             }
             Kind::Form(Editor::new(Arc::new(Form::parse(schema)?)))
-        }
-        "openai/form" | "openaiForm" if native => {
-            Kind::JsonForm(Arc::new(params.get("requestedSchema")?.clone()))
         }
         "url" if allow_url => Kind::Url(Browser::parse(value(params, "url")?)?),
         _ => return None,
@@ -242,25 +232,6 @@ fn ask(
     }
 }
 
-pub(in crate::app::agent) fn native(
-    params: &Json,
-    ours: bool,
-    decide: &dyn Fn(ApprovalRequest) -> Decision,
-) -> Json {
-    let response = if ours && let Some(request) = request(params, true, true, None, &|s| s) {
-        ask(
-            value(params, "itemId").unwrap_or_default(),
-            value(params, "serverName").unwrap_or_default(),
-            &label(value(params, "message").unwrap_or_default()),
-            request,
-            decide,
-        )
-    } else {
-        Response::Declined
-    };
-    response.encode()
-}
-
 pub(in crate::app::agent) struct Exchange<'a> {
     pub(super) server: &'a str,
     pub(super) ask: &'a dyn Fn(ApprovalRequest) -> Decision,
@@ -269,7 +240,6 @@ pub(in crate::app::agent) struct Exchange<'a> {
     urls: BTreeMap<String, String>,
     pending_form: Option<String>,
     binding: Option<(&'a Registration, &'a str)>,
-    native: bool,
 }
 
 impl<'a> Exchange<'a> {
@@ -286,13 +256,7 @@ impl<'a> Exchange<'a> {
             urls: BTreeMap::new(),
             pending_form: None,
             binding: None,
-            native: false,
         }
-    }
-
-    pub(in crate::app::agent) fn native(mut self) -> Self {
-        self.native = true;
-        self
     }
 
     pub(super) fn bound(mut self, server: &'a Registration, identity: Option<&'a str>) -> Self {
@@ -316,7 +280,7 @@ impl<'a> Exchange<'a> {
         if self.requests >= MAX_REQUESTS {
             return Some(Response::Declined.encode());
         }
-        let request = request(params, allow_url, self.native, peer_cancel, redact)?;
+        let request = request(params, allow_url, peer_cancel, redact)?;
         let message = value(params, "message")?;
         let message = request.browser().map_or_else(
             || message.to_owned(),
@@ -341,7 +305,6 @@ impl<'a> Exchange<'a> {
                 ));
                 FORM
             }
-            Kind::JsonForm(_) => FORM,
             Kind::Url(browser) => {
                 let id =
                     value(params, "elicitationId").filter(|s| !s.is_empty() && s.len() <= 1024)?;

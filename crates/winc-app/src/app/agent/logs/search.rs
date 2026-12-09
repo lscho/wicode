@@ -1,46 +1,13 @@
 //! Count each stored output once per query. Keep only the active excerpt.
 use super::*;
-use crate::app::agent::history::{MatchPart, Occurrence};
+use crate::app::agent::history::{MatchPart, Occurrence, text::Task};
 use std::ops::{ControlFlow, Range};
-use std::sync::mpsc::{self, Receiver};
 use winc_search::Matcher;
 
 #[derive(Hash)]
 pub(crate) struct Snippet {
     pub(crate) text: String,
     pub(crate) hit: Range<usize>,
-}
-
-struct Task<T> {
-    cancel: Cancel,
-    done: Receiver<T>,
-}
-
-impl<T: Send + 'static> Task<T> {
-    fn start(
-        proxy: Option<&crate::winc::WindowProxy>,
-        work: impl FnOnce(&Cancel) -> T + Send + 'static,
-    ) -> Self {
-        let cancel = Cancel::default();
-        let worker = cancel.clone();
-        let (send, done) = mpsc::channel();
-        match proxy.cloned() {
-            Some(proxy) => winc_editor::background::spawn(move || {
-                let _ = send.send(work(&worker));
-                let _ = proxy.send_event(UserEvent::AgentLogSearchReady);
-            }),
-            None => {
-                let _ = send.send(work(&worker));
-            }
-        }
-        Self { cancel, done }
-    }
-}
-
-impl<T> Drop for Task<T> {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
 }
 
 type Counts = BTreeMap<Object, Option<usize>>;
@@ -110,11 +77,7 @@ impl Search {
     }
 
     fn receive_counts(&mut self) -> bool {
-        let Some(done) = self
-            .pending
-            .as_ref()
-            .and_then(|task| task.done.try_recv().ok())
-        else {
+        let Some(done) = self.pending.as_ref().and_then(Task::take) else {
             return false;
         };
         self.pending = None;
@@ -150,11 +113,7 @@ impl Search {
                 }));
             }
         }
-        if let Some(result) = self
-            .loading
-            .as_ref()
-            .and_then(|task| task.done.try_recv().ok())
-        {
+        if let Some(result) = self.loading.as_ref().and_then(Task::take) {
             self.loading = None;
             self.snippet = result.map(Arc::new);
             return true;

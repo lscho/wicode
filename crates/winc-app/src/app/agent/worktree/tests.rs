@@ -76,7 +76,7 @@ fn choose_handoff(app: &mut App, command: &str) {
 }
 
 #[test]
-fn handoff_round_trip_keeps_chat_draft_native_thread_and_both_indexes() {
+fn handoff_round_trip_keeps_chat_draft_model_history_and_both_indexes() {
     let project = Project::new();
     let local = &project.folder;
     fs::write(local.join("code.txt"), "staged\n").unwrap();
@@ -88,10 +88,10 @@ fn handoff_round_trip_keeps_chat_draft_native_thread_and_both_indexes() {
     let index = git(&project.repo, &["diff", "--cached", "--binary"]);
     let head = git(&project.repo, &["rev-parse", "HEAD"]);
     let mut app = project.open();
-    app.agent.chat.codex = Some(codex::Session {
-        thread: Some("same-native-thread".into()),
-        ..Default::default()
-    });
+    app.agent
+        .chat
+        .wire
+        .push(ChatMessage::new("user", "keep this question"));
     app.agent.chat.messages.push(Message {
         role: Role::User,
         text: "keep this question".into(),
@@ -170,7 +170,7 @@ fn handoff_round_trip_keeps_chat_draft_native_thread_and_both_indexes() {
     assert_eq!(git(&project.repo, &["diff", "--cached", "--binary"]), index);
     assert_eq!(git(&project.repo, &["rev-parse", "HEAD"]), head);
     drop(app);
-    let app = project.open();
+    let mut app = project.open();
     assert_eq!(app.agent_root(), Some(tree.cwd.as_path()));
     assert_eq!(app.agent.chat.session_id(), id);
     assert_eq!(app.agent.chat.messages[0].text, "keep this question");
@@ -179,10 +179,11 @@ fn handoff_round_trip_keeps_chat_draft_native_thread_and_both_indexes() {
         Some(&BTreeSet::from([0]))
     );
     assert_eq!(app.agent.chat.input.text(), "草稿");
-    assert_eq!(
-        app.agent.chat.codex.unwrap().thread.as_deref(),
-        Some("same-native-thread")
-    );
+    let chat = &mut app.agent.chat;
+    if let Some(saved) = chat.deferred_wire() {
+        chat.install_model_history(saved.read(None).unwrap());
+    }
+    assert_eq!(chat.wire[0].content, "keep this question");
 }
 
 #[test]
@@ -211,7 +212,7 @@ fn handoff_conflict_and_unsaved_edits_leave_the_chat_and_files_at_source() {
     assert!(
         row.text.contains("code.txt"),
         "handoff failed before checking the conflicting file: {}",
-        row.text
+        row.text.preview()
     );
     assert_eq!(app.agent_root(), Some(tree.cwd.as_path()));
     assert!(!project.folder.join("additional").exists());
@@ -315,7 +316,7 @@ fn interrupted_first_handoff_finds_the_owned_checkout_and_rechecks_the_source() 
 
 #[test]
 #[cfg(unix)]
-#[ignore = "requires the installed Codex command sandbox"]
+#[ignore = "requires the platform command sandbox"]
 fn built_in_shell_handoff_runs_in_each_directory() {
     let project = Project::new();
     let mut app = project.open();

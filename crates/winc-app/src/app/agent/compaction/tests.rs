@@ -109,13 +109,12 @@ fn automatic_and_manual_summaries_keep_visible_history_and_survive_fork_and_reop
         assert_eq!(compacted.len(), 3, "{:?}", app.agent.chat.messages);
         assert_eq!(compacted[0].content, format!("{MARKER}{SUMMARY}"));
         assert!(compacted[1].content.starts_with(FOLLOWUP));
-        assert!(
+        assert!(app.agent.chat.messages.iter().any(|m| {
             app.agent
                 .chat
-                .messages
-                .iter()
-                .any(|m| m.text.ends_with("archive-end"))
-        );
+                .read_body(m)
+                .is_ok_and(|text| text.ends_with("archive-end"))
+        }));
         assert!(app.agent.chat.messages.iter().any(|m| matches!(&m.role, Role::Tool(t) if t.call.name == "compact_context" && t.status == ToolStatus::Done && !t.expanded)));
         let original = app.agent.chat.session_id().to_owned();
         let original_wire = compacted.clone();
@@ -136,13 +135,12 @@ fn automatic_and_manual_summaries_keep_visible_history_and_survive_fork_and_reop
         assert_eq!(app.agent.chat.wire, original_wire);
         app.open_agent_chat(&fork).unwrap();
         assert!(app.agent.chat.wire.is_empty() && app.agent.chat.deferred_wire().is_some());
-        assert!(
+        assert!(app.agent.chat.messages.iter().any(|m| {
             app.agent
                 .chat
-                .messages
-                .iter()
-                .any(|m| m.text.ends_with("archive-end"))
-        );
+                .read_body(m)
+                .is_ok_and(|text| text.ends_with("archive-end"))
+        }));
         send(&mut app, "继续验证。");
         assert_eq!(
             app.agent.chat.wire.last().unwrap().content,
@@ -293,7 +291,7 @@ fn a_required_message_too_large_fails_before_summarization_and_attachments_stay_
 }
 
 #[test]
-fn context_indicator_follows_the_selected_model_and_only_its_runtime_window() {
+fn context_indicator_follows_the_selected_model_and_its_configured_window() {
     let (config, _) = Config::parse(
         r#"{"ai":{"providers":[{"name":"test","model":"one",
         "models":["one","two"],"contextWindows":{"one":8192,"two":16384}}]}}"#,
@@ -307,26 +305,4 @@ fn context_indicator_follows_the_selected_model_and_only_its_runtime_window() {
     app.agent_local_command("/context auto");
     assert_eq!(app.agent_context().limit, HISTORY_TOKENS);
     assert!(!app.agent_context().known_limit);
-
-    app.agent_local_command("/codex");
-    app.agent.chat.codex_models = ["runtime-one", "runtime-two"]
-        .into_iter()
-        .map(|id| codex::Model {
-            id: id.to_owned(),
-            default_model: false,
-            default_effort: None,
-            efforts: Vec::new(),
-        })
-        .collect();
-    app.set_agent_model("runtime-one".into());
-    let (id, _) = app.agent.chat.begin();
-    app.agent_update(id, AgentEvent::Usage(120, Some(64000)));
-    assert_eq!(app.agent_context().limit, 64000);
-    app.set_agent_model("runtime-two".into());
-    app.agent_update(id, AgentEvent::Usage(135, Some(64000)));
-    assert_eq!(app.agent_context().limit, 0);
-    app.agent_update(id, AgentEvent::Done);
-    let (id, _) = app.agent.chat.begin();
-    app.agent_update(id, AgentEvent::Usage(240, Some(96000)));
-    assert_eq!(app.agent_context().limit, 96000);
 }

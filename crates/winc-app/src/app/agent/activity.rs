@@ -36,34 +36,6 @@ pub(crate) struct ReadCommand {
     pub(super) target: String,
 }
 
-impl ReadCommand {
-    /// Only the runtime's structured classification can count a shell command as a read.
-    pub(super) fn from_actions(actions: &Json) -> Option<Self> {
-        let actions = actions.as_array()?;
-        let action = actions.first()?;
-        let name = action.get("type")?.as_str()?;
-        let kind = ReadKind::parse(name)?;
-        if !actions
-            .iter()
-            .all(|a| a.get("type").and_then(Json::as_str) == Some(name))
-        {
-            return None;
-        }
-        let field = if kind == ReadKind::Search {
-            "query"
-        } else {
-            "path"
-        };
-        let target = action
-            .get(field)
-            .and_then(Json::as_str)
-            .or_else(|| action.get("command").and_then(Json::as_str))
-            .unwrap_or_default()
-            .to_owned();
-        Some(Self { kind, target })
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StepKind {
     Read,
@@ -98,7 +70,6 @@ pub(crate) struct ActivityHistory {
     pub(crate) mcp: Option<mcp::ToolLabel>,
     pub(crate) media: Option<Arc<mcp::media::Media>>,
     pub(crate) approved_automatically: bool,
-    pub(crate) children: Vec<codex::children::Link>,
     pub(crate) delegated: Option<Arc<delegation::Snapshot>>,
     pub(crate) log: Option<Arc<logs::Record>>,
 }
@@ -128,7 +99,6 @@ impl Activity {
     pub(crate) fn shows_output_when_collapsed(&self) -> bool {
         matches!(self.status, ToolStatus::Failed | ToolStatus::Blocked)
             || self.call.name == resources::WATCH && self.status == ToolStatus::Running
-            || self.call.name == codex::APPROVAL_REVIEW && self.status == ToolStatus::Denied
             || self.history.mcp.is_some()
                 && matches!(
                     self.status,
@@ -136,7 +106,7 @@ impl Activity {
                 )
     }
 
-    pub(crate) fn step_kind(&self, native: bool) -> Option<StepKind> {
+    pub(crate) fn step_kind(&self) -> Option<StepKind> {
         if self.status != ToolStatus::Done
             || self
                 .history
@@ -153,7 +123,7 @@ impl Activity {
         if self.history.mcp.is_some() {
             return Some(StepKind::Mcp);
         }
-        if native && let Some(read) = &self.history.command_read {
+        if let Some(read) = &self.history.command_read {
             return Some(match read.kind {
                 ReadKind::File => StepKind::Read,
                 ReadKind::Directory => StepKind::List,
@@ -180,34 +150,29 @@ impl Activity {
 }
 
 impl Message {
-    pub(crate) fn step_kind(&self, native: bool) -> Option<StepKind> {
+    pub(crate) fn step_kind(&self) -> Option<StepKind> {
         match &self.role {
-            Role::Tool(tool) => tool.step_kind(native),
+            Role::Tool(tool) => tool.step_kind(),
             _ => None,
         }
     }
 }
 
 impl AgentChat {
-    pub(crate) fn uses_codex(&self) -> bool {
-        self.codex.is_some()
-    }
-
     /// This also runs when opening a search result from disk, before the first frame.
     pub(super) fn reveal_step_group(&mut self, row: usize) {
-        let native = self.codex.is_some();
-        if self.messages[row].step_kind(native).is_none() {
+        if self.messages[row].step_kind().is_none() {
             return;
         }
         let start = self.messages[..row]
             .iter()
-            .rposition(|m| m.step_kind(native).is_none())
+            .rposition(|m| m.step_kind().is_none())
             .map_or(0, |i| i + 1);
         if (start < row
             || self
                 .messages
                 .get(row + 1)
-                .is_some_and(|m| m.step_kind(native).is_some()))
+                .is_some_and(|m| m.step_kind().is_some()))
             && let Role::Tool(t) = &mut self.messages[start].role
         {
             t.history.group_open = Some(true);

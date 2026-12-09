@@ -395,9 +395,8 @@ pub enum UserEvent {
     AgentWorktreeReady(u64),
     AgentSearchReady(u64),
     AgentLogRead(u64),
-    AgentLogSearchReady,
+    AgentHistoryDataReady,
     AgentModelHistoryReady(u64),
-    AgentChildReady(u64, Result<(String, String), String>),
     /// Agent 请求用户批准一次调用：对话编号、审批编号和要批准的内容。
     AgentApproval(u64, u64, Box<agent::ApprovalRequest>),
     /// A provider's catalog request completed.
@@ -1104,7 +1103,7 @@ impl App {
             UserEvent::AgentWorktreeReady(id) => self.agent_worktree_ready(id),
             UserEvent::AgentSearchReady(id) => self.agent_search_ready(id),
             UserEvent::AgentLogRead(id) => self.agent_log_read(id),
-            UserEvent::AgentLogSearchReady => self.request_redraw(),
+            UserEvent::AgentHistoryDataReady => self.request_redraw(),
             UserEvent::AgentModelHistoryReady(id) => self.agent_model_history_ready(id),
             UserEvent::AiKeySaved(id) => self.ai_key_saved(id),
             UserEvent::RemoteConnected => self.poll_remote(),

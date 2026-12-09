@@ -104,36 +104,23 @@ pub(super) fn guidance(files: &Files, path: &Path) -> Vec<(PathBuf, String)> {
 #[derive(Default)]
 pub(super) struct Context {
     pub(super) text: String,
-    pub(super) native_images: Vec<(String, PathBuf)>,
     pub(super) builtin_images: Vec<(String, Vec<u8>)>,
 }
 
 impl App {
-    pub(super) fn collect_agent_context(
-        &self,
-        input: &str,
-        codex: bool,
-    ) -> Result<Context, String> {
+    pub(super) fn collect_agent_context(&self, input: &str) -> Result<Context, String> {
         let mut context = Context::default();
         let text = &mut context.text;
         let Some(root) = self.agent_root() else {
             return Ok(context);
         };
-        let remote = winc_backend::is_remote(root);
-        let files = if remote {
-            None
-        } else {
-            Some(Files::open(root, self.agent_buffers())?)
-        };
-        if remote && !codex {
+        if winc_backend::is_remote(root) {
             return Err(t!("agent-local-only").to_owned());
         }
+        let files = Files::open(root, self.agent_buffers())?;
         let mut guided = std::collections::BTreeSet::new();
         let mut paths = vec![PathBuf::from("AGENTS.md")];
-        if !remote
-            && !codex
-            && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
-        {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             for name in [".winc/AGENTS.override.md", ".winc/AGENTS.md"] {
                 if let Ok(file) = std::fs::File::open(Path::new(&home).join(name)) {
                     let mut instructions = String::new();
@@ -150,7 +137,7 @@ impl App {
         }
         if let Some(doc) = self.editor.active()
             && let Some(path) = doc.path.as_deref().and_then(|p| p.strip_prefix(root).ok())
-            && files.as_ref().is_none_or(|f| f.buffer_allowed(path))
+            && files.buffer_allowed(path)
             && let Some(rope) = doc.text().rope()
             && !doc.terminal
             && doc.diff.is_none()
@@ -197,43 +184,25 @@ impl App {
             }
             let path = files::relative(rel)?;
             if super::images::image_file(&path) {
-                if context.builtin_images.len() + context.native_images.len()
-                    >= images::MAX_PER_PROMPT
-                {
+                if context.builtin_images.len() >= images::MAX_PER_PROMPT {
                     return Err("Attach at most four images per message".into());
                 }
-                if !codex && let Some(files) = &files {
-                    context
-                        .builtin_images
-                        .push((rel.to_owned(), files.image_bytes(&path)?));
-                    continue;
-                }
-                let path = if remote {
-                    PathBuf::from(winc_backend::native_lossy(&root.join(path.clone())).into_owned())
-                } else {
-                    safe_path(root, rel)?
-                };
-                if !remote && !path.is_file() {
-                    return Err(format!("Image not found: {rel}"));
-                }
-                context.native_images.push((rel.to_owned(), path));
-            } else if let Some(files) = &files {
+                context
+                    .builtin_images
+                    .push((rel.to_owned(), files.image_bytes(&path)?));
+            } else {
                 append(
                     text,
                     &format!("Attached workspace file: {rel}"),
                     &files.read(rel).map_err(|e| format!("{rel}: {e}"))?,
                 );
-            } else {
-                append(text, "Attached SSH workspace path:", rel);
             }
             paths.push(path);
         }
-        if !codex && let Some(files) = files {
-            for path in paths {
-                for (name, body) in guidance(&files, &path) {
-                    if guided.insert(name.clone()) {
-                        append(text, &name.display().to_string(), &body);
-                    }
+        for path in paths {
+            for (name, body) in guidance(&files, &path) {
+                if guided.insert(name.clone()) {
+                    append(text, &name.display().to_string(), &body);
                 }
             }
         }

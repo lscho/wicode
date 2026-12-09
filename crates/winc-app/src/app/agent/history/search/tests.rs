@@ -54,7 +54,7 @@ fn find_steps_between_occurrences_in_the_same_rendered_paragraph_and_beyond_a_lo
                 expanded: false,
                 history: Default::default(),
             }),
-            text: log.clone(),
+            text: log.clone().into(),
         },
     ];
     app.agent

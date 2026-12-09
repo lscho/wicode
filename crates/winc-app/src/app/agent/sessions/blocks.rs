@@ -19,6 +19,17 @@ impl Blocks {
         size: fn(&T) -> usize,
         encode: fn(&T) -> Json,
     ) -> io::Result<(Json, Json)> {
+        self.save_with(dir, rows, stable, size, |row, _| Ok(encode(row)))
+    }
+
+    pub(super) fn save_with<T>(
+        &mut self,
+        dir: &Path,
+        rows: &[T],
+        stable: usize,
+        size: fn(&T) -> usize,
+        mut encode: impl FnMut(&T, bool) -> io::Result<Json>,
+    ) -> io::Result<(Json, Json)> {
         let dir = dir.join("blocks");
         while self.len < stable {
             let mut end = self.len;
@@ -30,7 +41,11 @@ impl Blocks {
             if end - self.len < ROWS && bytes < BYTES {
                 break;
             }
-            let block = Json::Array(rows[self.len..end].iter().map(encode).collect()).compact();
+            let block = rows[self.len..end]
+                .iter()
+                .map(|row| encode(row, true))
+                .collect::<io::Result<Vec<_>>>()?;
+            let block = Json::Array(block).compact();
             let id = format!("{:x}", Sha256::digest(block.as_bytes()));
             if !dir.join(&id).is_file() {
                 fs::create_dir_all(&dir)?;
@@ -39,9 +54,13 @@ impl Blocks {
             self.ids.push(id);
             self.len = end;
         }
+        let tail = rows[self.len..]
+            .iter()
+            .map(|row| encode(row, false))
+            .collect::<io::Result<Vec<_>>>()?;
         Ok((
             Json::Array(self.ids.iter().map(|k| json_text(k)).collect()),
-            Json::Array(rows[self.len..].iter().map(encode).collect()),
+            Json::Array(tail),
         ))
     }
 
@@ -123,6 +142,7 @@ pub(super) struct MatchIndex<'a> {
     pattern: Option<winc_search::Matcher>,
     blocks: BTreeMap<String, bool>,
     logs: BTreeMap<logs::Object, Option<bool>>,
+    bodies: BTreeMap<logs::Object, bool>,
 }
 
 impl<'a> MatchIndex<'a> {
@@ -137,6 +157,7 @@ impl<'a> MatchIndex<'a> {
                 .flatten(),
             blocks: BTreeMap::new(),
             logs: BTreeMap::new(),
+            bodies: BTreeMap::new(),
         }
     }
 
@@ -162,7 +183,18 @@ impl<'a> MatchIndex<'a> {
         {
             return found;
         }
-        message.text.to_lowercase().contains(self.query)
+        if message.text.to_lowercase().contains(self.query) {
+            return true;
+        }
+        let Some(object) = message.text.object() else {
+            return false;
+        };
+        *self.bodies.entry(object.clone()).or_insert_with(|| {
+            message
+                .text
+                .read(Some(&self.store), self.cancel)
+                .is_ok_and(|text| text.to_lowercase().contains(self.query))
+        })
     }
 
     pub(super) fn matches(&mut self, body: &Json) -> bool {
@@ -202,7 +234,7 @@ pub(super) fn wire_bytes(m: &ChatMessage) -> usize {
 }
 
 pub(super) fn visible_bytes(m: &Message) -> usize {
-    m.text.len()
+    let bytes = m.text.len()
         + match &m.role {
             Role::Tool(t) => {
                 t.call.arguments.len()
@@ -212,5 +244,10 @@ pub(super) fn visible_bytes(m: &Message) -> usize {
                         .map_or(0, |child| child.visible_bytes())
             }
             _ => 0,
-        }
+        };
+    if history::text::archive_candidate(m) {
+        bytes.max(BYTES)
+    } else {
+        bytes
+    }
 }

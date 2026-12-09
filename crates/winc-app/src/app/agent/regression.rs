@@ -100,7 +100,7 @@ fn isolated_chat_reopens_in_its_checkout_and_hands_off_only_reviewed_files() {
     let edit = files.prepare(&write("lib.txt", "agent\n")).unwrap();
     assert!(matches!(app.apply_open_agent_edit(&edit), Decision::Allow));
     files.commit(&edit).unwrap();
-    let context = app.collect_agent_context("@lib.txt", false).unwrap();
+    let context = app.collect_agent_context("@lib.txt").unwrap();
     assert!(context.text.contains("agent\n") && !context.text.contains("Active file"));
     assert_eq!(
         context::file_link(app.agent_root().unwrap(), "lib.txt:1")
@@ -124,7 +124,7 @@ fn isolated_chat_reopens_in_its_checkout_and_hands_off_only_reviewed_files() {
     );
     fs::write(fork.cwd.join("lib.txt"), "fork only\n").unwrap();
     app.agent_local_command("/sessions Isolated");
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent_root(), Some(tree.cwd.as_path()));
     app.agent_local_command("/worktree diff");
     assert!(
@@ -249,7 +249,7 @@ fn full_text_search_opens_a_folded_result_and_large_history_blocks_survive_forks
             expanded: false,
             history: Default::default(),
         }),
-        text: format!("编译通过\n{}", "ok\n".repeat(8000)),
+        text: format!("编译通过\n{}", "ok\n".repeat(8000)).into(),
     });
     let image: Arc<str> = format!("data:image/png;base64,{}", "A".repeat(80_000)).into();
     let mut user = ChatMessage::new("user", "inspect the image");
@@ -263,7 +263,7 @@ fn full_text_search_opens_a_folded_result_and_large_history_blocks_survive_forks
             .push(ChatMessage::new("assistant", &text));
         app.agent.chat.messages.push(Message {
             role: Role::Assistant,
-            text,
+            text: text.into(),
         });
     }
     app.save_agent_chat();
@@ -293,7 +293,7 @@ fn full_text_search_opens_a_folded_result_and_large_history_blocks_survive_forks
     app.agent_local_command("/sessions entry 9707");
     let searched = search.elapsed();
     let start = std::time::Instant::now();
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent.chat.messages.len(), 10_000);
     assert!(app.agent.chat.wire.is_empty() && app.agent.chat.deferred_wire().is_some());
     eprintln!(
@@ -301,7 +301,7 @@ fn full_text_search_opens_a_folded_result_and_large_history_blocks_survive_forks
         start.elapsed()
     );
     app.agent_local_command("/sessions 编译通过");
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent.chat.title(), "Migration notes");
     assert!(matches!(&app.agent.chat.messages[0].role, Role::Tool(t) if t.expanded));
     let stored = app.agent.chat.deferred_wire().unwrap().read(None).unwrap();
@@ -323,10 +323,10 @@ fn full_text_search_opens_a_folded_result_and_large_history_blocks_survive_forks
     assert_eq!(objects(), original_count);
     app.new_agent_chat(false);
     app.agent_local_command("/sessions CARGO CHECK");
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent.chat.session_id(), id);
     app.agent_local_command("/archived entry 33");
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent.chat.title(), "Forked copy");
     assert!(!matches!(&app.agent.chat.messages[0].role, Role::Tool(t) if t.expanded));
     let stored = app.agent.chat.deferred_wire().unwrap().read(None).unwrap();
@@ -405,7 +405,7 @@ fn cold_process_restores_ten_thousand_saved_messages() {
         app.agent.chat.wire.push(record);
         app.agent.chat.messages.push(Message {
             role: Role::Assistant,
-            text,
+            text: text.into(),
         });
     }
     app.write_agent_chat().unwrap();
@@ -453,7 +453,7 @@ fn legacy_history_search_and_resume_keep_the_original_folds() {
 {"version":1,"messages":[{"role":{"call":{"id":"a","name":"read_file","args":"{}"},"expanded":true,"status":"done"},"text":"legacy output"}],"wire":[],"draft":"previous draft","name":"Old format"}"#;
     fs::write(dir.join("legacy.jsonl"), legacy).unwrap();
     app.agent_local_command("/sessions legacy output");
-    app.choose_agent_chat(3);
+    app.choose_agent_chat(2);
     assert_eq!(app.agent.chat.session_id(), "legacy");
     assert_eq!(app.agent.chat.input.text(), "previous draft");
     assert!(matches!(&app.agent.chat.messages[0].role, Role::Tool(t) if t.expanded));
@@ -751,7 +751,7 @@ fn project_history_recovers_native_calls_folds_drafts_and_forks() {
     });
     app.save_agent_chat();
     app.refresh_agent_chats();
-    assert_eq!(app.agent_chat_choices().len(), 5);
+    assert_eq!(app.agent_chat_choices().len(), 4);
     assert!(fs::read_dir(first.path()).unwrap().next().is_none());
     #[cfg(unix)]
     {
@@ -952,7 +952,7 @@ fn parallel_chats_keep_their_approvals_drafts_and_background_results_separate() 
     assert_eq!(restored.agent_title(), "Explain");
     assert_eq!(restored.agent.chat.input.text(), "second draft");
     restored.agent_local_command("/sessions compile");
-    restored.choose_agent_chat(3);
+    restored.choose_agent_chat(2);
     assert_eq!(
         restored.agent.chat.messages.last().unwrap().text,
         "Finished compile"
@@ -996,7 +996,7 @@ fn forking_and_switching_projects_keep_both_tasks_until_process_exit() {
     }
     assert!(app.agent.chat.messages.is_empty());
     app.agent_local_command("/sessions late");
-    assert_eq!(app.agent_chat_choices().len(), 3);
+    assert_eq!(app.agent_chat_choices().len(), 2);
     app.agent_local_command("/tasks");
     let tasks = app.agent.tasks.visible();
     assert_eq!(tasks.len(), 2);

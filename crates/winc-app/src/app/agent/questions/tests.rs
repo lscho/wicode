@@ -4,37 +4,6 @@ use crate::layout::agent::HistoryAction;
 use std::cell::RefCell;
 
 #[test]
-fn runtime_returns_each_answer_to_its_question_and_records_only_public_interactions() {
-    let params = Json::parse(r#"{"questions":[{"id":"a","header":"版本","question":"用哪个版本？","options":[{"label":"稳定版","description":"保留现有格式"}]},{"id":"b","question":"需要迁移吗？"},{"id":"c","isSecret":true,"question":"private field"}]}"#).unwrap();
-    let events = RefCell::new(Vec::new());
-    let replies = runtime(&params, true, &|e| events.borrow_mut().push(e), &|r| {
-        if r.title == "版本" {
-            assert_eq!(r.choices[0].description, "保留现有格式");
-            Decision::Text(r.choices[0].label.clone())
-        } else {
-            assert_eq!(r.detail, "需要迁移吗？");
-            Decision::Deny
-        }
-    });
-    assert_eq!(
-        replies,
-        Json::parse(r#"{"answers":{"a":{"answers":["稳定版"]}}}"#).unwrap()
-    );
-    let events = events.into_inner();
-    assert_eq!(events.len(), 4);
-    assert!(
-        matches!((&events[0], &events[1]), (AgentEvent::Started(call), AgentEvent::Result { id, status: ToolStatus::Done, output, .. }) if call.id == *id && output == "稳定版")
-    );
-    assert!(
-        matches!((&events[2], &events[3]), (AgentEvent::Started(call), AgentEvent::Result { id, status: ToolStatus::Denied, .. }) if call.id == *id)
-    );
-    assert_eq!(
-        runtime(&params, false, &|_| panic!(), &|_| panic!()),
-        Json::parse(r#"{"answers":{}}"#).unwrap()
-    );
-}
-
-#[test]
 fn a_question_offers_clickable_answers_in_a_narrow_dock_and_keeps_a_draft() {
     let mut app = blank_app(false);
     app.show_agent_tab();

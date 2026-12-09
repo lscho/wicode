@@ -200,7 +200,6 @@ impl Run {
             .saved_seconds
             .saturating_add(self.started.elapsed().as_secs());
         emit(AgentEvent::GoalProgress {
-            thread: None,
             progress: (!self.cleared).then(|| self.progress.clone()),
             report,
         });

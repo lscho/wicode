@@ -564,20 +564,10 @@ impl AgentChat {
 
 impl App {
     pub(crate) fn agent_child_choices(&self) -> Vec<(String, String)> {
-        let native = self.agent.chat.codex.is_some();
         let mut seen = BTreeSet::new();
         let mut choices = Vec::new();
         for message in self.agent.chat.messages.iter().rev() {
-            if native {
-                for child in codex::children::Link::for_message(message).iter() {
-                    if seen.insert(child.thread.clone()) {
-                        choices.push((
-                            child.label(choices.len()),
-                            format!("{}{}", codex::children::LINK, child.thread),
-                        ));
-                    }
-                }
-            } else if let Role::Tool(tool) = &message.role
+            if let Role::Tool(tool) = &message.role
                 && let Some(child) = &tool.history.delegated
                 && seen.insert(child.id.clone())
             {
@@ -597,12 +587,11 @@ impl App {
     pub(in crate::app) fn choose_agent_child(&mut self, index: usize) {
         let target = self.hits.agent.child_targets.get(index).cloned();
         self.agent.menu = None;
-        if let Some(target) = target {
-            if let Some(id) = target.strip_prefix(LINK) {
-                self.open_delegated_history(id);
-            } else if let Some(thread) = target.strip_prefix(codex::children::LINK) {
-                self.open_agent_child(thread);
-            }
+        if let Some(id) = target
+            .as_deref()
+            .and_then(|target| target.strip_prefix(LINK))
+        {
+            self.open_delegated_history(id);
         }
         self.request_redraw();
     }

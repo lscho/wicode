@@ -1,6 +1,46 @@
 //! User-initiated chat actions. The model cannot dispatch these commands.
 use super::*;
 
+pub(super) enum Request {
+    Review(review::Target),
+    Mcp,
+    ReloadMcp,
+    McpLogin(String),
+    McpLogout(String),
+    McpResource(resources::Action),
+    Goal(goals::Request),
+    Compact,
+}
+
+pub(super) fn request(text: &str) -> Result<Option<Request>, String> {
+    let (name, args) = text
+        .trim()
+        .split_once(char::is_whitespace)
+        .unwrap_or((text.trim(), ""));
+    let args = args.trim();
+    let request = match (name, args) {
+        ("/goal", args) => Request::Goal(goals::Request::parse(args)?),
+        ("/review", args) => Request::Review(review::Target::parse(args)?),
+        ("/mcp", "") => Request::Mcp,
+        ("/mcp", "reload") => Request::ReloadMcp,
+        ("/mcp", args) => match args.split_once(char::is_whitespace) {
+            Some(("login", name)) if resources::valid_name(name.trim()) => {
+                Request::McpLogin(name.trim().to_owned())
+            }
+            Some(("logout", name)) if resources::valid_name(name.trim()) => {
+                Request::McpLogout(name.trim().to_owned())
+            }
+            _ => match resources::Action::parse(args) {
+                Some(action) => Request::McpResource(action?),
+                None => return Err(t!("agent-mcp-help").to_owned()),
+            },
+        },
+        ("/compact", "") => Request::Compact,
+        _ => return Ok(None),
+    };
+    Ok(Some(request))
+}
+
 impl App {
     pub(crate) fn agent_actions(&self) -> Vec<(&'static str, String)> {
         let mut actions = vec![
@@ -35,32 +75,21 @@ impl App {
         }
         if !self.agent.chat.running() {
             actions.push(("/mcp", t!("agent-mcp-action").to_owned()));
-            if self.agent.chat.codex.is_none() {
-                actions.push(("/mcp config", t!("agent-mcp-configure").to_owned()));
-                if !self.config.ai_mcp_servers.is_empty() {
-                    actions.push(("/mcp resources", t!("agent-mcp-resource-list").to_owned()));
-                }
-                if self.config.ai_mcp_servers.values().any(|server| {
-                    matches!(
-                        server.transport,
-                        winc_config::McpTransport::Http {
-                            bearer_token_env_var: None,
-                            ..
-                        }
-                    )
-                }) {
-                    actions.push(("/mcp login ", t!("agent-mcp-login-label").to_owned()));
-                    actions.push(("/mcp logout ", t!("agent-mcp-logout-label").to_owned()));
-                }
+            actions.push(("/mcp config", t!("agent-mcp-configure").to_owned()));
+            if !self.config.ai_mcp_servers.is_empty() {
+                actions.push(("/mcp resources", t!("agent-mcp-resource-list").to_owned()));
             }
-        }
-        if self.agent.chat.codex.is_some() && !self.agent.chat.running() {
-            actions.push(("/account", t!("agent-account-status").to_owned()));
-            if self
-                .agent_root()
-                .is_some_and(|p| !winc_backend::is_remote(p))
-            {
-                actions.push(("/account login", t!("agent-account-login").to_owned()));
+            if self.config.ai_mcp_servers.values().any(|server| {
+                matches!(
+                    server.transport,
+                    winc_config::McpTransport::Http {
+                        bearer_token_env_var: None,
+                        ..
+                    }
+                )
+            }) {
+                actions.push(("/mcp login ", t!("agent-mcp-login-label").to_owned()));
+                actions.push(("/mcp logout ", t!("agent-mcp-logout-label").to_owned()));
             }
         }
         if !self.agent.chat.running() || self.agent.chat.goal_commands.is_some() {
@@ -122,7 +151,7 @@ impl App {
     pub(crate) fn agent_local_command(&mut self, input: &str) -> bool {
         let mut parts = input.split_whitespace();
         let name = parts.next().unwrap_or_default();
-        if self.agent.chat.codex.is_none() && name == "/mcp" && parts.clone().eq(["config"]) {
+        if name == "/mcp" && parts.clone().eq(["config"]) {
             if self.agent.chat.input.text().trim() == input {
                 self.agent.chat.input.set_text("");
             }
@@ -132,9 +161,6 @@ impl App {
             return true;
         }
         if !is_local_command(name) {
-            return false;
-        }
-        if name == "/compact" && self.agent.chat.codex.is_some() {
             return false;
         }
         if self.agent.chat.input.text().trim() == input {
@@ -181,7 +207,7 @@ impl App {
                 }
                 Ok(())
             }
-            ("/subagents", ["stop"]) if self.agent.chat.codex.is_none() => {
+            ("/subagents", ["stop"]) => {
                 for cancel in self.agent.chat.child_cancels.values() {
                     cancel.cancel();
                 }
@@ -225,17 +251,13 @@ impl App {
             }
             ("/fork", [n]) => self.edit_agent_prompt_number(n),
             ("/retry", []) => self.retry_agent(),
-            ("/codex", []) => {
-                self.new_codex_chat();
-                Ok(())
-            }
             ("/changes", []) => {
                 let mut list = Vec::new();
                 for (i, c) in self.agent.chat.changes.iter().enumerate() {
                     list.push(format!("{}  {}  ·  {}", i + 1, c.path, c.description()));
                 }
                 if !self.agent.chat.patch.is_empty() {
-                    list.push(t!("agent-runtime-diff").to_owned());
+                    list.push(t!("agent-saved-patch").to_owned());
                 }
                 self.agent_notice(if list.is_empty() {
                     t!("agent-no-changes").to_owned()
@@ -250,7 +272,7 @@ impl App {
             }
             ("/diff", []) if !self.agent.chat.patch.is_empty() => {
                 self.show_agent_detail(
-                    "Codex · diff",
+                    t!("agent-saved-patch"),
                     &self.agent.chat.patch.clone(),
                     "patch.diff",
                 );
@@ -300,15 +322,12 @@ impl App {
     pub(super) fn agent_notice(&mut self, text: String) {
         self.agent.chat.messages.push(Message {
             role: Role::Notice,
-            text,
+            text: text.into(),
         });
         self.agent.chat.scroll = 0.0;
     }
 
     fn set_agent_context_window(&mut self, value: &str) -> Result<(), String> {
-        if self.agent.chat.codex.is_some() {
-            return Err(t!("agent-context-runtime").to_owned());
-        }
         let limit = if value == "auto" {
             None
         } else {
@@ -345,16 +364,6 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn new_codex_chat(&mut self) {
-        self.new_agent_chat(false);
-        self.agent.chat.codex = Some(Default::default());
-        self.agent.menu = None;
-        if let Err(e) = self.write_agent_chat() {
-            self.agent_store_error(e);
-        }
-        self.request_redraw();
-    }
-
     pub(in crate::app) fn review_agent_approval(&mut self) {
         if let Some(approval) = self.agent.chat.approval.as_mut()
             && let Some(request) = &mut approval.elicitation
@@ -376,10 +385,6 @@ impl App {
                 self.focus = crate::app::Focus::Editor;
                 self.relayout();
                 self.request_redraw();
-            } else if let elicitation::Kind::JsonForm(schema) = &request.kind {
-                let title = format!("{} · {}", t!("agent-form-fields"), approval.title);
-                let schema = schema.write(0);
-                self.show_agent_detail(&title, &schema, "schema.json");
             }
             return;
         }
@@ -430,36 +435,14 @@ impl App {
     }
 
     fn open_agent_terminal(&mut self) -> Result<(), String> {
-        use crate::app::terminal::run::RunEntry;
         self.check_agent_worktree()?;
         let root = self
             .agent_root()
             .ok_or_else(|| t!("agent-workspace-needed").to_owned())?
             .to_owned();
-        if winc_backend::is_remote(&root) {
-            // The existing SSH terminal owns the configured host and remote working directory.
-            if !self.open_in_builtin_terminal(&root) {
-                return Err(t!("agent-local-only").to_owned());
-            }
-            return Ok(());
+        if winc_backend::is_remote(&root) || !self.open_in_builtin_terminal(&root) {
+            return Err(t!("agent-local-only").to_owned());
         }
-        let args = [
-            "--sandbox",
-            "workspace-write",
-            "--ask-for-approval",
-            "on-request",
-        ];
-        self.start_run(RunEntry {
-            folder: root,
-            detected: false,
-            config: winc_config::RunConfig {
-                name: format!("Codex · {}", NEXT_TICKET.fetch_add(1, Ordering::Relaxed)),
-                command: "codex".into(),
-                args: args.into_iter().map(str::to_owned).collect(),
-                cwd: None,
-                env: vec![],
-            },
-        });
         Ok(())
     }
 }
@@ -478,7 +461,6 @@ pub(super) fn is_local_command(name: &str) -> bool {
             | "/rename"
             | "/archive"
             | "/archived"
-            | "/codex"
             | "/changes"
             | "/diff"
             | "/undo"

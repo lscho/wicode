@@ -54,7 +54,7 @@ fn command_capture_keeps_interrupted_output_and_marks_capped_logs() {
     let tmp = tempfile::tempdir().unwrap();
     let store = checkpoint::Store(tmp.path().join("objects"));
     let events = Mutex::new(Vec::new());
-    let emit = capture(Some(store.clone()), true, |event| {
+    let emit = capture(Some(store.clone()), |event| {
         events.lock().unwrap().push(event)
     });
     let start = |id: &str| {
@@ -115,63 +115,10 @@ fn command_capture_keeps_interrupted_output_and_marks_capped_logs() {
     assert!(matches!(events.last(), Some(AgentEvent::Done)));
 }
 
-#[cfg(unix)]
-mod native {
+mod history_view {
     use super::*;
     use crate::app::snapshot::{blank_app, click, paint, shoot_if_asked};
     use crate::layout::agent::HistoryAction;
-    use std::os::unix::fs::PermissionsExt;
-
-    const RUNTIME: &str = r#"#!/bin/sh
-cd "${0%/*}" || exit 1
-while IFS= read -r request; do
-    case "$request" in
-        *'"method":"initialize"'*) printf '%s\n' '{"id":1,"result":{}}' ;;
-        *'"method":"thread/start"'*) printf '%s\n' '{"id":2,"result":{"thread":{"id":"log-thread"}}}' ;;
-        *'"method":"model/list"'*) printf '%s\n' '{"id":4,"result":{"data":[]}}' ;;
-        *'"method":"turn/start"'*)
-            printf '%s\n' '{"id":3,"result":{"turn":{"id":"log-turn"}}}'
-            /bin/cat command-events.jsonl ;;
-    esac
-done
-"#;
-
-    fn runtime(dir: &Path, output: &str) {
-        let command = dir.join("codex");
-        fs::write(&command, RUNTIME).unwrap();
-        fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
-        let event = |method, params| {
-            Json::object([("method", Json::String(method)), ("params", params)]).compact()
-        };
-        let item = |body: &str| Json::parse(body).unwrap();
-        let mut events = vec![event(
-            "item/started".into(),
-            item(
-                r#"{"threadId":"log-thread","turnId":"log-turn","item":{"id":"command","type":"commandExecution","command":"cargo test"}}"#,
-            ),
-        )];
-        let mut offset = 0;
-        while offset < output.len() {
-            let end = prefix_end(output, offset + 15_000);
-            let chunk = &output[offset..end];
-            offset = end;
-            events.push(event(
-                "item/commandExecution/outputDelta".into(),
-                Json::object([
-                    ("threadId", Json::String("log-thread".into())),
-                    ("turnId", Json::String("log-turn".into())),
-                    ("itemId", Json::String("command".into())),
-                    ("delta", Json::String(chunk.into())),
-                ]),
-            ));
-        }
-        events.push(event("item/completed".into(), item(r#"{"threadId":"log-thread","turnId":"log-turn","item":{"id":"command","type":"commandExecution","command":"cargo test","exitCode":17,"status":"failed"}}"#)));
-        events.push(event(
-            "turn/completed".into(),
-            item(r#"{"threadId":"log-thread","turn":{"id":"log-turn","status":"completed"}}"#),
-        ));
-        fs::write(dir.join("command-events.jsonl"), events.join("\n") + "\n").unwrap();
-    }
 
     fn press(app: &mut App, action: HistoryAction) {
         paint(app);
@@ -188,21 +135,15 @@ done
     }
 
     #[test]
-    fn native_command_output_is_searchable_copyable_and_reopenable() {
+    fn command_output_is_searchable_copyable_and_reopenable() {
         let workspace = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
-        let commands = tempfile::tempdir().unwrap();
         let text = sample_output();
         let expected = format!("{}\nexit 17", text.trim_end());
         assert!(expected.len() > FILE_LIMIT);
-        runtime(commands.path(), &text);
         let open = |dark| {
             let mut app = blank_app(dark);
             app.store.state_path = Some(state.path().join("state.json"));
-            app.format.formatter = winc_editor::format::Formatter::with_vars(vec![(
-                "PATH".into(),
-                commands.path().as_os_str().into(),
-            )]);
             app.open_folder_now(workspace.path());
             app.show_agent_tab();
             app.terminal.width = 330.0;
@@ -210,9 +151,38 @@ done
             app
         };
         let mut app = open(true);
-        app.new_codex_chat();
-        app.agent.chat.input.set_text("Run workspace checks");
-        app.submit_agent();
+        app.agent.chat.messages.push(Message {
+            role: Role::User,
+            text: "Run workspace checks".into(),
+        });
+        let (turn, _) = app.agent.chat.begin();
+        let events = Mutex::new(Vec::new());
+        let emit = capture(Some(app.agent.chat.checkpoint_store().unwrap()), |event| {
+            events.lock().unwrap().push(event);
+        });
+        let id = "command";
+        emit(AgentEvent::Started(ai::ToolCall {
+            id: id.into(),
+            name: "run_command".into(),
+            arguments: r#"{"command":"cargo test"}"#.into(),
+        }));
+        let mut bytes = text.as_str();
+        while !bytes.is_empty() {
+            let len = prefix_end(bytes, 15_000);
+            let (chunk, rest) = bytes.split_at(len);
+            emit(AgentEvent::Log(id.into(), chunk.into()));
+            bytes = rest;
+        }
+        emit(AgentEvent::CommandResult(CommandResult {
+            id: id.into(),
+            status: ToolStatus::Failed,
+            wire: ChatMessage::tool_result(id, ""),
+            output: "exit 17".into(),
+        }));
+        emit(AgentEvent::Done);
+        for event in std::mem::take(&mut *events.lock().unwrap()) {
+            app.agent_update(turn, event);
+        }
         let (row, message) = app
             .agent
             .chat

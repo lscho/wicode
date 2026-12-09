@@ -1,8 +1,6 @@
 //! Findings, their comparison with a previous review, and local annotations.
 use super::{evidence::version_label, *};
 
-pub(in crate::app::agent) mod native;
-
 const MAX_FINDINGS: usize = 32;
 const MAX_NOTE: usize = 1200;
 
@@ -12,8 +10,6 @@ pub(crate) struct Report {
     pub(super) target: Target,
     pub(super) checkout: String,
     pub(super) findings: Vec<Finding>,
-    codex_overview: Option<String>,
-    evidence_target: Option<Target>,
     comparison: Vec<Compared>,
     compared: bool,
     partial: bool,
@@ -265,8 +261,6 @@ impl Report {
             target,
             checkout,
             findings,
-            codex_overview: None,
-            evidence_target: None,
             comparison: Vec::new(),
             compared: baseline.is_some(),
             partial: evidence.partial || items.len() > MAX_FINDINGS,
@@ -389,16 +383,6 @@ impl Report {
         Json::object([
             ("id", string(&self.id)),
             ("checkout", string(&self.checkout)),
-            (
-                "codexOverview",
-                self.codex_overview.as_deref().map_or(Json::Null, string),
-            ),
-            (
-                "evidenceTarget",
-                self.evidence_target
-                    .as_ref()
-                    .map_or(Json::Null, Target::wire),
-            ),
             ("target", self.target.wire()),
             (
                 "findings",
@@ -422,7 +406,7 @@ impl Report {
     }
 
     pub(in crate::app) fn cli_data(&self) -> Json {
-        let mut fields = vec![
+        let fields = [
             ("target", self.target.wire()),
             ("partial", Json::Bool(self.partial)),
             (
@@ -442,9 +426,6 @@ impl Report {
                 ),
             ),
         ];
-        if self.is_native() {
-            fields.push(("engine", string("codex")));
-        }
         Json::object(fields)
     }
 
@@ -453,11 +434,6 @@ impl Report {
         Some(Self {
             id: data.get("id")?.as_str()?.into(),
             checkout: data.get("checkout")?.as_str()?.into(),
-            codex_overview: data
-                .get("codexOverview")
-                .and_then(Json::as_str)
-                .map(str::to_owned),
-            evidence_target: data.get("evidenceTarget").and_then(Target::decode),
             target: Target::decode(data.get("target")?)?,
             findings: data
                 .get("findings")?
@@ -556,11 +532,7 @@ impl Report {
                 let _ = writeln!(out, "{}\n", t!("agent-review-comparison", counts = counts));
             }
         }
-        if let Some(overview) = &self.codex_overview {
-            if !overview.is_empty() {
-                let _ = writeln!(out, "{overview}\n");
-            }
-        } else if self.findings.is_empty() && self.comparison.is_empty() {
+        if self.findings.is_empty() && self.comparison.is_empty() {
             let message = if self.has_changes {
                 t!("agent-review-no-findings")
             } else if self.partial {
@@ -619,7 +591,7 @@ impl Report {
                     "[{status}](winc-review-action:{}/toggle/{i}) · [{note}](winc-review-action:{}/note/{i})",
                     self.id, self.id
                 );
-                if self.is_native() && finding.excerpt.is_some() {
+                if finding.excerpt.is_some() {
                     let _ = write!(
                         out,
                         " · [{}](winc-review-action:{}/recheck/{i})",
@@ -662,11 +634,7 @@ impl Report {
             }
         }
         if self.partial {
-            let label = if self.is_native() {
-                t!("agent-review-native-partial")
-            } else {
-                t!("agent-review-partial")
-            };
+            let label = t!("agent-review-partial");
             let _ = writeln!(out, "\n{label}");
             if !self.omitted_paths.is_empty() {
                 let _ = writeln!(out, "\n{}", plain(&self.omitted_paths.join(" · ")));
@@ -687,22 +655,15 @@ impl Report {
         &self.id
     }
 
-    pub(super) fn is_native(&self) -> bool {
-        self.codex_overview.is_some()
-    }
-
     pub(crate) fn has_control(&self, url: &str) -> bool {
         Control::parse(url).is_some_and(|(id, action)| {
             id == self.id
                 && match action {
                     Control::Toggle(i) | Control::Note(i) => i < self.findings.len(),
-                    Control::Recheck(i) => {
-                        self.is_native()
-                            && self
-                                .findings
-                                .get(i)
-                                .is_some_and(|finding| finding.excerpt.is_some())
-                    }
+                    Control::Recheck(i) => self
+                        .findings
+                        .get(i)
+                        .is_some_and(|finding| finding.excerpt.is_some()),
                     Control::Rerun => true,
                 }
         })
@@ -743,27 +704,18 @@ impl App {
                 self.start_review_again(report.target.command(), id);
             }
             Control::Recheck(i) => {
-                let Some(finding) = report
-                    .findings
-                    .get(i)
-                    .filter(|f| report.is_native() && f.excerpt.is_some())
-                else {
+                let Some(finding) = report.findings.get(i).filter(|f| f.excerpt.is_some()) else {
                     return;
                 };
                 let request = format!(
-                    "/review custom {}\n\n{}\n{}\n{}\n\n{}\n\n{}",
+                    "/plan {}\n\n{}\n{}\n\n{}\n\n{}",
                     t!("agent-review-recheck-instructions"),
-                    report
-                        .evidence_target
-                        .as_ref()
-                        .unwrap_or(&report.target)
-                        .command(),
                     finding.label(),
                     finding.title,
                     finding.body,
                     finding.source_line,
                 );
-                self.start_review_again(request, id);
+                self.start_agent_action(&request);
             }
             Control::Toggle(i) => {
                 self.change_review_finding(row, i, |f| f.addressed = !f.addressed);

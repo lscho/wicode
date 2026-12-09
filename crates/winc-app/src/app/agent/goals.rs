@@ -197,7 +197,7 @@ impl AgentChat {
             .map_or_else(|| t!("agent-goal-empty").to_owned(), Progress::report);
         self.messages.push(Message {
             role: Role::Assistant,
-            text,
+            text: text.into(),
         });
     }
 }

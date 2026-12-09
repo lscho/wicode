@@ -35,10 +35,7 @@ impl App {
 
     /// 打开或关闭下拉菜单。
     pub(crate) fn toggle_agent_menu(&mut self, kind: AgentMenuKind) {
-        if kind == AgentMenuKind::Model
-            && self.agent.chat.codex.is_none()
-            && self.agent_models().is_empty()
-        {
+        if kind == AgentMenuKind::Model && self.agent_models().is_empty() {
             let provider = self
                 .agent_service()
                 .and_then(|service| service.provider)
@@ -92,32 +89,25 @@ impl App {
 
     /// 对话占用的上下文：消息条数、估算的 token 数（含还没提交的输入）和上限。
     pub(crate) fn agent_context(&self) -> ContextUsage {
-        let (used, limit) = self.agent.chat.usage.unwrap_or_else(|| {
-            let estimate = if self.agent.chat.estimate == 0 && self.agent.chat.wire.is_empty() {
+        let used = self.agent.chat.usage.unwrap_or_else(|| {
+            if self.agent.chat.estimate == 0 && self.agent.chat.wire.is_empty() {
                 self.agent
                     .chat
                     .messages
                     .iter()
-                    .map(|m| estimate_tokens(&m.text))
+                    .map(|m| m.text.tokens())
                     .sum()
             } else {
                 self.agent.chat.estimate
-            };
-            (estimate, None)
+            }
         });
-        let (limit, fallback) = if self.agent.chat.codex.is_some() {
-            (limit, 0)
-        } else {
-            (
-                self.agent_service()
-                    .and_then(|service| service.context_window()),
-                HISTORY_TOKENS,
-            )
-        };
+        let limit = self
+            .agent_service()
+            .and_then(|service| service.context_window());
         ContextUsage {
             messages: self.agent.chat.messages.len(),
             tokens: used + estimate_tokens(self.agent.chat.input.text()),
-            limit: limit.unwrap_or(fallback),
+            limit: limit.unwrap_or(HISTORY_TOKENS),
             known_limit: limit.is_some(),
         }
     }
@@ -129,9 +119,6 @@ impl App {
         } else {
             Vec::new()
         };
-        if self.agent.chat.codex.is_some() {
-            self.agent.chat.skills.retain(|skill| skill.tools.is_none());
-        }
     }
 
     /// 回答等待中的审批：放行或拒绝。
@@ -343,7 +330,7 @@ impl App {
             }
             HistoryAction::RetryDetails => {
                 if let Some(reason) = self.agent.chat.retry_reason.clone() {
-                    self.show_agent_detail(t!("agent-runtime-retrying"), &reason, "txt");
+                    self.show_agent_detail(t!("agent-model-retrying"), &reason, "txt");
                 }
             }
             HistoryAction::GoalDetails => {
@@ -436,16 +423,7 @@ impl App {
             HistoryAction::Copy(_, text) => self.finish_agent_copy(text.to_string()),
             HistoryAction::CopyLog(row) => self.read_agent_log(row, false),
             HistoryAction::OpenLog(row) => self.read_agent_log(row, true),
-            HistoryAction::CopyMessage(row) => {
-                if let Some(message) = self.agent.chat.messages.get(row) {
-                    let text = if matches!(message.role, Role::Assistant | Role::Partial) {
-                        visible_text(&message.text, self.agent.chat.streaming == Some(row))
-                    } else {
-                        message.text.clone()
-                    };
-                    self.finish_agent_copy(text);
-                }
-            }
+            HistoryAction::CopyMessage(row) => self.copy_agent_message(row),
             HistoryAction::Image(path) => self.open_agent_image(&path),
             HistoryAction::Media(row, index) => self.open_agent_media(row, index),
             HistoryAction::SentImage(row, index) => self.open_sent_image(row, index),
@@ -455,8 +433,6 @@ impl App {
                     self.open_review_location(&url);
                 } else if url.starts_with(resources::LINK) {
                     self.follow_mcp_resource(&url);
-                } else if let Some(thread) = url.strip_prefix(codex::children::LINK) {
-                    self.open_agent_child(thread);
                 } else if let Some(child) = url.strip_prefix(delegation::LINK) {
                     self.open_delegated_history(child);
                 } else if url.starts_with("https://") || url.starts_with("http://") {
@@ -483,10 +459,9 @@ impl App {
     /// 可用的工具：技能可以限定只给其中几个。
     pub(crate) fn agent_tools(&self, skill: Option<&Skill>) -> Vec<ToolDef> {
         let mut all = tool_defs();
-        if self.agent.chat.codex.is_none()
-            && self
-                .agent_root()
-                .is_some_and(|root| !winc_backend::is_remote(root))
+        if self
+            .agent_root()
+            .is_some_and(|root| !winc_backend::is_remote(root))
         {
             all.extend(delegation::definitions());
         }
@@ -549,7 +524,7 @@ impl App {
             self.notify(crate::app::NoticeKind::Warning, e);
             return;
         }
-        let action = match codex::action(&typed) {
+        let action = match commands::request(&typed) {
             Ok(action) => action,
             Err(error) => {
                 self.notify(crate::app::NoticeKind::Warning, error);
@@ -557,21 +532,19 @@ impl App {
             }
         };
         let goal_action = match &action {
-            Some(codex::Action::Goal(request)) => Some(request),
+            Some(commands::Request::Goal(request)) => Some(request),
             _ => None,
         };
-        let builtin = self.agent.chat.codex.is_none();
-        let recovering_goal = builtin
-            && self.agent.chat.recovery.as_ref().is_some_and(|recovery| {
-                recovery
-                    .tools
-                    .iter()
-                    .any(|tool| tool == goals::builtin::TOOL)
-            });
+        let recovering_goal = self.agent.chat.recovery.as_ref().is_some_and(|recovery| {
+            recovery
+                .tools
+                .iter()
+                .any(|tool| tool == goals::builtin::TOOL)
+        });
         let builtin_goal = if retry && recovering_goal {
             Some(&goals::Request::Resume)
         } else {
-            goal_action.filter(|_| builtin)
+            goal_action
         };
         if let Some(request) = builtin_goal.filter(|request| !request.starts_run()) {
             self.manage_builtin_goal(request, consume_input);
@@ -591,21 +564,6 @@ impl App {
             }
         }
         if self.agent.chat.running() {
-            if let Some(request) = goal_action.filter(|_| !builtin)
-                && self
-                    .agent
-                    .chat
-                    .goal_commands
-                    .as_ref()
-                    .is_some_and(|tx| tx.send(request.clone()).is_ok())
-            {
-                if consume_input {
-                    self.agent.chat.input.set_text("");
-                }
-                self.save_agent_chat();
-                self.request_redraw();
-                return;
-            }
             if action.is_some() || builtin_goal.is_some() {
                 self.notify(
                     crate::app::NoticeKind::Warning,
@@ -632,8 +590,7 @@ impl App {
             self.request_redraw();
             return;
         }
-        if self.agent.chat.codex.is_none() && self.agent_root().is_some_and(winc_backend::is_remote)
-        {
+        if self.agent_root().is_some_and(winc_backend::is_remote) {
             self.notify(
                 crate::app::NoticeKind::Warning,
                 t!("agent-local-only").to_owned(),
@@ -684,21 +641,17 @@ impl App {
         let key_reference = service
             .and_then(|service| service.key_reference())
             .map(str::to_owned);
-        let builtin_mcp = if self.agent.chat.codex.is_none() {
-            mcp::Action::from(action.as_ref())
-        } else {
-            None
-        };
+        let builtin_mcp = mcp::Action::from(action.as_ref());
         let starts_goal =
             goal_action.is_some_and(goals::Request::starts_run) || prepared_goal.is_some();
         let management = builtin_mcp.is_some() || goal_action.is_some() && !starts_goal;
-        let (goal_tx, mut goal_rx) = if starts_goal {
+        let (goal_tx, goal_rx) = if starts_goal {
             let (tx, rx) = std::sync::mpsc::channel();
             (Some(tx), Some(rx))
         } else {
             (None, None)
         };
-        if endpoint.is_none() && self.agent.chat.codex.is_none() && builtin_mcp.is_none() {
+        if endpoint.is_none() && builtin_mcp.is_none() {
             self.notify(
                 crate::app::NoticeKind::Warning,
                 t!("agent-not-configured").to_owned(),
@@ -716,7 +669,7 @@ impl App {
             }
         };
         let scope = permissions::Scope::new(profile, plan);
-        let (action, review_target) = review::route(self.agent.chat.codex.is_some(), action);
+        let (action, review_target) = review::split_request(action);
         let review = review_target.map(|target| {
             review::Request::from_chat(
                 target,
@@ -733,16 +686,15 @@ impl App {
             );
             return;
         }
-        if self.agent.chat.codex.is_none()
-            && (action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none()
-                || web
-                    && !endpoint
-                        .as_ref()
-                        .is_some_and(|e| e.protocol == winc_config::AiProtocol::Responses))
+        if action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none()
+            || web
+                && !endpoint
+                    .as_ref()
+                    .is_some_and(|endpoint| endpoint.protocol == winc_config::AiProtocol::Responses)
         {
             self.notify(
                 crate::app::NoticeKind::Warning,
-                t!("agent-runtime-required").to_owned(),
+                t!("agent-web-provider").to_owned(),
             );
             return;
         }
@@ -778,23 +730,10 @@ impl App {
             },
             _ => None,
         };
-        let native = self
-            .agent
-            .chat
-            .recovery
-            .as_ref()
-            .and_then(|r| r.native.as_ref());
-        let context = if preserve_turn
-            || review.is_some()
-            || management
-            || starts_goal && (!builtin || resume_builtin)
-            || matches!(
-                action,
-                Some(codex::Action::Account(_) | codex::Action::Review(_))
-            ) {
+        let context = if preserve_turn || review.is_some() || management || resume_builtin {
             context::Context::default()
         } else {
-            match self.collect_agent_context(&input, self.agent.chat.codex.is_some()) {
+            match self.collect_agent_context(&input) {
                 Ok(context) => context,
                 Err(e) => {
                     self.notify(crate::app::NoticeKind::Error, e);
@@ -817,22 +756,7 @@ impl App {
         } else {
             String::new()
         };
-        let mut prompt = if retry && let Some(native) = native {
-            let Some(m) = self
-                .agent
-                .chat
-                .wire
-                .get(native.wire)
-                .filter(|m| m.role == "user")
-            else {
-                self.notify(
-                    crate::app::NoticeKind::Error,
-                    t!("agent-retry-runtime-history").to_owned(),
-                );
-                return;
-            };
-            m.content.clone()
-        } else if let Some(goal) = &prepared_goal {
+        let prompt = if let Some(goal) = &prepared_goal {
             format!(
                 "{}{feedback}{}",
                 goal.instruction(resume_builtin),
@@ -841,22 +765,8 @@ impl App {
         } else {
             format!("{instruction}{input}{feedback}{}", context.text)
         };
-        if !retry
-            && self.agent.chat.codex.is_some()
-            && let Some(skill) = skill
-        {
-            prompt.push_str(&format!(
-                "\n\nSelected skill: {}\n{}",
-                skill.name, skill.body
-            ));
-        }
         let root = self.agent_root().map(Path::to_path_buf);
-        let retry_delivery = native.filter(|_| retry).and_then(|n| n.sent.clone());
-        let retry_images = native
-            .filter(|_| retry)
-            .map(|n| n.images.clone())
-            .unwrap_or_default();
-        let (builtin_images, mut sent_images) = match self
+        let (builtin_images, sent_images) = match self
             .agent
             .chat
             .prepare_builtin_images(context.builtin_images)
@@ -866,69 +776,6 @@ impl App {
                 self.notify(crate::app::NoticeKind::Error, error);
                 return;
             }
-        };
-        let mut saved_images = Vec::new();
-        let mut runtime = if let Some(session) = self.agent.chat.codex.clone() {
-            let Some(root) = root.clone() else {
-                self.notify(
-                    crate::app::NoticeKind::Warning,
-                    t!("agent-workspace-needed").to_owned(),
-                );
-                return;
-            };
-            let action = if web {
-                Some(codex::Action::Web)
-            } else {
-                action
-            };
-            let tracking = matches!(action, None | Some(codex::Action::Web))
-                .then(|| retry_delivery.map_or(codex::Tracking::Start, codex::Tracking::Recover));
-            let (sources, paths): (Vec<_>, Vec<_>) = context.native_images.into_iter().unzip();
-            let images = if tracking.is_some() {
-                let paths = if retry { retry_images } else { paths };
-                match self.agent.chat.runtime_images(&root, paths, retry) {
-                    Ok((names, paths)) => {
-                        if !retry && !winc_backend::is_remote(&root) {
-                            sent_images.extend(
-                                sources
-                                    .into_iter()
-                                    .zip(names.iter().cloned())
-                                    .map(|(source, name)| images::SentImage::new(source, name)),
-                            );
-                        }
-                        saved_images = names;
-                        paths
-                    }
-                    Err(e) => {
-                        self.notify(crate::app::NoticeKind::Error, e.to_string());
-                        return;
-                    }
-                }
-            } else {
-                paths
-            };
-            let native_review = match &action {
-                Some(codex::Action::Review(target)) => Some(review::native::Context::from_chat(
-                    &self.agent.chat,
-                    target,
-                    self.config.git_path.clone(),
-                    baseline,
-                )),
-                _ => None,
-            };
-            Some(codex::Turn {
-                session,
-                root,
-                prompt: prompt.clone(),
-                images,
-                scope,
-                action,
-                tracking,
-                goal_commands: goal_rx.take(),
-                native_review,
-            })
-        } else {
-            None
         };
         if !retry && consume_input {
             if self
@@ -951,7 +798,7 @@ impl App {
                 } else {
                     Role::UserWithImages(sent_images.into())
                 },
-                text: format!("{typed}{feedback}"),
+                text: format!("{typed}{feedback}").into(),
             });
             if !feedback.is_empty() {
                 self.agent.chat.diff_comments.clear();
@@ -983,7 +830,6 @@ impl App {
             tools.push(goals::builtin::definition());
         }
         if web
-            && runtime.is_none()
             && (retry
                 || skill
                     .and_then(|s| s.tools.as_ref())
@@ -1011,7 +857,7 @@ impl App {
         tools.retain(|t| scope.permits_tool(&t.name));
         let external = if builtin_mcp.is_some() {
             mcp::Plan::new(&self.config.ai_mcp_servers, self.editor.root())
-        } else if runtime.is_none() && review.is_none() {
+        } else if review.is_none() {
             mcp::Plan::new(&self.config.ai_mcp_servers, self.editor.root()).permitted(
                 skill.and_then(|skill| skill.tools.clone()),
                 self.agent
@@ -1035,14 +881,10 @@ impl App {
             tools.retain(|t| r.tools.iter().any(|allowed| allowed == t.name.as_ref()));
             self.agent.chat.turn_start = r.start;
             r.notice = None;
-            if runtime.is_some() {
-                Vec::new()
-            } else {
-                let mut history = vec![ChatMessage::new("system", &r.system)];
-                history.extend_from_slice(&self.agent.chat.wire);
-                history
-            }
-        } else if runtime.is_none() {
+            let mut history = vec![ChatMessage::new("system", &r.system)];
+            history.extend_from_slice(&self.agent.chat.wire);
+            history
+        } else {
             let history = self.agent_history_with_tools(skill, &tools);
             let mut recovery = recovery::Recovery::new(
                 self.agent.chat.turn_start,
@@ -1055,20 +897,6 @@ impl App {
                 .map(str::to_owned);
             self.agent.chat.recovery = Some(recovery);
             history
-        } else {
-            if let Some(turn) = &runtime
-                && turn.tracking.is_some()
-            {
-                let mut recovery =
-                    recovery::Recovery::new(self.agent.chat.turn_start, String::new(), &[]);
-                recovery.native = Some(codex::NativeRecovery {
-                    wire: self.agent.chat.wire.len() - 1,
-                    images: saved_images,
-                    sent: None,
-                });
-                self.agent.chat.recovery = Some(recovery);
-            }
-            Vec::new()
         };
         if let Err(error) = self.write_agent_chat() {
             self.agent_update(id, AgentEvent::Failed(error.to_string()));
@@ -1076,17 +904,12 @@ impl App {
             self.agent_store_error(error);
             return;
         }
-        // Saving may detect a continuation from another window and request a Codex fork.
-        if let (Some(turn), Some(session)) = (&mut runtime, &self.agent.chat.codex) {
-            turn.session = session.clone();
-        }
         let buffers = self.agent_buffers();
         let snapshots = !scope.read_only()
             && !management
             && review.is_none()
             && root.as_deref().is_some_and(|p| !winc_backend::is_remote(p));
-        let media = (runtime.is_some() && !management)
-            || matches!(&builtin_mcp, Some(mcp::Action::Resource(_)));
+        let media = matches!(&builtin_mcp, Some(mcp::Action::Resource(_)));
         let store = if snapshots || media {
             match self.agent.chat.checkpoint_store() {
                 Ok(store) => Some(store),
@@ -1116,18 +939,13 @@ impl App {
                 let _ = send.send(event);
             }
         };
-        let emit = logs::capture(store.clone(), runtime.is_some(), emit);
+        let emit = logs::capture(store.clone(), emit);
         let background = proxy.is_some();
         let job = move || {
             let _reservation = reservation;
             let approve_cancel = cancel.clone();
             let ask = move |request| ask_approval(proxy.as_ref(), id, &approve_cancel, request);
-            if let Some(runtime) = runtime {
-                if let Err(e) = runtime.run(&shell, &cancel, rx, &emit, &ask, store.as_ref()) {
-                    emit(AgentEvent::Failed(e));
-                }
-                emit(AgentEvent::Done);
-            } else if let Some(action) = builtin_mcp {
+            if let Some(action) = builtin_mcp {
                 if let Err(error) = external.run_action(
                     action,
                     root.as_deref(),
@@ -1208,20 +1026,6 @@ impl App {
             return;
         }
         let visible = self.agent.chat.owns_turn(id);
-        if let AgentEvent::CodexDispatch { tip, reply } = event {
-            let result = self
-                .with_agent_turn(id, |chat| {
-                    if chat.running.as_ref().is_none_or(|(_, c)| c.is_cancelled()) {
-                        return Err(t!("agent-turn-interrupted").to_owned());
-                    }
-                    let decision = chat.prepare_codex_submission(tip.as_ref());
-                    chat.save(visible).map_err(|e| e.to_string())?;
-                    decision
-                })
-                .unwrap_or_else(|| Err(t!("agent-turn-interrupted").to_owned()));
-            let _ = reply.send(result);
-            return;
-        }
         let done = matches!(event, AgentEvent::Done);
         let compacted = matches!(event, AgentEvent::Compacted(..));
         let (open_tab, split_tab) = if visible {
@@ -1252,17 +1056,12 @@ impl App {
                 | AgentEvent::McpInventory(_)
                 | AgentEvent::GoalProgress { .. }
                 | AgentEvent::InternalPrompt(_)
-                | AgentEvent::ChildLinks(..)
                 | AgentEvent::Delegated { .. }
                 | AgentEvent::Changed(_)
                 | AgentEvent::Checkpoint(_)
                 | AgentEvent::CheckpointWarning(_)
                 | AgentEvent::FilesReady
                 | AgentEvent::Result { .. }
-                | AgentEvent::Thread(_)
-                | AgentEvent::CodexTurnFinished(_)
-                | AgentEvent::CodexTurnStarted(_)
-                | AgentEvent::CodexStartRejected
                 | AgentEvent::Steered(_)
                 | AgentEvent::Failed(_)
                 | AgentEvent::Compacted(..)
@@ -1318,10 +1117,8 @@ impl App {
     }
 
     pub(in crate::app) fn refresh_agent_provider_usage(&mut self) {
-        if self.agent.chat.codex.is_none() {
-            self.agent.chat.usage = None;
-            self.estimate_agent_history();
-        }
+        self.agent.chat.usage = None;
+        self.estimate_agent_history();
     }
 
     pub(super) fn estimate_agent_history(&mut self) {
@@ -1330,8 +1127,6 @@ impl App {
         }
         self.agent.chat.estimate = if self.agent.chat.wire.is_empty() {
             0
-        } else if self.agent.chat.codex.is_some() {
-            self.agent.chat.wire.iter().map(transcript::cost).sum()
         } else {
             let tools = self.agent_tools(None);
             let endpoint = self.agent_service().and_then(Endpoint::from_service);

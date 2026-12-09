@@ -246,55 +246,6 @@ fn a_recorded_final_answer_reopens_as_complete_and_unacknowledged_input_returns_
 }
 
 #[test]
-fn a_native_request_that_did_not_reach_the_server_keeps_the_original_image_on_retry() {
-    let state = tempfile::tempdir().unwrap();
-    let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    let source = root.join("diagram.png");
-    fs::write(&source, b"original image").unwrap();
-    let mut app = open(&root, state.path(), Default::default());
-    let (id, _) = begin(&mut app);
-    let (names, paths) = app
-        .agent
-        .chat
-        .runtime_images(&root, vec![source.clone()], false)
-        .unwrap();
-    assert_eq!(fs::read(&paths[0]).unwrap(), b"original image");
-    app.agent.chat.codex = Some(Default::default());
-    app.agent.chat.recovery.as_mut().unwrap().native = Some(codex::NativeRecovery {
-        wire: 0,
-        images: names,
-        sent: None,
-    });
-    let session = app.agent.chat.session_id().to_owned();
-    app.agent_update(id, AgentEvent::Failed("No connection".into()));
-    app.agent_update(id, AgentEvent::Done);
-    drop(app);
-    fs::write(&source, b"modified image").unwrap();
-    let mut app = open(&root, state.path(), Default::default());
-    app.open_agent_chat(&session).unwrap();
-    let names = app
-        .agent
-        .chat
-        .recovery
-        .as_ref()
-        .unwrap()
-        .native
-        .as_ref()
-        .unwrap()
-        .images
-        .clone();
-    let (_, retry) = app.agent.chat.runtime_images(&root, names, true).unwrap();
-    assert_eq!(fs::read(&retry[0]).unwrap(), b"original image");
-    assert!(
-        app.agent
-            .chat
-            .runtime_images(&root, vec![source], true)
-            .is_err()
-    );
-}
-
-#[test]
 fn the_interrupted_turn_button_opens_verification_in_the_same_chat() {
     use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
     use crate::layout::agent::HistoryAction;
@@ -362,7 +313,7 @@ fn the_interrupted_turn_button_opens_verification_in_the_same_chat() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "requires a loopback listener and the installed Codex command sandbox"]
+#[ignore = "requires a loopback listener and the platform command sandbox"]
 fn interrupted_stream_resumes_the_saved_result_once_in_place_and_after_reopening() {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -463,9 +414,7 @@ fn interrupted_stream_resumes_the_saved_result_once_in_place_and_after_reopening
                     cancel,
                     steering: mpsc::channel().1,
                 },
-                logs::capture(Some(store), false, move |e| {
-                    events.send(Ui::Event(e)).unwrap()
-                }),
+                logs::capture(Some(store), move |e| events.send(Ui::Event(e)).unwrap()),
                 |q| {
                     let (reply, answer) = mpsc::channel();
                     tx.send(Ui::Ask(q, reply)).unwrap();

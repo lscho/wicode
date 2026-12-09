@@ -349,7 +349,7 @@ fn mcp_resource_watch_resumes_sse_and_reads_once_after_the_expected_update() {
     let plan = http_plan(format!("{}/mcp", server.origin), root.path(), None);
     let cancel = Cancel::default();
     let events = std::cell::RefCell::new(Vec::new());
-    let action = Action::from(Some(&codex::Action::McpResource(
+    let action = Action::from(Some(&commands::Request::McpResource(
         resources::Action::parse("watch project-issues doc://report/summary")
             .unwrap()
             .unwrap(),

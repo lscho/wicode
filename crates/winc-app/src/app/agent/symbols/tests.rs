@@ -71,7 +71,7 @@ fn navigation_reads_dirty_buffers_filters_usages_and_opens_the_selected_result()
             expanded: true,
             history: Default::default(),
         }),
-        text: out,
+        text: out.into(),
     }];
     paint(&mut app);
     let hit = app

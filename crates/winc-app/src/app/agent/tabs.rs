@@ -9,7 +9,6 @@ impl App {
     pub(super) fn switch_agent_chat(&mut self, next: AgentChat) {
         let top_tab = self.agent_editor_shown();
         self.agent.search = None;
-        self.agent.child_load = None;
         self.agent.log_read = None;
         self.agent.model_loading = None;
         let previous = std::mem::replace(&mut self.agent.chat, next);
