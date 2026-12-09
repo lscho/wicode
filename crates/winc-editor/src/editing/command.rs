@@ -13,6 +13,7 @@ use winc_core::{Lines, Restored, Selection, movement};
 use winc_syntax::{Highlighter, Language};
 
 use crate::Document;
+use crate::document::Measured;
 use crate::editing::folding::Tracked;
 
 /// 编辑命令推算行首状态时最多推算的行数：超出时，查找内嵌代码的语言按整个文件的语言，判断
@@ -120,6 +121,8 @@ pub enum Command {
     Outdent,
     /// 切换行注释：全部已注释时取消注释，否则加上注释前缀。
     ToggleComment,
+    /// 切换块注释：选区已包在块注释中时去掉注释符，否则用块注释包住选区。
+    ToggleBlockComment,
     /// 删除当前行（或选区覆盖的行），包括换行符。
     DeleteLine,
     /// 选中的行与上一行（`down` 为真时为下一行）交换位置（`⌥↑`、`⌥↓`）。
@@ -297,6 +300,10 @@ impl Document {
 
         match command {
             Command::Undo | Command::Redo => {
+                let undo = command == Command::Undo;
+                let (back, forward) = self.history.upcoming();
+                let next = if undo { back } else { forward };
+                let measured = next.and_then(|t| self.measure_change(&t.changes, undo));
                 let mut text = Tracked {
                     text: &mut self.text,
                     folds: &mut self.folds,
@@ -305,8 +312,10 @@ impl Document {
                     marks: &mut self.marks,
                     parked: &mut self.parked,
                     lsp: &mut self.lsp,
+                    inlays: &mut self.inlays,
+                    run: &mut self.run,
                 };
-                let result = if command == Command::Undo {
+                let result = if undo {
                     self.history.undo(&mut text)
                 } else {
                     self.history.redo(&mut text)
@@ -315,7 +324,7 @@ impl Document {
                 if let Some(version) = result.as_ref().and_then(|r| r.replaced) {
                     self.swap_replaced(version);
                 }
-                self.restore(result);
+                self.restore(result, measured);
             }
             command if command.is_edit() => {
                 if let Some(transaction) = self.transaction(&command, tab_width, auto_pairs) {
@@ -364,10 +373,8 @@ impl Document {
                     tab_width,
                 },
             ),
-            // 内联提示的宽度因行而异，按各行自己的显示列换算。
-            None if self.lsp.as_ref().is_some_and(|lsp| !lsp.inlays.is_empty()) => {
-                self.inlay_vertical(delta, tab_width)
-            }
+            // 内联提示和色块的宽度因行而异，按各行自己的显示列换算。
+            None if !self.inlays.is_empty() => self.inlay_vertical(delta, tab_width),
             None => movement::vertical(
                 &self.text,
                 self.selection.head,
@@ -398,7 +405,7 @@ impl Document {
     }
 
     /// 应用撤销或重做的结果：刷新受影响的缓存，把选区夹取到文档范围内，并恢复多光标。
-    fn restore(&mut self, result: Option<Restored>) {
+    fn restore(&mut self, result: Option<Restored>, measured: Option<Measured>) {
         if let Some(Restored {
             selection,
             extra,
@@ -406,7 +413,7 @@ impl Document {
             ..
         }) = result
         {
-            self.after_change(first);
+            self.changed(first, measured);
             self.redetect_line_ending();
             self.selection = selection.clamped(self.text.end_pos());
             self.restore_extra(extra);
@@ -494,6 +501,7 @@ impl Document {
         }
         let (comment_target, code) = match command {
             Command::ToggleComment
+            | Command::ToggleBlockComment
             | Command::Newline
             | Command::LineBreakInsert
             | Command::OpenLine { .. } => self.highlighter.comment_scope(text, sel, STATE_SCAN),
@@ -539,6 +547,9 @@ impl Document {
                     transaction.after = edit::shift_selection(sel, &transaction.changes);
                 }
                 Some(transaction)
+            }
+            Command::ToggleBlockComment => {
+                edit::toggle_selection_block_comment(text, sel, options.block_comment)
             }
             Command::DeleteLine => edit::delete_lines(text, sel),
             &Command::MoveLines { down } => edit::move_lines(text, sel, down),

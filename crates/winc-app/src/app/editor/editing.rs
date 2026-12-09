@@ -93,6 +93,14 @@ impl App {
         ((room / self.metrics.cell).floor() as usize).max(10)
     }
 
+    /// 编辑区是否被铺满的终端遮住（排版时宽度置零）。
+    ///
+    /// 这时按宽度排版的内容（自动换行、合并差异、三栏合并、PDF 页面）保持原状：按零宽重算只会
+    /// 得到极窄的结果，露出时还要沿用它直到过渡结束。
+    pub(in crate::app) fn editor_covered(&self) -> bool {
+        self.layout.editor.w <= 0.0
+    }
+
     /// 文本区宽度是否正在逐帧变化：侧栏或终端面板的动画进行中，或正在拖动两者的分隔条。
     pub(in crate::app) fn text_width_changing(&self) -> bool {
         self.panels.sidebar.motion.is_some()
@@ -113,7 +121,7 @@ impl App {
     ///
     /// 重新断行后，屏幕最上方的文字行保持在原位，不随其上方各行段数的变化而移动。
     pub(in crate::app) fn sync_wrap(&mut self) {
-        if self.sync_diff_wrap() {
+        if self.editor_covered() || self.sync_diff_wrap() {
             return;
         }
         let width = (self.config.word_wrap == Some(true)).then(|| self.wrap_cells());
@@ -219,6 +227,8 @@ impl App {
         self.scroll.glide = None;
         self.relayout();
         let message = match (self.config.word_wrap == Some(true), self.editor.active()) {
+            // 编辑区被遮住时尚未断行，无从得知结果。
+            (true, _) if self.editor_covered() => t!("editor-word-wrap-on"),
             (true, _) if self.combined_active() && self.combined_wrap_refused() => {
                 t!("editor-word-wrap-on-large")
             }
@@ -370,41 +380,6 @@ impl App {
         } else {
             editor
         }
-    }
-
-    /// 点在选区外时光标先移到点击处；点在选区内时保留选区，菜单作用于该选区。不显示文本的
-    /// 文档没有菜单。
-    pub(in crate::app) fn editor_context_target(&mut self, x: f32, y: f32) -> Option<DocumentId> {
-        let l = self.layout;
-        if !l.editor.contains(x, y) {
-            return None;
-        }
-
-        if self.hex_active() {
-            if let Some(at) = self.hex_byte_at(x, y) {
-                let inside = (self.editor.active().and_then(|d| d.hex.as_deref()))
-                    .is_some_and(|v| v.selection().contains(&at));
-                if !inside {
-                    self.hex_press(x, y);
-                    self.pointer.drag = Drag::None;
-                }
-            }
-            return self.editor.active().map(|d| d.id);
-        }
-        let pos = self.pos_at(x.max(l.text.x), y)?;
-        let doc = self.editor.active_mut()?;
-        if !doc.shows_text() {
-            return None;
-        }
-        if !(doc.selection.from()..=doc.selection.to()).contains(&pos) {
-            doc.selection = Selection::point(pos);
-            doc.goal_cell = None;
-        }
-        let id = doc.id;
-
-        self.focus = Focus::Editor;
-        self.ime.preedit.clear();
-        Some(id)
     }
 
     /// 返回窗口坐标 (`x`, `y`)（逻辑像素）对应的文档位置（字符偏移）。
@@ -911,6 +886,7 @@ impl App {
     pub(in crate::app) fn select_target(&mut self, from: usize, to: usize) {
         let to = if self.vim_outside_insert() { from } else { to };
         self.select(from, to);
+        self.reveal_in_preview(from);
     }
 }
 

@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::toggle_group;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ReadKind {

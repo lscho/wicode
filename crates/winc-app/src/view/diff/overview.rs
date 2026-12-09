@@ -1,4 +1,3 @@
-//! Diff scrollbar and overview marks.
 use super::*;
 use crate::app::diff::{DIFF_HSCROLL, DiffHScroll};
 
@@ -44,10 +43,20 @@ pub(super) fn draw_overview(
         content,
     );
 
-    // 两侧各一条水平滚动条，共用一个滚动位置。
     let scroll_x = app.editor.documents[index].scroll_x;
     let tab_width = app.editor.active_tab_width();
     let bars = DiffHScroll::of(parts, view, app.metrics.cell, tab_width);
+    draw_diff_hscroll(app, frame, &bars, owner, scroll_x);
+}
+
+/// 绘制差异两侧的水平滚动条，两条共用横向位置 `scroll_x`；`owner` 是所属文档。
+pub(super) fn draw_diff_hscroll(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    bars: &DiffHScroll,
+    owner: u64,
+    scroll_x: f32,
+) {
     for (side, (area, _)) in DIFF_HSCROLL.into_iter().enumerate() {
         let bar = bars.thumb(side, scroll_x);
         let look = app.scrollbar_look(area, owner, scroll_x, bar.map(|(track, _)| track));

@@ -232,7 +232,8 @@ impl Markdown {
         }
         let window = slice(old_start..new_end);
         if (end < body && !ends_with_blank_line(window.as_bytes()))
-            || (old_start == 0 && window.starts_with("---"))
+            // 单独解析时开头的 `---` 会被当作元数据。
+            || window.starts_with("---")
             || reaches_outside(&window)
         {
             return None;

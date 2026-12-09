@@ -25,14 +25,16 @@ mod workspace;
 mod test_util;
 
 pub use document::content::Content;
+pub use document::diagnostics::ProblemLines;
 pub use document::disk::{
     DiskRead, DiskSync, DiskTake, DiskTaken, EncodingRead, EncodingReread, HandedSave, Opened,
     Reread, SaveJob, Saved, saved_text,
 };
 pub use document::encoding::Encoding;
 pub use document::large::LargeText;
-pub use document::lsp::{Inlay, ProblemLines};
+pub use document::lsp::Inlay;
 pub use document::progress::ReadProgress;
+pub use document::swatches::SWATCH_CELLS;
 pub use document::{
     ByteEdit, COPY_LIMIT, DiskChange, Document, DocumentId, EDIT_LIMIT, LARGE_FILE, OpenError,
     PictureState, PreviewKind, PreviewMode, Reading, TableState, TableView, Unsupported,

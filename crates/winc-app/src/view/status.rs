@@ -556,6 +556,63 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         &mut status_hits,
     );
 
+    // Git 模块开着、目录在仓库里时是工作树（有多个位置时）和分支名，分支名有上游时跟着领先落后的
+    // 提交数，有分支操作在跑时跟着在做什么。点击弹出系统菜单。开关模块、换仓库时淡入淡出
+    // （`App::track_modules`），消失途中用最后绘制的分支名。排在文档信息右侧：光标位置、选区和字数
+    // 改变宽度时不移动分支名。
+    let live = app
+        .git
+        .status
+        .as_ref()
+        .and_then(branch_label)
+        .map(|mut label| {
+            if let Some(running) = &app.git.branch.running {
+                label.push_str(" · ");
+                label.push_str(&t!(
+                    "workspace-status-branch-running",
+                    task = running.as_str()
+                ));
+            } else if let Some(operation) = app.git.status.as_ref().and_then(|s| s.operation) {
+                label.push_str(" · ");
+                let operation = operation.label();
+                label.push_str(&t!(
+                    "workspace-status-branch-operation",
+                    operation = operation
+                ));
+            }
+            label
+        });
+    let share = app.motion.module_fx.branch.share(live.is_some());
+    let opacity = app.motion.module_fx.branch.opacity(live.is_some());
+    if live.is_some() {
+        app.motion.module_fx.branch_label.clone_from(&live);
+    }
+    if let Some(label) = live.or_else(|| app.motion.module_fx.branch_label.clone())
+        && share > 0.0
+    {
+        let start = right;
+        let mut items = Vec::new();
+        if app.git.status.is_some() && app.git_has_locations() {
+            let (name, worktree) = app.git_location_label();
+            let name = worktree.map_or(name.clone(), |worktree| format!("{name} › {worktree}"));
+            items.push((StatusKey::Worktree, name, Some(StatusItem::Worktree)));
+        }
+        items.push((StatusKey::Branch, label, Some(StatusItem::Branch)));
+        draw_group(
+            frame,
+            app,
+            &mut motion,
+            animate,
+            &[StatusKey::Worktree, StatusKey::Branch],
+            items,
+            opacity,
+            bar,
+            &mut right,
+            &mut status_hits,
+        );
+        right = start - (start - right) * share;
+    }
+
     // 图片、SVG 预览：依次显示图片大小（像素）、文件大小、格式，以及 SVG 中未能绘制的特性。
     // 切换源代码与预览的按钮在标签栏右端（`Layout::preview`）。
     let mut items = Vec::new();
@@ -725,62 +782,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             ui_text_small(frame, app, x, chip, text, p.text_muted, bar);
             right = chip.x - 10.0;
         }
-    }
-
-    // Git 模块开着、目录在仓库里时，右侧一组的最左边是工作树（有多个位置时）和分支名，分支名有上游
-    // 时跟着领先落后的提交数，有分支操作在跑时跟着在做什么。点击弹出系统菜单。开关模块、换仓库时淡
-    // 入淡出（`App::track_modules`），消失途中用最后绘制的分支名；左边的路径能占的宽度跟着慢慢变。
-    let live = app
-        .git
-        .status
-        .as_ref()
-        .and_then(branch_label)
-        .map(|mut label| {
-            if let Some(running) = &app.git.branch.running {
-                label.push_str(" · ");
-                label.push_str(&t!(
-                    "workspace-status-branch-running",
-                    task = running.as_str()
-                ));
-            } else if let Some(operation) = app.git.status.as_ref().and_then(|s| s.operation) {
-                label.push_str(" · ");
-                let operation = operation.label();
-                label.push_str(&t!(
-                    "workspace-status-branch-operation",
-                    operation = operation
-                ));
-            }
-            label
-        });
-    let share = app.motion.module_fx.branch.share(live.is_some());
-    let opacity = app.motion.module_fx.branch.opacity(live.is_some());
-    if live.is_some() {
-        app.motion.module_fx.branch_label.clone_from(&live);
-    }
-    if let Some(label) = live.or_else(|| app.motion.module_fx.branch_label.clone())
-        && share > 0.0
-    {
-        let start = right;
-        let mut items = Vec::new();
-        if app.git.status.is_some() && app.git_has_locations() {
-            let (name, worktree) = app.git_location_label();
-            let name = worktree.map_or(name.clone(), |worktree| format!("{name} › {worktree}"));
-            items.push((StatusKey::Worktree, name, Some(StatusItem::Worktree)));
-        }
-        items.push((StatusKey::Branch, label, Some(StatusItem::Branch)));
-        draw_group(
-            frame,
-            app,
-            &mut motion,
-            animate,
-            &[StatusKey::Worktree, StatusKey::Branch],
-            items,
-            opacity,
-            bar,
-            &mut right,
-            &mut status_hits,
-        );
-        right = start - (start - right) * share;
     }
 
     let left = Rect::new(bar.x, bar.y, (right - 16.0 - bar.x).max(0.0), bar.h);

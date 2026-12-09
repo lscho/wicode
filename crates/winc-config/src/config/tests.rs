@@ -3,12 +3,17 @@
 use super::*;
 
 #[test]
-fn leading_whitespace_round_trips() {
-    let input = r#"{"editor":{"renderWhitespace":"leading"}}"#;
-    let (config, problems) = Config::parse(input);
-    assert!(problems.is_empty());
-    assert_eq!(config.render_whitespace, Some(RenderWhitespace::Leading));
-    assert_eq!(Json::parse(&config.to_json()), Json::parse(input));
+fn whitespace_modes_round_trip() {
+    for (value, mode) in [
+        ("boundary", RenderWhitespace::Boundary),
+        ("leading", RenderWhitespace::Leading),
+    ] {
+        let input = format!(r#"{{"editor":{{"renderWhitespace":"{value}"}}}}"#);
+        let (config, problems) = Config::parse(&input);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.render_whitespace, Some(mode));
+        assert_eq!(Json::parse(&config.to_json()), Json::parse(&input));
+    }
 }
 
 #[test]
@@ -233,10 +238,10 @@ fn bad_values_are_reported_and_ignored() {
     assert_eq!(config.theme, None);
     assert_eq!(config.confirm_drag_and_drop, None);
     assert_eq!(problems.len(), 6, "{problems:?}");
-    let (whitespace, why) = Config::parse(r#"{"editor": {"renderWhitespace": "boundary"}}"#);
+    let (whitespace, why) = Config::parse(r#"{"editor": {"renderWhitespace": "invalid"}}"#);
     assert_eq!(whitespace.render_whitespace, None);
     assert!(
-        why[0].contains("none、selection、leading、trailing 或 all"),
+        why[0].contains("none、boundary、selection、leading、trailing 或 all"),
         "{why:?}"
     );
     let (fraction, why) = Config::parse(r#"{"editor": {"tabWidth": 2.5}}"#);
@@ -307,7 +312,8 @@ fn bad_format_settings_are_reported_one_by_one() {
     assert_eq!(problems.len(), 9, "{problems:?}");
 }
 
-/// `lsp.commands` 的值可以是一条命令或按顺序排列的多条命令；空白和重复的命令略过。
+/// `lsp.commands` 的值可以是一条命令或按顺序排列的多条命令。空白和重复的命令略过，空数组表示
+/// 不启动服务器。
 #[test]
 fn lsp_commands_accept_a_command_or_a_list() {
     let (config, problems) = Config::parse(
@@ -326,6 +332,7 @@ fn lsp_commands_accept_a_command_or_a_list() {
                 vec!["ty server".to_owned(), "ruff server".to_owned()]
             ),
             ("rust".to_owned(), vec!["rust-analyzer".to_owned()]),
+            ("lua".to_owned(), Vec::new()),
         ])
     );
     for expected in [
@@ -521,6 +528,8 @@ fn round_trips_through_json() {
         editor_italic_comments: Some(false),
         editor_rulers: vec![80, 120],
         render_line_endings: Some(true),
+        inline_diagnostics: Some(true),
+        color_decorators: Some(false),
         cursor_style: Some(CursorStyle::Underline),
         cursor_blinking: Some(false),
         ui_font: Some("「带引号」的字体".to_string()),
@@ -537,17 +546,21 @@ fn round_trips_through_json() {
         tab_width: Some(8),
         auto_save: Some(AutoSave::AfterDelay),
         hot_exit: Some(false),
+        close_without_saving: Some(true),
         confirm_close: Some(true),
         quit_on_last_window_close: Some(true),
         close_when_empty: Some(true),
         restore_folder: Some(false),
-        new_file_on_startup: Some(true),
+        startup_view: Some(StartupView::Terminal),
+        record_recent_folders: Some(false),
+        record_recent_files: Some(false),
         default_language: Some("markdown".to_string()),
         extension_languages: BTreeMap::from([("ux".to_string(), "vue".to_string())]),
         detect_language_on_paste: Some(false),
         drag_and_drop: Some(false),
         auto_pairs: AutoPairs::default(),
         open_folder_in_new_window: Some(true),
+        open_files_in_new_window: Some(true),
         sticky_scroll: Some(false),
         word_wrap: Some(true),
         align_columns: Some(false),
@@ -596,9 +609,11 @@ fn round_trips_through_json() {
         tree_auto_reveal: Some(false),
         tree_sort_order: Some(TreeSortOrder::Modified),
         tree_show_details: Some(true),
+        ui_expand_long_names: Some(false),
         external_terminal: Some("test-terminal".to_string()),
         vim_enabled: Some(true),
         vim_clipboard: Some(VimClipboard::Always),
+        vim_find_bar: Some(true),
         vim_ignore_case: Some(true),
         vim_smart_case: Some(false),
         vim_scroll_off: Some(3),
@@ -622,10 +637,13 @@ fn round_trips_through_json() {
         option_as_meta: Some(OptionAsMeta::Both),
         terminal_minimum_contrast: Some(4.5),
         terminal_shell: Some("wsl.exe -d Ubuntu".to_owned()),
+        terminal_start_folder: Some("~/work".to_owned()),
         terminal_shell_integration: Some(false),
+        terminal_mark_errors: Some(true),
         terminal_confirm_close: Some(false),
         terminal_restore_output: Some(false),
         terminal_prompt: Some(false),
+        terminal_git_editor: Some(true),
         terminal_copy_on_select: Some(true),
         terminal_right_click: Some(TerminalRightClick::CopyOrPaste),
         terminal_bold_is_bright: Some(true),
@@ -646,6 +664,7 @@ fn round_trips_through_json() {
         git_auto_fetch: Some(true),
         git_forges: BTreeMap::from([("git.corp.com".into(), "gitlab".into())]),
         git_staging_area: Some(true),
+        git_confirm_commit_all: Some(false),
         git_combined_diff: Some(true),
         repository_scan_depth: Some(4),
         git_worktree_root: Some("~/worktrees".to_string()),
@@ -658,6 +677,20 @@ fn round_trips_through_json() {
         remote_local_folders: BTreeMap::from([
             ("devbox:2222:/home/me".to_string(), r"Z:\".to_string()),
             ("me@build:/".to_string(), "~/mnt/build".to_string()),
+        ]),
+        remote_git_identity: Some(true),
+        remote_hosts: BTreeMap::from([
+            (
+                "me@build:2222".to_owned(),
+                RemoteHost {
+                    lsp_commands: BTreeMap::from([("rust".to_owned(), Vec::new())]),
+                    format_commands: BTreeMap::from([("python".to_owned(), NO_TOOL.to_owned())]),
+                    shell: Some("/bin/zsh".to_owned()),
+                    env: BTreeMap::from([("PATH".to_owned(), "/opt/x/bin:$PATH".to_owned())]),
+                    server_dir: Some("/scratch/winc".to_owned()),
+                },
+            ),
+            ("devbox".to_owned(), RemoteHost::default()),
         ]),
         keymap: Some("eclipse".to_owned()),
         shortcuts: [
@@ -675,6 +708,7 @@ fn round_trips_through_json() {
         ai_model: Some("qwen3".to_string()),
         ai_context_windows: BTreeMap::from([("qwen3".into(), 32768)]),
         ai_thinking: Some(ThinkingLevel::Medium),
+        ai_reasoning_effort: Some("low".to_string()),
         ai_api_key: Some("sk-test".to_string()),
         ai_key_reference: Some("saved-service".to_string()),
         ai_timeout: Some(120),
@@ -812,6 +846,14 @@ fn moved_settings_are_read_from_the_old_place_and_written_to_the_new_one() {
     // 两处都写了时以新的位置为准。
     let both = r#"{"git":{"systemProxy":false},"network":{"systemProxy":true}}"#;
     assert_eq!(Config::parse(both).0.system_proxy, Some(true));
+    // 改名的设置同样处理，旧的开关值换成对应的选项。
+    let renamed = Config::parse(r#"{"editor":{"newFileOnStartup":true}}"#).0;
+    assert_eq!(renamed.startup_view, Some(StartupView::NewFile));
+    let both = r#"{"editor":{"newFileOnStartup":true,"startupView":"terminal"}}"#;
+    assert_eq!(
+        Config::parse(both).0.startup_view,
+        Some(StartupView::Terminal)
+    );
 
     let dir = std::env::temp_dir().join(format!("winc-config-moved-{}", std::process::id()));
     let path = dir.join("config.json");
@@ -1344,7 +1386,8 @@ fn providers_and_thinking_round_trip() {
         "provider":"B",
         "providers":[
             {"name":"A","protocol":"messages","baseUrl":"https://a.example/v1","apiKey":"ka",
-             "models":["m1","m2"],"model":"m1","thinking":"high"},
+             "models":["m1","m2"],"model":"m1","thinking":"high",
+             "importedEfforts":{"m2":"provider-specific"}},
             {"name":"B","protocol":"chatCompletions","baseUrl":"https://b.example/v1","models":["x"]}
         ]}}"#;
     let (config, problems) = Config::parse(text);
@@ -1362,6 +1405,14 @@ fn providers_and_thinking_round_trip() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(again.ai_providers, config.ai_providers);
     assert_eq!(again.ai_provider, config.ai_provider);
+    let mut again = again;
+    again.ai_providers[0].select_model(Some("m2".to_owned()));
+    assert_eq!(
+        again.ai_named_service("A").unwrap().imported_effort(),
+        Some("provider-specific")
+    );
+    again.ai_providers[0].select_thinking(ThinkingLevel::Default);
+    assert_eq!(again.ai_named_service("A").unwrap().imported_effort(), None);
 }
 
 #[test]
@@ -1415,4 +1466,21 @@ fn project_channel_saves_merge_and_keep_manual_model_capabilities() {
     edited.ai_providers.remove(1);
     assert!(edited.ai_project_service(Some(&b)).is_none());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `remote.hosts` 中写错的主机、重复的主机、不认识的键和不可用的变量名各报告一次，其余仍然读入。
+#[test]
+fn remote_hosts_report_each_mistake_and_keep_the_rest() {
+    let (config, problems) = Config::parse(
+        r#"{"remote":{"hosts":{
+            "me@build:2222":{"shell":" /bin/zsh ","env":{"JAVA_HOME":"/opt/jdk","A=B":"x"},"color":1},
+            "me@build:2222 ":{},
+            "not a host":{}
+        }}}"#,
+    );
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    let host = config.host("me@build:2222").unwrap();
+    assert_eq!(host.shell.as_deref(), Some("/bin/zsh"));
+    assert_eq!(host.env.keys().collect::<Vec<_>>(), ["JAVA_HOME"]);
+    assert_eq!(config.remote_hosts.len(), 1);
 }

@@ -35,7 +35,7 @@ fn open(project: &Path, state: &Path, dark: bool) -> App {
     app
 }
 
-fn toggle_group(app: &mut App, row: usize) {
+pub(in crate::app::agent) fn toggle_group(app: &mut App, row: usize) {
     paint(app);
     let rect = app
         .hits

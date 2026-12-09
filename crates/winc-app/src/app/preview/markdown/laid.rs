@@ -864,6 +864,18 @@ impl Laid {
             .map(|s| (i, s, block.scrolls[s].max()))
     }
 
+    /// 返回第 `at` 个字符所在行在整份文字中的范围（不含换行符）。块内按换行分行，自动换行显示的
+    /// 段落算一行。
+    pub(crate) fn line_range(&self, at: usize) -> Option<(usize, usize)> {
+        let i = self.starts.partition_point(|&s| s <= at).checked_sub(1)?;
+        let start = self.starts[i];
+        let text: Vec<char> = self.blocks.get(i)?.block.text.chars().collect();
+        let here = (at - start).min(text.len());
+        let from = (text[..here].iter().rposition(|&c| c == '\n')).map_or(0, |p| p + 1);
+        let to = (text[here..].iter().position(|&c| c == '\n')).map_or(text.len(), |p| here + p);
+        Some((start + from, start + to))
+    }
+
     /// 返回整份文字里第 `from` 到 `to` 个字符。
     pub(crate) fn text(&self, from: usize, to: usize) -> String {
         let mut out = String::new();

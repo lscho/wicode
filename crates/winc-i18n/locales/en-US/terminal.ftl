@@ -36,6 +36,7 @@ terminal-command-finished = { $name } finished ({ $duration })
 terminal-command-copied = Command copied
 terminal-output-restored = Output from the previous session
 terminal-no-failed-commands = No failed commands
+terminal-run-failed-diagnostic = Command failed: { $command }
 terminal-no-error-location = No file locations found in the last failed command’s output
 terminal-error-position = Error { $index }/{ $total }: { common-key-enter } Open
 terminal-folded-lines-unit = { $count ->
@@ -134,7 +135,6 @@ terminal-run-config-problem = Run configurations (.winc/run.json): { $problem }
 terminal-run-config-problem-in = Run configurations in “{ $folder }” (.winc/run.json): { $problem }
 terminal-run-create-failed = Couldn’t create run configurations: { $error }
 terminal-run-add = Add Run Configuration
-terminal-run-remote = Folders on a remote host have no run configurations
 terminal-run-stopped = Stopped
 terminal-run-finished = Completed
 terminal-run-failed = “{ $name }” failed (exit code { $code })
@@ -144,3 +144,4 @@ terminal-split-group = { $count ->
     [one] { $count } terminal
    *[other] { $count } terminals
 }
+terminal-git-editor-new-only = Open terminals keep their previous git editor

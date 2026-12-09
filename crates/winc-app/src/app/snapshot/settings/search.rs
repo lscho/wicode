@@ -64,6 +64,7 @@ fn search_finds_settings_on_every_page() {
             Setting::CursorStyle,
             Setting::VimMode,
             Setting::VimClipboard,
+            Setting::VimFindBar,
             Setting::VimRelativeNumber,
             Setting::VimYankHighlight
         ]

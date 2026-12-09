@@ -193,6 +193,46 @@ impl Git {
         self.operate(root, &["fetch", "--end-of-options", &remote, &spec])
     }
 
+    /// 本地分支 `branch` 可推送删除的上游：（远程，完整引用，展示名）。
+    ///
+    /// 按该分支自己的 `branch.<名字>.remote` 与 `branch.<名字>.merge` 计算，与签出后删除上游
+    /// 远程分支相同；上游在本仓库（远程为 `.`）或没有上游时不能删。
+    ///
+    /// # Errors
+    ///
+    /// 没有上游、上游不在远程，或名字以 `-` 开头时返回原因。
+    pub fn upstream_delete_target(
+        &self,
+        root: &Path,
+        branch: &str,
+    ) -> Result<(String, String, String), String> {
+        let cancel = Cancel::default();
+        let key = |name: &str| format!("branch.{branch}.{name}");
+        let remote = self.config(root, &key("remote"), &cancel);
+        let merge = self.config(root, &key("merge"), &cancel);
+        let (Some(remote), Some(merge)) = (remote, merge) else {
+            return Err(winc_i18n::t!("git-branch-no-upstream", name = branch).to_owned());
+        };
+        if [branch, remote.as_str(), merge.as_str()]
+            .iter()
+            .any(|s| s.starts_with('-'))
+        {
+            return Err(winc_i18n::t!("git-push-no-remote").to_owned());
+        }
+        // 上游在本仓库时没有可推送删除的远程分支。
+        if remote == "." {
+            return Err(winc_i18n::t!("git-no-remote").to_owned());
+        }
+        let short = merge.strip_prefix("refs/heads/").unwrap_or(&merge);
+        let label = format!("{remote}/{short}");
+        let spec = if merge.starts_with("refs/") {
+            merge
+        } else {
+            format!("refs/heads/{merge}")
+        };
+        Ok((remote, spec, label))
+    }
+
     /// 推送本地分支 `branch`（不必是当前分支）：`publish` 为假时推到上游，为真时发布，目标见
     /// [`Git::branch_destination`]。发布到同名的分支时把它设为上游。
     ///
@@ -449,9 +489,12 @@ impl Git {
         refspec_target(String::from_utf8_lossy(&stdout).lines(), &branch)
     }
 
-    /// 推送当前分支时实际推到的（远程，目标）：`publish` 是没有上游时发布用的远程，有上游时为
-    /// `None`。远程配置了推送的引用，或上游与当前分支不同名时有，目标是分支时去掉
-    /// `refs/heads/`；其余情况推到同名的分支，为 `None`。
+    /// 返回推送当前分支实际推到的（远程，目标），目标是分支时去掉 `refs/heads/`。
+    ///
+    /// `publish` 为发布用的远程时只在它配置了推送的引用时返回，否则推到同名分支，为 `None`。
+    /// `publish` 为 `None` 时是「推送」的去向：写明目标时见 `upstream_target`，其余由 `git` 按
+    /// 配置决定（见 `branch_target`），没有上游时按发布。分离头指针、没有可用的远程、上游在本
+    /// 仓库或 `push.default` 为 `nothing` 时为 `None`。
     pub fn push_destination(&self, root: &Path, publish: Option<&str>) -> Option<(String, String)> {
         let cancel = Cancel::default();
         let (remote, target) = match publish {
@@ -459,12 +502,22 @@ impl Git {
                 remote.to_owned(),
                 self.configured_push(root, remote, None, &cancel)?,
             ),
-            None => self.upstream_push(root, &cancel)?,
+            None => {
+                let branch = self.current_branch(root, &cancel)?;
+                let config = self.push_config(root, &cancel).unwrap_or_default();
+                let tracked = PushConfig::parse(&config, &branch).remote.is_some();
+                match upstream_target(&config, &branch).or_else(|| branch_target(&config, &branch))
+                {
+                    Some(found) => found,
+                    None if tracked => return None,
+                    None => self.branch_destination(root, &branch, true).ok()?,
+                }
+            }
         };
         let target = target
             .strip_prefix("refs/heads/")
             .map_or(target.clone(), str::to_owned);
-        Some((remote, target))
+        (remote != ".").then_some((remote, target))
     }
 
     /// 返回配置项 `key` 的值；未配置时为 `None`。

@@ -9,7 +9,6 @@ use winc_preview::markdown::paragraph::Kind;
 use winit::keyboard::NamedKey;
 
 use super::*;
-use crate::field::TextField;
 use crate::keymap::{Action, Context, Group};
 use crate::layout::{PanelButton, SearchButton, SettingsPage, SidebarView};
 
@@ -36,6 +35,9 @@ impl App {
         if self.lsp_renaming() && !renames_inline(action) {
             self.commit_lsp_rename();
         }
+        if self.run_field_action(action) {
+            return true;
+        }
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if action.group() == crate::keymap::Group::Edit
             && let Some(done) = self.in_combined_current(|app| app.run_action(action))
@@ -56,27 +58,6 @@ impl App {
             }
         };
         let panel = self.key_context() == Context::Panel;
-        // 焦点在终端的输入框里：编辑用的快捷键作用于输入框。输入框沿用终端的键位，复制、粘贴键
-        // 对应终端的复制、粘贴命令，同样作用于输入框。
-        if matches!(self.focus, Focus::TerminalFind | Focus::TerminalRename)
-            && matches!(
-                action,
-                Copy | Cut | Paste | TerminalCopy | TerminalPaste | SelectAll | Undo | Redo
-            )
-        {
-            match action {
-                Copy | TerminalCopy => self.copy_field(false),
-                Cut => self.copy_field(true),
-                Paste | TerminalPaste => self.paste(),
-                SelectAll => self.edit_field(|field| {
-                    field.select_all();
-                    false
-                }),
-                Undo => self.edit_field(TextField::undo),
-                _ => self.edit_field(TextField::redo),
-            }
-            return true;
-        }
         // 焦点在终端里：复制、全选作用于终端的选区（粘贴见 `paste`）。
         if self.focus == Focus::Terminal {
             match action {
@@ -264,6 +245,20 @@ impl App {
             }
             Copy => self.copy(false),
             Paste => self.paste(),
+            // 焦点在列表上时全选留在所在的面板，不切换到编辑区。
+            SelectAll if self.focus == Focus::CommitList => {
+                let files = self.commit_files();
+                self.select_commit_files(files);
+            }
+            SelectAll if self.focus == Focus::Results => {
+                self.focus = Focus::GlobalQuery;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if self.focus == Focus::SearchDock => {
+                self.focus = Focus::SearchDialog;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings) => {}
             SelectAll if self.markdown_focused() => self.markdown_select_all(),
             SelectAll if self.table_focused() => self.table_select_all(),
             SelectAll if self.focus == Focus::Tree => {
@@ -287,6 +282,7 @@ impl App {
                 ));
             }
             ToggleComment => editing(self, Command::ToggleComment),
+            ToggleBlockComment => editing(self, Command::ToggleBlockComment),
             MarkdownBold => self.live_format("**"),
             MarkdownItalic => self.live_format("*"),
             MarkdownCode => self.live_format("`"),
@@ -443,6 +439,17 @@ impl App {
             }
             Find if matches!(self.focus, Focus::AgentInput | Focus::AgentHistory) => {
                 self.prompt_agent_search()
+            }
+            // 焦点在终端、终端查找框或终端标签的改名框中时，查找命令作用于终端，改名先提交。
+            Find | FindNext | FindPrevious
+                if self.key_context() == Context::Terminal && self.terminal.tab().is_some() =>
+            {
+                self.finish_terminal_rename(true);
+                if action == Find || self.terminal.find.is_none() {
+                    self.open_terminal_find();
+                } else {
+                    self.terminal_find_step(action == FindPrevious);
+                }
             }
             Find => self.open_search(false),
             Replace => self.open_search(true),
@@ -973,7 +980,9 @@ impl App {
             }
             _ => {}
         }
-        self.module_enabled(action.module())
+        // 终端报错标记同样产生问题：语言服务器模块关闭时仍可在问题之间移动。
+        let problem = matches!(action, Action::LspNextProblem | Action::LspPreviousProblem);
+        problem && self.marks_terminal_errors() || self.module_enabled(action.module())
     }
 
     /// 模块 `module` 是否开着；不属于任何模块（`None`）时总是开着。

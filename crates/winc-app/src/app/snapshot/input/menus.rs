@@ -203,8 +203,8 @@ fn rename_in_the_tree_moves_open_documents() {
     let at = tree_row_center(&app, main);
     right_click(&mut app, at);
     app.run_menu_command(MenuCommand::Rename);
+    assert_eq!(app.name_input_row().map(|(index, _)| index), Some(main));
     let entry = app.panels.name_input.as_ref().unwrap();
-    assert_eq!(entry.index, main);
     assert_eq!(entry.field.selected_text(), "main");
     assert_eq!(app.focus, Focus::Prompt);
     assert_eq!(
@@ -337,6 +337,9 @@ fn background_diff_tab_menu_uses_its_own_file() {
     for cmd in [MenuCommand::OpenWithDefaultApp, MenuCommand::RevealInTree] {
         assert!(commands.contains(&(cmd, false)), "{cmd:?}");
     }
+    for cmd in [MenuCommand::Save, MenuCommand::SaveAs] {
+        assert!(commands.contains(&(cmd, false)), "{cmd:?}");
+    }
     app.run_menu_command(MenuCommand::CopyPath);
     assert_eq!(
         app.clipboard.copied.as_deref().map(Path::new),
@@ -359,6 +362,39 @@ fn background_diff_tab_menu_uses_its_own_file() {
     assert_eq!(app.clipboard.copied.as_deref(), Some("main.rs"));
     assert_eq!(app.editor.active().unwrap().id, active);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 标签菜单的「保存」写右键点击的标签，不切换活动标签；点在多选的标签上时保存选中的各个。
+#[test]
+fn the_tab_menu_saves_the_clicked_tab_or_the_selection() {
+    let dir = search_folder("ctx-tab-save");
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    let target = app.editor.active().unwrap().id;
+    app.open_path(&dir.join("Cargo.toml"));
+    let active = app.editor.active().unwrap().id;
+    let edit_both = |app: &mut App| {
+        for id in [target, active] {
+            app.activate_tab(app.editor.index_of(id).unwrap());
+            app.run(Command::Insert("// edit\n".into()));
+        }
+    };
+    let dirty = |app: &App| [target, active].map(|id| app.editor.document(id).unwrap().is_dirty());
+    let save = |app: &mut App| {
+        app.open_context_menu(MenuTarget::Tab(target), (20.0, 20.0));
+        shoot_if_asked(app, "tab-context-save");
+        app.run_menu_command(MenuCommand::Save);
+    };
+
+    edit_both(&mut app);
+    save(&mut app);
+    assert_eq!(dirty(&app), [false, true]);
+    assert_eq!(app.editor.active().unwrap().id, active);
+
+    edit_both(&mut app);
+    app.tabs.marked = vec![target, active];
+    save(&mut app);
+    assert_eq!(dirty(&app), [false, false]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

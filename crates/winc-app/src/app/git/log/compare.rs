@@ -69,6 +69,32 @@ impl App {
         self.request_redraw();
     }
 
+    /// 选中一段首尾相连的提交时，详情改为这些提交合起来的改动：从最早一个的父提交比到最新的。
+    ///
+    /// 其中夹着别的分支上的提交（相邻两行不是父子）时不合并，否则会算进没有选中的提交；按路径
+    /// 筛选时列出的父提交经过改写，同样不合并。
+    pub(super) fn compare_selected_range(&mut self) {
+        let Some(view) = self.log_view().filter(|view| view.query.path.is_none()) else {
+            return;
+        };
+        let Some((top, bottom)) = view.selected_range() else {
+            return;
+        };
+        let commits = &view.commits;
+        let chain = (top..bottom).all(|i| commits[i].parents.first() == Some(&commits[i + 1].oid));
+        let (true, Some(base)) = (chain, commits[bottom].parents.first()) else {
+            return;
+        };
+        let (from, to, anchor) = (base.clone(), commits[top].oid.clone(), view.anchor);
+        self.start_log_compare(from, to);
+        if let Some(view) = self.log_doc_mut().and_then(|d| d.log.as_deref_mut()) {
+            view.anchor = anchor;
+            if let Some(compare) = &mut view.compare {
+                compare.commits = Some(bottom - top + 1);
+            }
+        }
+    }
+
     /// 打开「与指定版本比较」对话框：输入要与提交 `oid` 比较的提交号、分支名或标签名。
     pub(super) fn open_compare_revision(&mut self, oid: String) {
         use crate::app::git::form::FormKind;
@@ -117,9 +143,8 @@ impl App {
                     to,
                     from_name,
                     to_name,
-                    branches: None,
                     files: Some(files),
-                    error: None,
+                    ..Compare::default()
                 })
             });
             let _ = sender.send(Loaded::CompareRevision {

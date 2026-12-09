@@ -31,6 +31,8 @@ pub struct AiProvider {
     pub reported_thinking: BTreeMap<String, ModelThinking>,
     /// Selected effort per model, independent of other models on the same service.
     pub model_efforts: BTreeMap<String, ThinkingLevel>,
+    /// Provider-defined effort values imported from Winc's single-service settings.
+    pub imported_efforts: BTreeMap<String, String>,
     /// 这个供应商上次使用的模型。
     pub model: Option<String>,
     /// Legacy selected effort for the previously selected model.
@@ -53,6 +55,7 @@ impl AiProvider {
             model_thinking: BTreeMap::new(),
             reported_thinking: BTreeMap::new(),
             model_efforts: BTreeMap::new(),
+            imported_efforts: BTreeMap::new(),
             model: None,
             thinking: None,
         }
@@ -74,6 +77,7 @@ impl AiProvider {
     pub fn select_thinking(&mut self, level: ThinkingLevel) {
         if let Some(model) = &self.model {
             self.model_efforts.insert(model.clone(), level);
+            self.imported_efforts.remove(model);
             self.thinking = None;
         }
     }
@@ -382,5 +386,24 @@ impl<'a> AiService<'a> {
     /// An explicit model-specific request, if the user selected an available option.
     pub fn thinking_request(self) -> Option<ThinkingRequest> {
         self.thinking_profile().request(self.saved_thinking())
+    }
+
+    /// An upstream effort string carried forward until a model-specific choice replaces it.
+    pub fn imported_effort(self) -> Option<&'a str> {
+        let value = match self.provider {
+            Some(provider) => {
+                let model = self.model()?;
+                if provider.model_efforts.contains_key(model) || provider.thinking.is_some() {
+                    return None;
+                }
+                provider.imported_efforts.get(model)?.as_str()
+            }
+            None if self.config.ai_thinking.is_none() => {
+                self.config.ai_reasoning_effort.as_deref()?
+            }
+            None => return None,
+        };
+        let value = value.trim();
+        (!value.is_empty()).then_some(value)
     }
 }

@@ -341,7 +341,7 @@ fn shoot_git_log() {
         // 在详情中选中正文的一段（可以选中并复制）。
         paint(&mut app);
         let body = app.git.log.runs[1].clone();
-        let point = |ch| crate::app::git::log::TextPoint { run: 1, ch };
+        let point = |ch| body.point(ch);
         app.git.log.text_sel = Some((point(2), point(body.edges.len() - 3)));
         shoot(&mut app, &format!("log-select-{theme}"));
         app.git.log.text_sel = None;
@@ -481,7 +481,7 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
     assert_eq!(app.focus, Focus::LogFilter);
     assert_eq!(app.layout.search.h, 0.0);
 
-    // 按说明筛选：只剩两次「登录」，不绘制提交图。
+    // 按说明筛选：只剩两次「登录」，提交图仍然相连。
     app.press_log(LogTarget::Search);
     assert_eq!(app.focus, Focus::LogFilter);
     app.edit_field(|f| f.insert("登录"));
@@ -490,7 +490,7 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
         ["登录：失败三次后锁定", "登录：账号密码表单"]
     );
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert!(view.query.graphless());
+    assert!(!view.graph[0].down.is_empty());
     app.edit_field(|f| {
         f.set_text("");
         true
@@ -861,6 +861,72 @@ fn branches_are_compared_from_the_fork_point() {
     app.picker_accept();
     paint(&mut app);
     assert_eq!(compared(&app), ("main".to_owned(), true, Vec::new()));
+
+    // 文件树空白处比较整个分支，从当前分支的改动看起，不沿用日志中交换过的方向。
+    app.run_tree_command(MenuCommand::CompareWithBranch, None);
+    app.edit_field(|f| f.insert("dev"));
+    app.picker_accept();
+    let own = vec![root.join("feature.txt")];
+    assert_eq!(compared(&app), ("dev".to_owned(), false, own));
+
+    // 默认选中的不是当前分支：直接回车不会和自己比较。
+    app.run_tree_command(MenuCommand::CompareWithBranch, None);
+    app.picker_accept();
+    assert_ne!(compared(&app).0, "feature");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `Shift` 选中一段相连的提交时详情是它们合起来改的文件；长的提交说明先折叠，点「展开」写全。
+#[test]
+fn a_selected_range_lists_its_combined_changes() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = git_app("git-log-range", false) else {
+        return;
+    };
+    let long = (1..=20).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    for (name, body) in [
+        ("a.txt", ""),
+        ("b.txt", ""),
+        ("c.txt", long.join("\n").as_str()),
+    ] {
+        std::fs::write(root.join(name), name).unwrap();
+        git_in(&root, &["add", name]);
+        git_in(&root, &["commit", "-q", "-m", name, "-m", body]);
+    }
+    app.git_refresh();
+    app.run_action(Action::GitShowLog);
+    paint(&mut app);
+
+    app.press_log(LogTarget::Row(0));
+    paint(&mut app);
+    let toggle = |app: &App| {
+        let mut hits = app.hits.log.iter();
+        hits.find(|(_, target)| *target == LogTarget::ToggleMessage)
+            .map(|(rect, _)| rect.y)
+    };
+    let folded = toggle(&app).expect("长说明先折叠");
+    shoot_if_asked(&mut app, "git-log-folded-message");
+    app.press_log(LogTarget::ToggleMessage);
+    paint(&mut app);
+    assert!(toggle(&app).expect("展开后可以收起") > folded);
+    shoot_if_asked(&mut app, "git-log-expanded-message");
+    app.press_log(LogTarget::ToggleMessage);
+    paint(&mut app);
+    assert_eq!(toggle(&app), Some(folded));
+
+    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    app.press_log(LogTarget::Row(1));
+    app.pointer.modifiers = Default::default();
+    paint(&mut app);
+    shoot_if_asked(&mut app, "git-log-range");
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    let compare = view.compare.as_ref().expect("合并查看这一段");
+    let files: Vec<_> = (compare.files.iter().flatten())
+        .map(|file| file.path.clone())
+        .collect();
+    assert_eq!(compare.commits, Some(2));
+    assert_eq!(files, [root.join("b.txt"), root.join("c.txt")]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1032,5 +1098,28 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
     });
     assert_eq!(names(&app), ["main", "origin/main"]);
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 作者一列拖宽后列表变窄：左边缘的拖动区域仍在列表内，不抢占分支面板（#1342）。
+#[test]
+fn a_wide_author_column_stays_inside_a_narrow_log_list() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = history_app("git-log-author-narrow", 3, false) else {
+        return;
+    };
+    app.run_action(Action::GitShowLog);
+    app.git.log.author_w = Some(300.0);
+    // 详情栏拖到最宽，列表只剩最小宽度。
+    app.git.log.details_w = Some(f32::MAX);
+    paint(&mut app);
+    let list = app.log_parts().list;
+    let mut hits = app.hits.log.iter();
+    let (edge, _) = hits.find(|(_, t)| *t == LogTarget::AuthorEdge).unwrap();
+    assert!(
+        edge.x >= list.x && edge.right() <= list.right(),
+        "{edge:?} {list:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

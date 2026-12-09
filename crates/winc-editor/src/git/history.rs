@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// 按说明或作者筛选时为提交图遍历的历史长度上限（个提交），超出时不画图。
+///
+/// 画图使筛选多遍历两次历史。在 10 万个提交的本机仓库上实测各约 0.3 s，遍历结果每个提交约
+/// 85 字节；取 5 万使额外耗时约 0.3 s。
+const GRAPH_LIMIT: usize = 50_000;
+
+/// 远端仓库的 [`GRAPH_LIMIT`]：遍历结果经连接传回，上限时每次筛选约 0.9 MB。
+const REMOTE_GRAPH_LIMIT: usize = 10_000;
+
 impl Git {
     /// 返回 `path` 在 `HEAD` 里的内容，见 [`Git::content_at`]。
     ///
@@ -37,7 +46,8 @@ impl Git {
 
     /// 日志：按 `query` 筛过的提交，孩子在前，按时间排，用 [`LogStream::next`] 一批一批地读。
     ///
-    /// 不指定分支时是所有分支、远程分支、标签（不含储藏）能走到的提交，文件历史只用当前分支。
+    /// 不指定分支时是 `HEAD`、所有分支、远程分支、标签能走到的提交（不含储藏和其他命名空间的
+    /// 引用），文件历史只用当前分支。
     /// `git log` 进程一直开着，从它停下的地方继续读；重新起进程时要走过跳过的提交，越翻越慢。
     ///
     /// # Errors
@@ -51,23 +61,10 @@ impl Git {
         };
         let mut command = self.command(root);
         command.args(["log", "--date-order", "--decorate=full", "--no-color"]);
-        let text = query.text.trim();
-        if !text.is_empty() || !query.authors.is_empty() {
-            command.args(["--regexp-ignore-case", "--fixed-strings"]);
-        }
-        if !text.is_empty() {
-            command.arg(format!("--grep={text}"));
-        }
-        // 几个 `--author` 之间是「或」：任一作者的提交都列出。
-        for author in &query.authors {
-            command.arg(format!("--author={author}"));
-        }
+        add_filters(&mut command, query);
         // 按路径筛选：父提交改写成往下最近一个也改过这些路径的提交，`%P` 写的是改写后的。
         if query.rewrites_parents() {
             command.arg("--parents");
-        }
-        if let Some(days) = query.since_days {
-            command.arg(format!("--since={days}.days.ago"));
         }
         command.arg(LOG_DATE).arg(LOG_FORMAT);
         // 按行范围查找时文件写在 `-L` 里，不能再写路径；`-s` 不输出每个提交改了这段的哪些地方。
@@ -89,37 +86,70 @@ impl Git {
             }
             None => {}
         }
-        // 选项都在前面，最后是从哪些提交往回走、看哪个文件。分支名前面加 `--end-of-options`：
-        // 叫 `-x` 的分支也不会被当成选项。
-        match (query.branches.as_slice(), query.branch_scope, &query.path) {
-            ([], BranchScope::All, Some(_)) => {
-                command.arg("HEAD");
-            }
-            ([], BranchScope::All, None) => {
-                command.args(["--exclude=refs/stash", "--all"]);
-            }
-            ([], BranchScope::Local, _) => {
-                command.arg("--branches");
-            }
-            ([], BranchScope::Remote, _) => {
-                command.arg("--remotes");
-            }
-            (branches, _, _) => {
-                command.arg("--end-of-options").args(branches);
-            }
-        }
+        add_revisions(&mut command, query);
         if let Some(path) = query.path.as_ref().filter(|_| range.is_none()) {
             command.arg("--").arg(slash_path(root, path)?);
         } else if query.path.is_none() && !query.paths.is_empty() {
             // 路径规格写在 `--` 之后：以 `-` 开头的也不会被当成选项。
             command.arg("--").args(&query.paths);
         }
+        // 按提交号找到的提交固定排在最前面，打乱了父子顺序，不画图。
+        let links = match query.skips_commits() && !query.graphless() && pinned.is_none() {
+            true => self.filtered_links(root, query),
+            false => HashMap::new(),
+        };
         let stream = process::Stream::spawn(&mut command).map_err(|e| describe(&e))?;
         Ok(LogStream {
             stream,
             pinned,
             skip: None,
+            links,
         })
+    }
+
+    /// 返回按说明或作者筛选时各提交在提交图中向下的连线。
+    ///
+    /// 历史超过 `GRAPH_LIMIT`（远端仓库为 `REMOTE_GRAPH_LIMIT`）个提交或查询失败时返回空表，
+    /// 日志照常列出而不画提交图。
+    fn filtered_links(&self, root: &Path, query: &LogQuery) -> HashMap<String, Box<[Link]>> {
+        let limit = match winc_backend::is_remote(root) {
+            true => REMOTE_GRAPH_LIMIT,
+            false => GRAPH_LIMIT,
+        };
+        // 列出的提交用 `git log` 取，与日志本身的匹配一致：作者按 `.mailmap` 映射后的身份匹配，
+        // `rev-list` 不做映射。
+        let list = |shown: bool| {
+            let mut command = self.command(root);
+            if shown {
+                command.args(["log", "--format=%H"]);
+                add_filters(&mut command, query);
+            } else {
+                command.args(["rev-list", "--date-order", "--parents"]);
+                command.arg(format!("--max-count={}", limit + 1));
+            }
+            add_revisions(&mut command, query);
+            command.arg("--").args(&query.paths);
+            let out = self
+                .run(&mut command, LOG_TIMEOUT, &Cancel::default())
+                .ok()?;
+            Some(String::from_utf8_lossy(&out).into_owned())
+        };
+        let Some(all) = list(false) else {
+            return HashMap::new();
+        };
+        let history: Vec<(&str, Vec<&str>)> = (all.lines())
+            .filter_map(|line| {
+                let mut oids = line.split_whitespace();
+                Some((oids.next()?, oids.collect()))
+            })
+            .collect();
+        // 超过上限时不再遍历第二次。
+        let Some(shown) = (history.len() <= limit).then(|| list(true)).flatten() else {
+            return HashMap::new();
+        };
+        (winc_core::graph::links(&history, &shown.lines().collect()).into_iter())
+            .map(|(oid, links)| (oid.to_owned(), links.into()))
+            .collect()
     }
 
     /// 筛选文字形如提交号（4 位以上的十六进制）且能解析为某个提交时，返回该提交。
@@ -249,8 +279,8 @@ impl Git {
         Ok(names.into_iter().map(|(_, n)| n.to_owned()).collect())
     }
 
-    /// 提交 `oid` 是否在不筛选的日志中：能从某个分支、远程分支、标签（不含储藏）或 `HEAD`
-    /// 走到，与 [`Git::log_stream`] 列出的范围相同。
+    /// 提交 `oid` 是否在不筛选的日志中：能从某个分支、远程分支、标签或 `HEAD` 走到，与
+    /// [`Git::log_stream`] 列出的范围相同。
     ///
     /// # Errors
     ///
@@ -258,12 +288,8 @@ impl Git {
     pub fn in_log(&self, root: &Path, oid: &str, cancel: &Cancel) -> Result<bool, String> {
         let mut command = self.command(root);
         command.args(["for-each-ref", "--format=%(refname)", "--contains"]);
-        command.arg(oid);
-        let stdout = self.run(&mut command, SHOW_TIMEOUT, cancel)?;
-        let listed = String::from_utf8_lossy(&stdout)
-            .lines()
-            .any(|name| !name.is_empty() && name != "refs/stash");
-        if listed {
+        command.args([oid, "refs/heads", "refs/remotes", "refs/tags"]);
+        if !self.run(&mut command, SHOW_TIMEOUT, cancel)?.is_empty() {
             return Ok(true);
         }
         // 分离的 `HEAD` 不是引用，单独判断。
@@ -457,9 +483,7 @@ impl Git {
             .arg(relative)
             .stderr(Stdio::piped());
         match process::run(&mut command, input, LOG_TIMEOUT, cancel) {
-            Ok(output) if output.status.success() => {
-                Ok(parse_blame(&String::from_utf8_lossy(&output.stdout)))
-            }
+            Ok(output) if output.status.success() => Ok(parse_blame(&output.stdout)),
             Ok(output) => Err(failure(&output.stderr)),
             Err(e) => Err(describe(&e)),
         }
@@ -571,5 +595,55 @@ impl Git {
         command.args(["rev-parse", "--verify", "--quiet"]);
         command.arg(format!("{rev}^{{tree}}"));
         self.run(&mut command, SHOW_TIMEOUT, cancel).is_ok()
+    }
+}
+
+/// 追加日志按说明、作者和日期筛选的选项。
+fn add_filters(command: &mut Command, query: &LogQuery) {
+    let text = query.text.trim();
+    if query.skips_commits() {
+        command.args(["--regexp-ignore-case", "--fixed-strings"]);
+    }
+    if !text.is_empty() {
+        command.arg(format!("--grep={text}"));
+    }
+    // 几个 `--author` 之间是「或」：任一作者的提交都列出。作者按 `.mailmap` 映射后的身份匹配，
+    // 与列表中显示的一致（`LOG_FORMAT`）。
+    command.arg("--use-mailmap");
+    for author in &query.authors {
+        command.arg(format!("--author={author}"));
+    }
+    if let Some(days) = query.since_days {
+        command.arg(format!("--since={days}.days.ago"));
+    }
+}
+
+/// 追加日志从哪些提交往回查找；其后只能是 `--` 和路径。
+///
+/// 分支名前面加 `--end-of-options`：叫 `-x` 的分支不会被当成选项。
+fn add_revisions(command: &mut Command, query: &LogQuery) {
+    match (query.branches.as_slice(), query.branch_scope, &query.path) {
+        ([], BranchScope::All, Some(_)) => {
+            command.arg("HEAD");
+        }
+        // 尚无提交的仓库没有 `HEAD`。
+        ([], BranchScope::All, None) => {
+            command.args([
+                "--ignore-missing",
+                "--branches",
+                "--remotes",
+                "--tags",
+                "HEAD",
+            ]);
+        }
+        ([], BranchScope::Local, _) => {
+            command.arg("--branches");
+        }
+        ([], BranchScope::Remote, _) => {
+            command.arg("--remotes");
+        }
+        (branches, _, _) => {
+            command.arg("--end-of-options").args(branches);
+        }
     }
 }

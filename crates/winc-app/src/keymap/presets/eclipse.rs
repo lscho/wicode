@@ -53,6 +53,7 @@ pub(in crate::keymap) const ECLIPSE: &[PresetRow] = &[
     row(Cut, Editor, &["cmd+x"], &["ctrl+x", "shift+delete"]),
     row(Copy, Editor, &["cmd+c"], &["ctrl+c", "ctrl+insert"]),
     row(SelectAll, Editor, &["cmd+a"], &["ctrl+a"]),
+    row(SelectAll, NotEditor, &["cmd+a"], &["ctrl+a"]),
     row(
         ToggleComment,
         Editor,

@@ -120,9 +120,11 @@ fn a_jump_waits_for_its_tab_and_is_dropped_when_the_tab_closes() {
     assert_eq!(app.editor.active().unwrap().selection.head, 0);
     assert_eq!(app.disk.loads.then.len(), 1);
     app.activate_tab(index);
+    // 绘制下一帧之前又有跳转：记录的跳转先执行，以后一次为准。
+    app.jump_to(40, 0, 0);
     app.run_when_loaded();
     let doc = app.editor.active().unwrap();
-    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (30, 0));
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (40, 0));
     assert!(app.disk.loads.then.is_empty());
 
     // 关掉以后读好：什么也不做。

@@ -30,7 +30,7 @@ config-run-template-note = 每项需要 name 和 command；args、cwd、env 为�
 ## 各项设置的值不符合要求时。
 
 config-theme-invalid = { $name } 的值只能是 auto、dark 或 light，已忽略
-config-render-whitespace-invalid = { $name } 的值只能是 none、selection、leading、trailing 或 all，已忽略
+config-render-whitespace-invalid = { $name } 的值只能是 none、boundary、selection、leading、trailing 或 all，已忽略
 config-bracket-guides-invalid = { $name } 的值只能是 false、true 或 "active"，已忽略
 config-cursor-style-invalid = { $name } 的值只能是 line、block 或 underline，已忽略
 config-right-click-invalid = { $name } 的值只能是 menu 或 copyOrPaste，已忽略
@@ -44,6 +44,7 @@ config-ai-header-invalid = { $name } 不是有效的请求头，已忽略
 config-log-placement-invalid = { $name } 的值只能是 panel 或 editor，已忽略
 config-auto-save-invalid = { $name } 的值只能是 off、onFocusChange 或 afterDelay，已忽略
 config-drop-folder-invalid = { $name } 的值只能是 ask、add 或 open，已忽略
+config-startup-view-invalid = { $name } 的值只能是 startPage、newFile 或 terminal，已忽略
 config-find-in-files-invalid = { $name } 的值只能是 sidebar 或 dialog，已忽略
 config-tree-sort-order-invalid = { $name } 的值只能是 name 或 modified，已忽略
 config-keymap-invalid = { $name } 的值只能是 idea、vscode 或 eclipse，已忽略
@@ -73,6 +74,9 @@ config-not-object = { $name } 应为对象，已忽略
 config-not-string-map = { $name } 应为值为字符串的对象，已忽略
 config-remote-folder-invalid = { $name }：键应写成「主机:/远端目录」，如 devbox:/home/me，已忽略
 config-remote-folder-duplicate = { $name }：与前面的一项是同一个远端目录，已忽略
+config-remote-host-invalid = { $name }：键应写成连接时输入的主机，如 devbox 或 me@build:2222，已忽略
+config-remote-host-duplicate = { $name }：与前面的一项是同一台主机，已忽略
+config-env-name-invalid = { $name }：变量名不能为空，也不能含有等号，已忽略
 config-duplicate-language = { $name } 中「{ $language }」与另一项指向同一种语言，已使用「{ $language }」
 config-unknown-language = { $name } 中有无法识别的语言「{ $language }」，已忽略
 config-invalid-extension = { $name } 中的「{ $extension }」不是扩展名，已忽略

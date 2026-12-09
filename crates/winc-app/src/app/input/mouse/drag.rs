@@ -22,15 +22,37 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let moved = self.pointer.mouse != (x, y);
+        self.follow_pointer(x, y);
+        if moved {
+            self.restart_blame_hover();
+        }
+    }
+
+    /// [`Self::on_mouse_move`] 中更新悬停、指针样式和拖动的部分。
+    fn follow_pointer(&mut self, x: f32, y: f32) {
         if self.pointer.mouse != (x, y) {
             self.overlays.tooltip.lsp_dismissed = false;
         }
-        // 诊断卡片中的「快速修复」在指针进出时改变底色。
         let (old_x, old_y) = self.pointer.mouse;
-        if let Some(fix) = self.hits.lsp_diagnostic_card.and_then(|card| card.fix)
-            && fix.contains(old_x, old_y) != fix.contains(x, y)
+        // 追溯卡片中的「查看提交」同样如此。
+        if let Some(card) = self.hits.blame_card
+            && card.open.contains(old_x, old_y) != card.open.contains(x, y)
         {
             self.request_redraw();
+        }
+        // 诊断卡片的复制按钮随指针进出卡片显示、隐藏；它和「快速修复」在指针进出时改变底色。
+        if let Some(card) = self.hits.lsp_diagnostic_card {
+            let on = |rect: Option<cpui_render::Rect>, x, y| {
+                rect.is_some_and(|rect| rect.contains(x, y))
+            };
+            let part = |x, y| {
+                let inside = card.zone.contains(x, y);
+                (inside, on(card.copy, x, y), on(card.fix, x, y))
+            };
+            if part(old_x, old_y) != part(x, y) {
+                self.request_redraw();
+            }
         }
         self.pointer.mouse = (x, y);
         self.update_scrollbar_hover(x, y);
@@ -134,11 +156,12 @@ impl App {
         }
         self.drag_terminal_tab(self.terminal.strip.along((x, y)));
 
-        let hover = self.hover_here(x, y);
-        self.set_hover(hover);
-        if self.terminal.link.is_some() || self.terminal_group_focused_at(x, y) {
+        // 终端链接先于悬停更新：悬停目标按鼠标下的链接决定。
+        if self.terminal.pointed.is_some() || self.terminal_group_focused_at(x, y) {
             self.update_terminal_link();
         }
+        let hover = self.hover_here(x, y);
+        self.set_hover(hover);
         self.update_text_link();
         self.update_cursor_icon();
 
@@ -177,7 +200,8 @@ impl App {
                 // 宽度拖到最小宽度的一半以下时收起侧栏，拖回该阈值以上时重新打开。
                 // 收起时宽度恢复为拖动前的值，之后用 `⌘B` 打开时仍为拖动前的宽度。
                 let width = start_width + x - start_x;
-                if width < MIN_PANEL_WIDTH / 2.0 {
+                let min = self.min_panel_width();
+                if width < min / 2.0 {
                     if self.panels.sidebar.visible {
                         self.panels.sidebar.width = start_width;
                         self.set_sidebar(false);
@@ -187,8 +211,8 @@ impl App {
                     }
                     return;
                 }
-                let max = (self.layout.window.w - 320.0).max(MIN_PANEL_WIDTH);
-                self.panels.sidebar.width = width.clamp(MIN_PANEL_WIDTH, max);
+                let max = (self.layout.window.w - 320.0).max(min);
+                self.panels.sidebar.width = width.clamp(min, max);
                 if self.panels.sidebar.visible {
                     self.relayout();
                     self.request_redraw();
@@ -261,6 +285,9 @@ impl App {
             Drag::PaneDivider { index } => self.drag_pane_divider(index, (x, y)),
             Drag::TerminalSplit { index } => self.drag_terminal_split(index, (x, y)),
             Drag::TerminalGroupSplit { index } => self.drag_terminal_group_split(index, (x, y)),
+            Drag::TerminalListEdge { group, start, size } => {
+                self.drag_terminal_list_edge(group, (start, size), x);
+            }
             Drag::SplitDivider { start, first } => {
                 // 比例按分栏前编辑区的总宽度（上下分栏为总高度）计算，排版时再限制在两边的最小
                 // 尺寸之间。

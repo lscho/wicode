@@ -36,6 +36,24 @@ pub struct LspCheck {
     pub version: VersionCheck,
 }
 
+impl LspCheck {
+    /// 解析命令失败时的检查结果，`error` 为失败的原因。
+    fn failed(language: &str, configured: Option<&str>, error: &Error) -> Self {
+        let server =
+            configured.and_then(|command| winc_lsp::server_with_command(language, command));
+        // 设置页的说明行已写出配置的命令，找不到程序时不在提醒中再写一遍。
+        let reason = match (error.kind(), configured) {
+            (ErrorKind::NotFound, Some(_)) => t!("lsp-command-missing").to_owned(),
+            _ => error.to_string(),
+        };
+        Self {
+            program: Err(reason),
+            server,
+            version: VersionCheck::Skipped,
+        }
+    }
+}
+
 /// 运行内置服务器的版本参数（[`Server::version`]）的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersionCheck {
@@ -57,37 +75,51 @@ struct Resolved {
     server: Option<&'static Server>,
 }
 
-/// 检查配置的服务器命令能否解析，不访问磁盘，可以在界面线程上调用。
+/// 检查配置的服务器命令能否在项目根目录 `root` 所在的主机上解析，不访问磁盘，可以在界面线程上
+/// 调用。程序的路径按那台主机的写法判断（见 [`LspPlace`]）。
 ///
 /// # Errors
 ///
 /// 命令无法拆分、为空，或以相对路径指定程序时返回原因，按当前界面语言写出。
-pub fn validate_lsp_command(configured: &str) -> Result<(), String> {
-    split_command(configured)
+pub fn validate_lsp_command(configured: &str, root: &Path) -> Result<(), String> {
+    let place = LspPlace::of(root);
+    // 发行版和远端主机的主目录要等待查询，检查写法时保留 `~/`，按那台主机上的绝对路径接受。
+    let home = match place {
+        LspPlace::Local => local_home(),
+        _ => None,
+    };
+    split_command(configured, &place, home.as_deref())
         .map(drop)
         .map_err(|error| error.to_string())
 }
 
-/// 将配置的命令拆分为程序名和参数，并拒绝相对路径：相对路径会解析到各个项目自带的程序。
-fn split_command(configured: &str) -> std::io::Result<(String, Vec<String>)> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let args =
-        crate::tools::format::command::split(configured, home.as_deref()).map_err(|error| {
-            Error::new(
-                ErrorKind::InvalidInput,
-                t!("lsp-command-invalid", error = error.as_str()),
-            )
-        })?;
+/// 返回本机用户的主目录，用于展开本机命令中的 `~/`。
+fn local_home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// 将配置的命令拆分为程序名和参数，参数开头的 `~/` 替换为 `home`（为 `None` 时保留）。
+///
+/// 程序按服务器所在的主机 `place` 的写法换算（见 [`LspPlace::program_name`]），并拒绝相对路径：
+/// 相对路径会解析到各个项目自带的程序。
+fn split_command(
+    configured: &str,
+    place: &LspPlace,
+    home: Option<&Path>,
+) -> std::io::Result<(String, Vec<String>)> {
+    let args = crate::tools::format::command::split(configured, home).map_err(|error| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            t!("lsp-command-invalid", error = error.as_str()),
+        )
+    })?;
     let mut args = args.into_iter();
     let name = (args.next())
         .filter(|name| !name.is_empty())
         .ok_or_else(|| Error::new(ErrorKind::InvalidInput, t!("lsp-command-empty")))?;
-    if names_a_path(&name, cfg!(windows)) && !Path::new(&name).is_absolute() {
-        return Err(Error::new(
-            ErrorKind::InvalidInput,
-            t!("lsp-command-relative"),
-        ));
-    }
+    let name = place
+        .program_name(name)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, t!("lsp-command-relative")))?;
     Ok((name, args.collect()))
 }
 
@@ -115,27 +147,21 @@ impl Shell {
         Ok(command)
     }
 
-    /// 检查 `language` 的服务器命令能否运行：解析方式与 [`Shell::lsp_command`] 相同，内置服务器
-    /// 另外运行其版本参数，配置的其他命令只检查程序是否存在。
+    /// 检查项目根目录 `root` 所在主机上 `language` 的服务器命令能否运行。
     ///
-    /// 版本查询在临时目录中运行，不读取项目中的工具链设置，最多等待 10 秒（`VERSION_TIMEOUT`），
-    /// 超时后终止整个进程组。会访问磁盘并等待进程结束，应在后台线程调用。
-    pub fn check_lsp(&self, language: &str, configured: Option<&str>) -> LspCheck {
+    /// 本机的解析方式与 [`Shell::lsp_command`] 相同，内置服务器另外运行其版本参数，配置的其他
+    /// 命令只检查程序是否存在。版本查询在临时目录中运行，不读取项目中的工具链设置，最多等待 10 秒
+    /// （`VERSION_TIMEOUT`），超时后终止整个进程组。发行版和远端主机见 [`LspPlace`]，在那台主机
+    /// 上查找程序，不查询版本。会访问磁盘并等待进程结束或远端应答，应在后台线程调用。
+    pub fn check_lsp(&self, language: &str, root: &Path, configured: Option<&str>) -> LspCheck {
+        let place = LspPlace::of(root);
+        if place != LspPlace::Local {
+            return place::check_at(&place, root, language, configured);
+        }
         let resolved = match self.resolve_lsp(language, configured) {
             Ok(resolved) => resolved,
             Err(error) => {
-                let server =
-                    configured.and_then(|command| winc_lsp::server_with_command(language, command));
-                // 设置页的说明行已写出配置的命令，找不到程序时不在提醒中再写一遍。
-                let reason = match (error.kind(), configured) {
-                    (ErrorKind::NotFound, Some(_)) => t!("lsp-command-missing").to_owned(),
-                    _ => error.to_string(),
-                };
-                return LspCheck {
-                    program: Err(reason),
-                    server,
-                    version: VersionCheck::Skipped,
-                };
+                return LspCheck::failed(language, configured, &error);
             }
         };
         let version = match resolved.server.and_then(|server| server.version) {
@@ -167,7 +193,7 @@ impl Shell {
                 })
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, t!("lsp-missing")));
         };
-        let (name, args) = split_command(configured)?;
+        let (name, args) = split_command(configured, &LspPlace::Local, local_home().as_deref())?;
         let path = Path::new(&name);
         let program = if names_a_path(&name, cfg!(windows)) {
             (!winc_backend::is_remote(path) && is_executable(path)).then(|| path.to_owned())

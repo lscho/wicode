@@ -115,6 +115,9 @@ pub struct LogMessage {
     pub show: bool,
 }
 
+/// 服务器取消请求时使用的协议错误码（`ServerCancelled`）。
+pub const SERVER_CANCELLED: i32 = -32802;
+
 /// 服务器拒绝请求时返回的信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RpcError {
@@ -122,6 +125,8 @@ pub struct RpcError {
     pub code: i32,
     /// 错误说明。
     pub message: String,
+    /// 错误附带的 `data.retriggerRequest` 是否为真，即服务器是否要求重新发出被取消的诊断请求。
+    pub retrigger: bool,
 }
 
 /// 服务器支持的文档同步操作。
@@ -429,6 +434,9 @@ pub(crate) fn error(value: Value<'_>) -> Option<RpcError> {
     Some(RpcError {
         code: value.field("code")?.number()?,
         message: value.field("message")?.text()?,
+        retrigger: (value.field("data"))
+            .and_then(|data| data.field("retriggerRequest"))
+            .is_some_and(Value::is_true),
     })
 }
 

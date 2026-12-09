@@ -16,7 +16,8 @@ pub fn stream_tools(
     on_hosted: Option<HostedToolObserver>,
 ) -> Result<Reply, AiError> {
     let config = chat_config_with(endpoint, messages, tools, true);
-    curl.args(["--silent", "--show-error", "--no-buffer", "--include"])
+    curl.args(RESPONSE_ARGS)
+        .arg("--no-buffer")
         .args(["--max-time", &endpoint.timeout.to_string()])
         .args(["--proto", "=http,https"])
         .args(["--config", "-"])

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use winc_config::{AiProtocol, AiService, Config, Json, ThinkingLevel, ThinkingRequest};
 
-use super::http::{SendError, curl_option as option, parse_response};
+use super::http::{RESPONSE_ARGS, SendError, curl_option as option, parse_response};
 use super::shell::Cancel;
 use super::shell::process::{self, RunError};
 
@@ -47,6 +47,8 @@ pub struct Endpoint {
     pub model: String,
     /// Configured or discovered window for the selected model, in tokens.
     pub context_window: Option<usize>,
+    /// Upstream `ai.reasoningEffort` when the model has no explicit thinking selection.
+    pub effort: Option<String>,
     /// 密钥；为 `None` 时不发送认证请求头。
     pub api_key: Option<String>,
     /// 一次请求最长的等待时间（秒），同时作为 `curl` 的 `--max-time`。
@@ -159,7 +161,7 @@ pub fn complete(
 ) -> Result<String, AiError> {
     let config = curl_config(endpoint, system, input);
 
-    curl.args(["--silent", "--show-error", "--include"])
+    curl.args(RESPONSE_ARGS)
         .args(["--max-time", &endpoint.timeout.to_string()])
         .args(["--proto", "=http,https"])
         .args(["--config", "-"])
@@ -363,7 +365,7 @@ pub fn chat(
     cancel: &Cancel,
 ) -> Result<String, AiError> {
     let config = chat_config(endpoint, messages);
-    curl.args(["--silent", "--show-error", "--include"])
+    curl.args(RESPONSE_ARGS)
         .args(["--max-time", &endpoint.timeout.to_string()])
         .args(["--proto", "=http,https"])
         .args(["--config", "-"])
@@ -1057,59 +1059,72 @@ fn tool_input(arguments: &str) -> Json {
     }
 }
 
-/// 返回请求的路径（接在接口地址之后）和正文。
+/// 返回请求的路径（接在接口地址之后）和正文；`system` 为空时不带系统指示。
 fn request(endpoint: &Endpoint, system: &str, input: &str) -> (&'static str, Json) {
     let text = |s: &str| Json::String(s.to_owned());
     let model = ("model", text(&endpoint.model));
     let message = |role: &str, content: &str| {
         Json::object([("role", text(role)), ("content", text(content))])
     };
-    match endpoint.protocol {
+    let instruction = |key| (!system.is_empty()).then(|| (key, text(system)));
+    let (path, mut fields) = match endpoint.protocol {
         AiProtocol::ChatCompletions => {
-            let messages = Json::Array(vec![message("system", system), message("user", input)]);
-            let mut fields = vec![model, ("messages", messages)];
-            fields.extend(thinking_fields(endpoint));
-            ("/chat/completions", Json::object(fields))
+            let messages = (!system.is_empty()).then(|| message("system", system));
+            let messages = Json::Array(
+                messages
+                    .into_iter()
+                    .chain([message("user", input)])
+                    .collect(),
+            );
+            ("/chat/completions", vec![model, ("messages", messages)])
         }
         AiProtocol::Responses => {
             // 不要求服务器保存对话：只请求一次，保存的内容只有仓库的改动。
-            let mut fields = vec![
-                model,
-                ("instructions", text(system)),
-                ("input", text(input)),
-                ("store", Json::Bool(false)),
-            ];
-            fields.extend(thinking_fields(endpoint));
-            ("/responses", Json::object(fields))
+            let mut fields = vec![model, ("input", text(input)), ("store", Json::Bool(false))];
+            fields.extend(instruction("instructions"));
+            ("/responses", fields)
         }
         AiProtocol::Messages => {
             let max_tokens = endpoint.output_allowance() as f64;
             let mut fields = vec![
                 model,
                 ("max_tokens", Json::Number(max_tokens)),
-                ("system", text(system)),
                 ("messages", Json::Array(vec![message("user", input)])),
             ];
-            fields.extend(thinking_fields(endpoint));
-            ("/messages", Json::object(fields))
+            fields.extend(instruction("system"));
+            ("/messages", fields)
         }
         AiProtocol::Interactions => {
-            let mut fields = vec![
-                model,
-                ("system_instruction", text(system)),
-                ("input", text(input)),
-            ];
-            fields.extend(thinking_fields(endpoint));
-            ("/interactions", Json::object(fields))
+            let mut fields = vec![model, ("input", text(input))];
+            fields.extend(instruction("system_instruction"));
+            ("/interactions", fields)
         }
-    }
+    };
+    fields.extend(thinking_fields(endpoint));
+    (path, Json::object(fields))
 }
 
 fn thinking_fields(endpoint: &Endpoint) -> Vec<(&'static str, Json)> {
     let text = |s: &str| Json::String(s.to_owned());
     let mut fields = Vec::new();
     match endpoint.thinking {
-        None => {}
+        None => {
+            if let Some(effort) = endpoint.effort.as_deref() {
+                fields.push(match endpoint.protocol {
+                    AiProtocol::ChatCompletions => ("reasoning_effort", text(effort)),
+                    AiProtocol::Responses => {
+                        ("reasoning", Json::object([("effort", text(effort))]))
+                    }
+                    AiProtocol::Messages => {
+                        ("output_config", Json::object([("effort", text(effort))]))
+                    }
+                    AiProtocol::Interactions => (
+                        "generation_config",
+                        Json::object([("thinking_level", text(effort))]),
+                    ),
+                });
+            }
+        }
         Some(ThinkingRequest::Effort(level)) => {
             if let Some(effort) = level.effort() {
                 fields.push(if endpoint.protocol == AiProtocol::Responses {

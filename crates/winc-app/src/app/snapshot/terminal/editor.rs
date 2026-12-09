@@ -35,10 +35,18 @@ fn command_hover_finds_urls_osc8_links_and_files() {
         }
     }
     paint(&mut app);
-    // 不按 ⌘ 时没有链接。
+    // 不按 ⌘ 时不能点开，停住仍提示指向哪里。
     let (x, y) = cell_center(&app, 0, 6);
     app.on_mouse_move(x, y);
     assert!(app.terminal.link.is_none());
+    let (_, target) = app.terminal_link_tip().unwrap();
+    assert_eq!(target, "https://example.com/x");
+    let (x, y) = cell_center(&app, 0, 32);
+    app.on_mouse_move(x, y);
+    assert_eq!(app.terminal_link_tip().unwrap().1, "src/main.rs:2:5");
+    let (x, y) = cell_center(&app, 0, 1);
+    app.on_mouse_move(x, y);
+    assert!(app.terminal_link_tip().is_none());
 
     use crate::app::terminal::link::Target;
     let url = hover_link(&mut app, 0, 6).unwrap();

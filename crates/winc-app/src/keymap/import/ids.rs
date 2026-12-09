@@ -264,6 +264,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["editor.action.commentLine"],
     ),
     (
+        ToggleBlockComment,
+        &["CommentByBlockComment"],
+        &["editor.action.blockComment"],
+    ),
+    (
         MarkdownBold,
         &["org.intellij.plugins.markdown.ui.actions.styling.ToggleBoldAction"],
         &[],
@@ -566,6 +571,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         ToggleAgent,
         &["workbench.action.chat.open"],
         &["workbench.action.chat.open"],
+    ),
+    (
+        ToggleOtherTerminalPanel,
+        &[],
+        &["workbench.action.toggleAuxiliaryBar"],
     ),
     (
         RunConfiguration,

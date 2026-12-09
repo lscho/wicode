@@ -12,6 +12,7 @@ pub(super) mod combined;
 mod files;
 mod find;
 mod overview;
+mod ribbon;
 mod split;
 mod sticky;
 mod transfer;
@@ -37,6 +38,7 @@ use crate::app::vim::CaretShape;
 use crate::app::{DIFF_TEXT_PAD, DiffParts, DiffTarget, Focus, HunkKind};
 use crate::icons::Direction;
 use crate::layout::{GIT_LANE, Ruler, editor_content_height};
+pub(in crate::view) use ribbon::draw_ribbon;
 
 /// 中间一栏勾选框的边长（逻辑像素）；「»」按钮的图标尺寸相同，左右成对。
 const DIFF_BUTTON: f32 = 13.0;
@@ -82,6 +84,7 @@ fn draw_fade(
     let shade = DiffShade {
         line: shade.line.alpha(alpha),
         word: shade.word.alpha(alpha),
+        head: shade.head.alpha(alpha),
         edge: shade.edge.alpha(alpha),
         mark: shade.mark.alpha(alpha),
     };
@@ -390,7 +393,7 @@ fn draw_header(
             DiffTarget::Layout => icons::single_column(frame, c, p.text_muted, rect),
             DiffTarget::Combined if combined_on => icons::files(frame, c, 1.0, p.text, rect),
             DiffTarget::Combined => icons::files(frame, c, 1.0, p.text_muted, rect),
-            _ if view.collapses() => icons::expand_all(frame, c, p.text_muted, rect),
+            _ if view.shows_folds() => icons::expand_all(frame, c, p.text_muted, rect),
             _ => icons::collapse_all(frame, c, p.text_muted, rect),
         }
         hits.push((rect, target));
@@ -582,8 +585,7 @@ fn edit_state(app: &App, view: &DiffView, lines: Range<usize>) -> EditState {
         read,
         read_caret,
         modal,
-        searched: (app.layout.search.h > 0.0 && app.bars.search.document() == Some(source.id))
-            .then_some((RIGHT, 0)),
+        searched: snapshot.map(|side| (side, 0)),
     }
 }
 
@@ -1140,7 +1142,8 @@ fn draw_body(
                     let mut near = selections[skip..].iter().take_while(|s| s.0.0 <= line);
                     near.any(|&(start, end)| start <= (line, col) && (line, col) < end)
                 };
-                if whitespace_shown(whitespace, col, boundary, in_selection) {
+                let outside = [None, None];
+                if whitespace_shown(whitespace, &chars, col, boundary, outside, in_selection) {
                     let x = origin_x + at(col) * app.metrics.cell;
                     if x > clip.right() {
                         break;
@@ -1285,6 +1288,7 @@ fn draw_body(
         let shade = DiffShade {
             line: fill,
             word: fill,
+            head: fill,
             edge: fill,
             mark: fill,
         };
@@ -1398,47 +1402,6 @@ fn draw_body(
 
     transfer::draw_arrows(app, frame, view, parts, hits, row_y, hunk_y);
     drawn
-}
-
-/// 在 `area` 内绘制一条带子：左端为 `left` 的上下沿，右端为 `right` 的上下沿，中间按 S 形曲线
-/// 过渡。
-///
-/// 逐列绘制：每列一段底色，上下沿各一段与前一列相连的边线。抗锯齿笔画按像素计算距离，
-/// 大块曲线每帧需要一到两毫秒；逐列矩形在滚动时每帧的绘制开销较小。
-pub(in crate::view) fn draw_ribbon(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    left: (f32, f32),
-    right: (f32, f32),
-    shade: DiffShade,
-    clip: Rect,
-) {
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let at = |t: f32| {
-        let s = ease(t);
-        (
-            left.0 + (right.0 - left.0) * s,
-            left.1 + (right.1 - left.1) * s,
-        )
-    };
-    // 每列宽半个逻辑像素：缩放倍数为 2 时恰为一个物理像素，边线不出现可见的台阶。
-    const STEP: f32 = 0.5;
-    let columns = (area.w / STEP).max(1.0) as usize;
-    let mut previous = at(0.0);
-    for k in 0..columns {
-        let x = area.x + k as f32 * STEP;
-        let (top, bottom) = at((k as f32 + 1.0) / columns as f32);
-        if bottom > top {
-            frame.rect_clipped(Rect::new(x, top, STEP, bottom - top), 0.0, shade.line, clip);
-        }
-        // 边线：从前一列的位置连接到本列，高度至少 1 逻辑像素。
-        for (from, to) in [(previous.0, top), (previous.1, bottom)] {
-            let (y0, y1) = (from.min(to), from.max(to));
-            let rect = Rect::new(x, y0 - 0.5, STEP, (y1 - y0).max(1.0));
-            frame.rect_clipped(rect, 0.0, shade.edge, clip);
-        }
-        previous = (top, bottom);
-    }
 }
 
 /// 把该侧第 `line` 行去掉换行符的内容读入 `chars`，最多 [`MAX_LINE_CHARS`] 个字符。

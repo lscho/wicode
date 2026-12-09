@@ -1005,6 +1005,13 @@ impl DiffView {
         self.collapse
     }
 
+    /// 折叠长段未改动的内容、且各段并未全部逐段展开，标题栏上的开关据此显示「展开」。
+    ///
+    /// 可折叠的段已全部展开时为 `false`：此时界面上没有折叠的内容。
+    pub fn shows_folds(&self) -> bool {
+        self.collapse && (!self.fold_rows.is_empty() || self.open_folds.is_empty())
+    }
+
     /// 设置是否折叠长段未改动的内容，返回切换前右侧显示行 `row` 的内容
     /// 在切换后所在的显示行，使视图保持在原处。
     pub fn set_collapse(&mut self, on: bool, row: usize) -> usize {

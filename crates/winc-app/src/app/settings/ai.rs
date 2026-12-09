@@ -262,6 +262,14 @@ impl App {
         provider.context_windows = std::mem::take(&mut self.config.ai_context_windows);
         provider.model = self.config.ai_model.take();
         provider.models.extend(provider.model.clone());
+        if let Some(effort) = self.config.ai_reasoning_effort.take()
+            && let Some(model) = &provider.model
+            && !effort.trim().is_empty()
+        {
+            provider
+                .imported_efforts
+                .insert(model.clone(), effort.trim().to_owned());
+        }
         if let Some(level) = self.config.ai_thinking.take() {
             provider.select_thinking(level);
         }
@@ -341,6 +349,7 @@ impl App {
         provider.models.retain(|id| id != &model);
         provider.select_model(provider.models.first().cloned());
         provider.model_efforts.remove(&model);
+        provider.imported_efforts.remove(&model);
         provider.model_thinking.remove(&model);
         provider.reported_thinking.remove(&model);
         provider.context_windows.remove(&model);

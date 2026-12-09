@@ -148,18 +148,28 @@ pub(super) fn wrapped_spans(
 
 /// 第 `col` 列的空格或制表符在 `mode` 下是否显示。
 ///
-/// `boundary` 是行首空白结束或行尾空白开始的列，`selected` 表示该列是否在选区内。
+/// `edge` 是行首空白结束或行尾空白开始的列，`selected` 返回该列是否在选区内。超长行的 `chars`
+/// 只含可见的一段，`outside` 是段前、段后紧邻的字符，边界模式据此判断两端。
 pub(in crate::view) fn whitespace_shown(
     mode: RenderWhitespace,
+    chars: &[char],
     col: usize,
-    boundary: usize,
+    edge: usize,
+    outside: [Option<char>; 2],
     selected: impl FnOnce() -> bool,
 ) -> bool {
     match mode {
         RenderWhitespace::None => false,
+        // 制表符总是标出；空格在行首、行尾或与其他空白相邻时标出。
+        RenderWhitespace::Boundary => {
+            let before = col.checked_sub(1).map_or(outside[0], |i| Some(chars[i]));
+            let after = chars.get(col + 1).copied().or(outside[1]);
+            let blank = |c| matches!(c, None | Some(' ' | '\t' | '\n' | '\r'));
+            chars[col] == '\t' || blank(before) || blank(after)
+        }
         RenderWhitespace::Selection => selected(),
-        RenderWhitespace::Leading => col < boundary,
-        RenderWhitespace::Trailing => col >= boundary,
+        RenderWhitespace::Leading => col < edge,
+        RenderWhitespace::Trailing => col >= edge,
         RenderWhitespace::All => true,
     }
 }
@@ -495,4 +505,20 @@ pub(in crate::view) fn loose_cells(chars: &[char], tab_width: usize) -> Vec<usiz
             width
         })
         .collect()
+}
+
+/// 边界模式略去词间的单个空格；超长行两端按段外的字符判断。
+#[cfg(test)]
+#[test]
+fn boundary_leaves_out_single_spaces_between_words() {
+    let shown = |line: &str, outside| {
+        let chars: Vec<char> = line.chars().collect();
+        let mode = RenderWhitespace::Boundary;
+        (0..chars.len())
+            .filter(|&col| matches!(chars[col], ' ' | '\t'))
+            .filter(|&col| whitespace_shown(mode, &chars, col, 0, outside, || false))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(" a b  c\td ", [None, None]), [0, 4, 5, 7, 9]);
+    assert_eq!(shown("a ", [None, Some('b')]), []);
 }

@@ -162,6 +162,7 @@ impl App {
             // 先回到上次的位置，为它记录的跳转（`run_when_loaded`）在后，以跳转为准。
             self.restore_text_place(index);
             self.lsp_opened(id);
+            self.run_problems_opened(index);
             // 未读取的标签不参与磁盘同步，读取期间文件可能再次被修改：读完后按路径同步一次元数据。
             if let Some(path) = self.editor.documents[index].path.clone() {
                 self.sync_documents(|p| p == path);
@@ -193,7 +194,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 当前标签读取完成后执行 `then`；当前标签已经读好时立即执行。
+    /// 当前标签读取完成后执行 `then`；当前标签已经读好时立即执行，此前为它记录的动作先执行。
     ///
     /// 跳转、选中都针对当前标签：读取完成时已切到其他标签的（例如命令行一次打开多个带行号的
     /// 文件），留到再次切到该标签时执行；标签已关闭的不执行。
@@ -205,7 +206,10 @@ impl App {
             .map(|d| d.id)
         {
             Some(id) => self.disk.loads.then.push((id, Box::new(then))),
-            None => then(self),
+            None => {
+                self.run_when_loaded();
+                then(self);
+            }
         }
     }
 

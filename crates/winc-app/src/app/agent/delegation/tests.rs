@@ -258,6 +258,9 @@ fn parallel_delegation_uses_unsaved_buffers_and_survives_retry_and_reopen() {
     assert!(repeated.reused && !first.reused);
     assert_eq!(repeated.status, Status::Completed);
     paint(&mut app);
+    let group = app.agent.chat.layout.groups.at(rows[1]).unwrap();
+    assert!(!group.open);
+    activity::toggle_group(&mut app, group.start);
     let rect = app
         .hits
         .agent

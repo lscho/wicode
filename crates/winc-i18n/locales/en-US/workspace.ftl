@@ -54,9 +54,10 @@ workspace-tree-empty = This folder is empty
 workspace-tree-empty-hint = Double-click here to create a file
 workspace-tree-filter-placeholder = Filter by name
 workspace-tree-filter = Filter the tree by name
+workspace-tree-filter-capped = Too many matches; opened the folders of the first { $count }
 workspace-tree-visual = Visual selection
 workspace-tree-no-match = No matching files
-workspace-tree-no-match-hint = Only expanded folders are searched
+workspace-tree-no-match-hint = Ignored files are searched only in expanded folders
 workspace-tree-rename-placeholder = New name
 workspace-tree-create-placeholder = Name (use / to create subfolders)
 workspace-tree-copy-failed = Couldn’t copy “{ $name }”: { $error }
@@ -370,7 +371,7 @@ workspace-picker-recent-files = { $count ->
        *[other] { $count } recent files
     }
 workspace-picker-recent-files-placeholder = Filter recent files…
-workspace-picker-no-folder = Type the full path of a file to open it, or type > to search commands
+workspace-picker-no-folder = Enter a full path to open a file, or > for commands
 workspace-picker-indexing = Indexing files…
 workspace-restoring-tabs = Restoring tabs…
 workspace-picker-goto-line-column = Go to line { $line }, column { $column }

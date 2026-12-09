@@ -276,6 +276,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     } else {
         app.align_markdown_once();
     }
+    app.scroll_to_pending_target();
     app.scroll_to_pending_anchor();
     app.hold_book_place();
     // 拖动的状态在取出 `layout` 之前推进：列表项的形状按当前排版计算。

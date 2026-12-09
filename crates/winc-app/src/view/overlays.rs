@@ -513,16 +513,11 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     // 没有打开目录、也没有写出存在的文件：说明可以输入完整路径或命令。
     if app.editor.root().is_none() && app.overlays.picker.hits.is_empty() {
         let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
+        let x = list.x + PICKER_TEXT_X;
+        let room = (list.right() - PICKER_TEXT_X - x).max(0.0);
         let message = t!("workspace-picker-no-folder");
-        ui_text(
-            frame,
-            app,
-            list.x + PICKER_TEXT_X,
-            row,
-            message,
-            p.text_dim,
-            list,
-        );
+        let message = truncate_end(frame, message, app.fonts.ui, room);
+        ui_text(frame, app, x, row, &message, p.text_dim, list);
         return;
     }
     if app.picker_indexing() {

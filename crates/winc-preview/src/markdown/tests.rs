@@ -1105,3 +1105,17 @@ fn strict_soft_breaks_join_lines() {
     );
     assert_eq!(local, parse_with(&next, SoftBreaks::Joined));
 }
+
+#[test]
+fn only_a_leading_block_between_dashes_is_front_matter() {
+    let doc = parse("---\ntitle: 标题\n---\n\n---\n正文\n---\n\n尾\n");
+    assert!(
+        matches!(doc.blocks[0], Block::Table(..)),
+        "{:?}",
+        doc.blocks
+    );
+    // 文中的一对 `---` 是分隔线与二级标题，其后内容照常解析。
+    assert!(matches!(doc.blocks[1], Block::Rule(_)), "{:?}", doc.blocks);
+    assert!(matches!(&doc.blocks[2], Block::Heading(2, h) if h.text == "正文"));
+    assert_eq!(paragraph(&doc.blocks[3]).text, "尾");
+}

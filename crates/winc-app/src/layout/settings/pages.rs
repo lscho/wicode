@@ -108,7 +108,13 @@ impl SettingsPage {
         match self {
             SettingsPage::General => {
                 // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
-                let mut saving = vec![S::AutoSave, S::HotExit, S::ConfirmClose, S::CloseWhenEmpty];
+                let mut saving = vec![
+                    S::AutoSave,
+                    S::HotExit,
+                    S::CloseWithoutSaving,
+                    S::ConfirmClose,
+                    S::CloseWhenEmpty,
+                ];
                 if cfg!(target_os = "macos") {
                     saving.push(S::QuitOnLastWindowClose);
                 }
@@ -116,7 +122,16 @@ impl SettingsPage {
                     group(t!("settings-group-language"), vec![S::Language]),
                     group(
                         t!("settings-group-launch"),
-                        vec![S::RestoreFolder, S::NewFileOnStartup, S::RestoreWindow],
+                        vec![
+                            S::RestoreFolder,
+                            S::StartupView,
+                            S::RestoreWindow,
+                            S::OpenFilesInNewWindow,
+                        ],
+                    ),
+                    group(
+                        t!("settings-group-recent"),
+                        vec![S::RecordRecentFolders, S::RecordRecentFiles],
                     ),
                     group(t!("settings-group-saving"), saving),
                     group(
@@ -198,6 +213,7 @@ impl SettingsPage {
                         S::Minimap,
                         S::StickyScroll,
                         S::UnsavedChanges,
+                        S::InlineDiagnostics,
                     ],
                 ),
                 group(
@@ -210,6 +226,7 @@ impl SettingsPage {
                         S::ItalicComments,
                         S::RenderWhitespace,
                         S::RenderLineEndings,
+                        S::ColorDecorators,
                     ],
                 ),
                 group(
@@ -242,6 +259,7 @@ impl SettingsPage {
                     vec![
                         S::VimMode,
                         S::VimClipboard,
+                        S::VimFindBar,
                         S::VimRelativeNumber,
                         S::VimYankHighlight,
                     ],
@@ -271,6 +289,7 @@ impl SettingsPage {
                     vec![
                         S::TreeSortOrder,
                         S::TreeDetails,
+                        S::ExpandLongNames,
                         S::FilesExclude,
                         S::CompactFolders,
                         S::AutoReveal,
@@ -332,8 +351,11 @@ impl SettingsPage {
                         t!("settings-group-shell"),
                         vec![
                             S::TerminalShell,
+                            S::TerminalStartFolder,
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
+                            S::TerminalMarkErrors,
+                            S::TerminalGitEditor,
                         ],
                     ),
                     group(
@@ -366,6 +388,7 @@ impl SettingsPage {
                     t!("settings-group-commit"),
                     vec![
                         S::GitStagingArea,
+                        S::GitConfirmCommitAll,
                         S::GitTree,
                         S::GitLineCounts,
                         S::GitCommitHistory,
@@ -402,7 +425,7 @@ impl SettingsPage {
                 if listed.ai_provider || listed.ai_legacy {
                     let mut connection = vec![S::AiProtocol, S::AiBaseUrl, S::AiApiKey];
                     if listed.ai_legacy {
-                        connection.push(S::AiModel);
+                        connection.extend([S::AiModel, S::AiReasoningEffort]);
                     }
                     groups.push(group(t!("settings-group-api"), connection));
                 }
@@ -424,16 +447,35 @@ impl SettingsPage {
                     t!("settings-group-features"),
                     vec![
                         S::GitGenerateCommitMessage,
+                        S::AiCommitPrompt,
                         S::AiTimeout,
                         S::AiVerifyCertificate,
                     ],
                 ));
                 groups
             }
-            SettingsPage::Remote => vec![group(
-                t!("settings-group-sign-in"),
-                vec![S::RemoteRememberPasswords],
-            )],
+            SettingsPage::Remote => {
+                let mut sections = vec![
+                    group(
+                        t!("settings-group-sign-in"),
+                        vec![S::RemoteRememberPasswords],
+                    ),
+                    group(t!("settings-page-git"), vec![S::RemoteGitIdentity]),
+                ];
+                // 打开的目录在远端主机上时列出这台主机的设置，标题中写明主机。
+                if let Some(host) = listed.remote_host {
+                    let title = kept(&t!("settings-group-host", host = host));
+                    let env = listed.host_env.iter().map(|&name| S::HostEnv(name));
+                    sections.extend([
+                        group(title, vec![S::HostShell, S::HostServerDir]),
+                        group(
+                            t!("settings-group-host-env"),
+                            env.chain([S::AddHostEnv]).collect(),
+                        ),
+                    ]);
+                }
+                sections
+            }
             SettingsPage::Modules => vec![group(
                 t!("settings-page-modules"),
                 vec![
@@ -446,6 +488,12 @@ impl SettingsPage {
             SettingsPage::Format => {
                 let tools = |ids: &[&'static str], make: fn(&'static str) -> Setting, add| {
                     ids.iter().map(|&id| make(id)).chain([add]).collect()
+                };
+                // 打开的目录在远端主机上时，格式化命令按主机编辑，组标题写明主机。修复命令只有
+                // 全局的设置。
+                let format_title = match listed.remote_host {
+                    Some(host) => kept(&t!("settings-section-format-tools-host", host = host)),
+                    None => t!("settings-section-format-tools"),
                 };
                 vec![
                     group(
@@ -460,7 +508,7 @@ impl SettingsPage {
                     ),
                     // 没有列出的语言时只有「添加语言…」，直接跟在组标题下面。
                     group(
-                        t!("settings-section-format-tools"),
+                        format_title,
                         tools(&listed.format, S::FormatCommand, S::AddLanguage),
                     ),
                     group(
@@ -471,13 +519,15 @@ impl SettingsPage {
             }
             SettingsPage::LanguageServices => {
                 let servers = listed.lsp.iter().map(|&(id, slot)| S::LspCommand(id, slot));
+                // 与格式化页相同：远端主机上按主机编辑，组标题写明主机。
+                let servers_title = match listed.remote_host {
+                    Some(host) => kept(&t!("settings-section-lsp-servers-host", host = host)),
+                    None => t!("settings-section-lsp-servers"),
+                };
                 vec![
                     plain(vec![S::LspAutoStart, S::LspInlayHints]),
                     // 与格式化页相同：没有列出的语言时只有「添加语言…」。
-                    group(
-                        t!("settings-section-lsp-servers"),
-                        servers.chain([S::AddLspLanguage]).collect(),
-                    ),
+                    group(servers_title, servers.chain([S::AddLspLanguage]).collect()),
                 ]
             }
             SettingsPage::Keys => Vec::new(),
@@ -513,11 +563,16 @@ impl Setting {
     pub fn page(self) -> SettingsPage {
         use Setting as S;
         match self {
-            S::Language | S::RestoreFolder | S::NewFileOnStartup | S::RestoreWindow => {
-                SettingsPage::General
-            }
+            S::Language
+            | S::RestoreFolder
+            | S::StartupView
+            | S::RestoreWindow
+            | S::OpenFilesInNewWindow
+            | S::RecordRecentFolders
+            | S::RecordRecentFiles => SettingsPage::General,
             S::AutoSave
             | S::HotExit
+            | S::CloseWithoutSaving
             | S::ConfirmClose
             | S::CloseWhenEmpty
             | S::QuitOnLastWindowClose => SettingsPage::General,
@@ -551,7 +606,7 @@ impl Setting {
             S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
                 SettingsPage::Editor
             }
-            S::UnsavedChanges => SettingsPage::Editor,
+            S::UnsavedChanges | S::InlineDiagnostics | S::ColorDecorators => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick | S::NewFileOnDoubleClick => {
@@ -560,11 +615,13 @@ impl Setting {
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor
             }
-            S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
+            S::VimFindBar | S::VimRelativeNumber => SettingsPage::Editor,
+            S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
             S::PreviewOnClick
             | S::DropFolder
             | S::TreeSortOrder
             | S::TreeDetails
+            | S::ExpandLongNames
             | S::FilesExclude
             | S::CompactFolders
             | S::Outline
@@ -603,9 +660,12 @@ impl Setting {
             S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
                 SettingsPage::Terminal
             }
-            S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
-                SettingsPage::Terminal
-            }
+            S::TerminalConfirmClose
+            | S::TerminalStartFolder
+            | S::TerminalPrompt
+            | S::TerminalShellIntegration
+            | S::TerminalMarkErrors
+            | S::TerminalGitEditor => SettingsPage::Terminal,
             S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
                 SettingsPage::Terminal
             }
@@ -613,6 +673,7 @@ impl Setting {
             | S::GitOpenWorktree
             | S::GitLogPlacement
             | S::GitStagingArea
+            | S::GitConfirmCommitAll
             | S::GitTree
             | S::DiffInline
             | S::DiffCollapse => SettingsPage::Git,
@@ -627,6 +688,8 @@ impl Setting {
             | S::AiApiKey
             | S::AiProtocol
             | S::AiModel
+            | S::AiReasoningEffort
+            | S::AiCommitPrompt
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)
@@ -646,7 +709,8 @@ impl Setting {
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {
                 SettingsPage::Modules
             }
-            S::RemoteRememberPasswords => SettingsPage::Remote,
+            S::RemoteRememberPasswords | S::RemoteGitIdentity => SettingsPage::Remote,
+            S::HostShell | S::HostServerDir | S::HostEnv(_) | S::AddHostEnv => SettingsPage::Remote,
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About
             }

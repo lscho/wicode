@@ -59,7 +59,7 @@ impl Fake {
         std::thread::spawn(move || {
             let result = writer::run(
                 client_out,
-                &writer::initialize("file:///work", FOLDER, None, true),
+                &writer::initialize("file:///work", FOLDER, None, true, Some(1)),
                 &input,
                 &shared,
             );
@@ -194,8 +194,11 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
 /// 初始化请求声明补全说明的两种格式、可延迟获取的字段和文档高亮，并原样带上初始化选项。
 #[test]
 fn initialize_declares_completion_documentation_and_highlights() {
+    let remote = writer::initialize("file:///work", FOLDER, None, false, None);
+    let id = params(&remote).field("processId").map(|value| value.0);
+    assert_eq!(id, Some("null"));
     let options = r#"{"plugins":[{"name":"p","location":"/l"}]}"#;
-    let message = writer::initialize("file:///work", FOLDER, Some(options), true);
+    let message = writer::initialize("file:///work", FOLDER, Some(options), true, Some(1));
     let init = params(&message).field("initializationOptions");
     assert_eq!(init.map(|value| value.0), Some(options));
     let text = params(&message)

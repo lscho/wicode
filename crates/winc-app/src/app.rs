@@ -58,7 +58,8 @@ pub(crate) use git::commit::{
 };
 pub use hover::Hover;
 pub(crate) use input::context_menu::{
-    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
+    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
+    PopupRow, folder_level, grid_below, grid_from_below,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
@@ -74,8 +75,8 @@ pub(crate) use lifecycle::backup::{
 pub use lifecycle::closing::{CloseRequest, SaveChoice, SavePrompt};
 pub(crate) use lifecycle::notice::NoticeHit;
 pub use lifecycle::notice::{Notice, NoticeAction, NoticeKey, NoticeKind};
-pub use lifecycle::title_bar::WindowControl;
 pub(crate) use lifecycle::title_bar::resize_cursor;
+pub use lifecycle::title_bar::{WindowControl, WindowControls};
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
 use lifecycle::window::frame_interval;
 pub(crate) use scroll::ScrollTarget;
@@ -215,6 +216,9 @@ pub enum UserEvent {
     /// X11、Wayland 上系统的深浅色外观变了，交给每个窗口（见 `crate::color_scheme`）。
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     SystemThemeChanged(Theme),
+    /// Linux 上桌面的窗口按钮排布变了，参数是新的排布（见 `crate::gnome`）。
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    WindowControlsChanged(WindowControls),
     /// 后台读取主题目录的开始时刻、主题列表和读取中遇到的问题。
     ThemesLoaded(Instant, Box<(Themes, Vec<String>)>),
     /// 已读取导入主题的扩展清单或配色文件。
@@ -325,6 +329,8 @@ pub enum UserEvent {
     GitForcePush,
     /// 新增 TODO 的确认框：仍然提交（`true`）或取消。
     GitCommitTodo(bool),
+    /// 暂存全部更改的确认框：暂存并提交（第一项为 `true`）或取消；第二项为勾选了「不再询问」。
+    GitCommitStageAll(bool, bool),
     /// 提示框中确认发布、推送或同步当前分支；为 `true` 时勾选了「不再询问」。
     GitPushConfirmed(crate::app::git::commit::PushIntent, bool),
     /// 推送的确认框里选了「查看提交」：打开 Git 日志。
@@ -333,10 +339,10 @@ pub enum UserEvent {
     GitOutput,
     /// 正在进行的克隆报告了新的进度。
     GitProgress,
-    /// 提示框中确认提交已勾选的文件并推送。
-    GitCommitAndPush,
-    /// 「提交并同步」的提示框确认了。
-    GitCommitAndSync,
+    /// 提示框中确认提交已勾选的文件并推送；为 `true` 时提示框说明过要暂存全部更改。
+    GitCommitAndPush(bool),
+    /// 「提交并同步」的提示框确认了；参数同上。
+    GitCommitAndSync(bool),
     /// 提示框中确认撤销上一次提交。
     GitUndoCommit,
     /// 后台已取得某个文件在 `HEAD` 中的内容（行号栏改动标记的基准）。
@@ -435,6 +441,8 @@ pub enum UserEvent {
     LatexRc(Box<(DocumentId, PathBuf, String)>),
     /// 后台读好了运行配置。
     RunConfigsLoaded,
+    /// 后台读好了远端目录的项目配置。
+    ProjectConfigRead,
     /// 后台读好了恢复标签要用的备份和文件信息。
     TabsPrepared,
     /// 后台读写完了状态文件：第几次请求，和文件里现在的状态。
@@ -690,6 +698,12 @@ enum Drag {
     TerminalGroupSplit {
         index: usize,
     },
+    /// 拖动第 `group` 栏竖向终端列表的左边缘：按下时的横坐标、列表当时的宽度（逻辑像素）。
+    TerminalListEdge {
+        group: usize,
+        start: f32,
+        size: f32,
+    },
     /// 拖动日志标签中列表与详情之间的分隔线：按下时的横坐标、详情栏当时的宽度。
     LogDivider {
         start_x: f32,
@@ -828,6 +842,8 @@ pub struct App {
     pub(crate) agent: agent::AgentState,
     /// 当前目录的运行配置。
     pub(crate) run: terminal::run::RunConfigs,
+    /// 远端目录的项目配置（排除规则和格式化设置）。
+    pub(crate) remote_projects: workspace::exclude::RemoteProjects,
     /// 当前生效的配置。
     pub config: Config,
     /// 配置与状态文件的写回：文件的路径、配置文件当前的内容和配置的版本号。
@@ -1102,6 +1118,7 @@ impl App {
             UserEvent::Reread => self.poll_rereads(),
             UserEvent::TreeScanned => self.poll_tree_scans(),
             UserEvent::RunConfigsLoaded => self.poll_run_configs(),
+            UserEvent::ProjectConfigRead => self.poll_remote_projects(),
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),
             UserEvent::Saved => self.poll_saves(),
             UserEvent::Loaded => self.poll_loads(),
@@ -1192,6 +1209,9 @@ impl App {
         let dismissed =
             self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
         let recent_row = matches!(hover, Hover::PickerRow(_)) && self.overlays.picker.folders;
+        // 行尾追溯卡片只由鼠标移动开始计时（见 `App::restart_blame_hover`）：标注随光标移到静止的
+        // 指针下时不弹出。
+        let dismissed = dismissed || matches!(hover, Hover::InlineBlame(_));
         self.overlays.tooltip.since =
             ((hover.has_tooltip() || recent_row) && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
@@ -1237,11 +1257,6 @@ impl App {
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();
         if searching && let Some((id, _)) = self.update_diff_find() {
             self.advance_find_jump(id);
-            self.apply_line_filter();
-            self.follow_find_viewport();
-            return;
-        }
-        if searching && self.advance_editable_diff_find() {
             self.apply_line_filter();
             self.follow_find_viewport();
             return;

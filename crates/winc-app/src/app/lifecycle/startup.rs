@@ -58,6 +58,7 @@ impl App {
             terminal: terminal::TerminalPanel::default(),
             agent: agent::AgentState::default(),
             run: terminal::run::RunConfigs::default(),
+            remote_projects: Default::default(),
             store: crate::app::settings::Store {
                 saved_config: config.clone(),
                 config_path: None,
@@ -263,6 +264,7 @@ impl App {
             opening: crate::app::lifecycle::Opening {
                 cascade: None,
                 fullscreen: false,
+                terminal: false,
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
                 #[cfg(all(unix, not(target_os = "macos")))]

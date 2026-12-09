@@ -106,6 +106,8 @@ pub(super) enum Delivery {
     SemanticRefresh(ServerKey),
     /// 服务器要求重新请求内联提示：窗口重新请求该服务器文档的提示。
     InlayRefresh(ServerKey),
+    /// 服务器要求重新请求诊断：窗口重新拉取该服务器文档的诊断。
+    DiagnosticRefresh(ServerKey),
     /// 本窗口发起的重新启动未能启动进程，附带原因。
     Failed(String),
 }
@@ -492,7 +494,9 @@ impl Hub {
         );
         let timeout = match &request {
             Request::Interactive(
-                InteractiveRequest::Execute(_) | InteractiveRequest::Rename { .. },
+                InteractiveRequest::Execute(_)
+                | InteractiveRequest::Rename { .. }
+                | InteractiveRequest::Diagnostics(_),
             ) => super::features::WORKSPACE_REQUEST_TIMEOUT,
             _ => super::features::REQUEST_TIMEOUT,
         };
@@ -576,6 +580,7 @@ impl Hub {
         let mut changed = false;
         let mut refresh = false;
         let mut inlay_refresh = false;
+        let mut diagnostic_refresh = false;
         let mut stopped = false;
         let mut ready = false;
         let mut asked = Vec::new();
@@ -602,6 +607,7 @@ impl Hub {
                 }
                 Event::SemanticRefresh if !server.stopping => refresh = true,
                 Event::InlayRefresh if !server.stopping => inlay_refresh = true,
+                Event::DiagnosticRefresh if !server.stopping => diagnostic_refresh = true,
                 Event::Progress(progress) => {
                     track_progress(&mut server.progress, progress);
                     changed = true;
@@ -694,6 +700,9 @@ impl Hub {
         }
         if inlay_refresh {
             self.broadcast(key, || Delivery::InlayRefresh(key.clone()));
+        }
+        if diagnostic_refresh {
+            self.broadcast(key, || Delivery::DiagnosticRefresh(key.clone()));
         }
         if stopped {
             self.exited(key);
@@ -795,7 +804,7 @@ impl Hub {
 /// 在后台启动 `key` 的进程，事件到达时以 `wake` 唤醒事件循环。
 ///
 /// 服务器运行在根目录所在的主机上（见 [`winc_editor::shell::LspPlace`]），只在本机时由客户端
-/// 监视文件。
+/// 监视文件并告知服务器本进程号。
 fn spawn(key: &ServerKey, wake: u64, launch: &Launch) -> Result<Client, String> {
     let proxy = launch.proxy.clone();
     let shell = launch.shell.clone();
@@ -811,6 +820,7 @@ fn spawn(key: &ServerKey, wake: u64, launch: &Launch) -> Result<Client, String> 
         options: key.initialization_options(),
         settings: launch.settings.clone(),
         watch: place.watches(),
+        process_id: (place == winc_editor::shell::LspPlace::Local).then(std::process::id),
     };
     Client::start(
         setup,

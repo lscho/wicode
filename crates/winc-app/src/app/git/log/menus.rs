@@ -64,7 +64,7 @@ impl App {
         if !self.log_active() {
             return None;
         }
-        let (LogTarget::Row(row) | LogTarget::Avatar(row)) =
+        let (LogTarget::Row(row) | LogTarget::Avatar(row) | LogTarget::Refs(row)) =
             crate::layout::hit(&self.hits.log, x, y)?
         else {
             return None;
@@ -85,7 +85,7 @@ impl App {
         if !self.log_active() {
             return None;
         }
-        let (LogTarget::Row(row) | LogTarget::Avatar(row)) =
+        let (LogTarget::Row(row) | LogTarget::Avatar(row) | LogTarget::Refs(row)) =
             crate::layout::hit(&self.hits.log, x, y)?
         else {
             return None;
@@ -381,7 +381,8 @@ impl App {
             // 删除储藏、分支的确认在分支菜单中进行，不经过这里。
             LogConfirmed::DropStash(_)
             | LogConfirmed::DropStashes(_)
-            | LogConfirmed::DeleteBranch(..) => {
+            | LogConfirmed::DeleteBranch(..)
+            | LogConfirmed::DeleteRemoteBranch(..) => {
                 return self.run_log_confirmed(op);
             }
         };
@@ -445,7 +446,12 @@ impl App {
                     });
                 }
             }
-            LogConfirmed::DeleteBranch(name, force) => self.run_delete_branch(name, force),
+            LogConfirmed::DeleteBranch(name, force, also_remote) => {
+                self.run_delete_branch(name, force, also_remote)
+            }
+            LogConfirmed::DeleteRemoteBranch(name, local) => {
+                self.run_delete_remote_branch(name, local)
+            }
             LogConfirmed::DeleteTag(name, target) => self.delete_tag(name, target),
             LogConfirmed::RemoveRemote(name) => self.remove_remote(name),
             LogConfirmed::DropCommit(plan) => self.drop_commit(*plan),

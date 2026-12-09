@@ -27,6 +27,7 @@ pub fn service_endpoint_for(service: AiService<'_>) -> Endpoint {
         },
         model: String::new(),
         context_window: service.context_window(),
+        effort: service.imported_effort().map(str::to_owned),
         api_key: service.key().map(str::to_owned),
         timeout: config.ai_timeout.unwrap_or(Config::AI_TIMEOUT),
         verify_certificate: config.ai_verify_certificate != Some(false),
@@ -87,7 +88,7 @@ pub fn fetch_endpoint_catalog(
     mut curl: Command,
     cancel: &Cancel,
 ) -> Result<Vec<ModelInfo>, AiError> {
-    curl.args(["--silent", "--show-error", "--include"])
+    curl.args(RESPONSE_ARGS)
         .args(["--proto", "=http,https", "--config", "-"])
         .stderr(Stdio::piped());
     let start = std::time::Instant::now();

@@ -7,6 +7,7 @@
 //!
 //! 模块关闭时命令不可用，不启动 `ssh`；关闭模块会断开已有的连接。
 
+pub(crate) mod hosts;
 pub(crate) mod mounts;
 pub(crate) mod passwords;
 pub(crate) mod picker;
@@ -485,7 +486,7 @@ fn connect(
     report: &dyn Fn(Stage),
 ) -> Result<(), String> {
     let deploy = Deploy {
-        dir: String::new(),
+        dir: hosts::server_dir(target).unwrap_or_default(),
         programs: programs::programs(),
     };
     if deploy.programs.is_empty() {
@@ -874,13 +875,12 @@ impl App {
     }
 
     pub(in crate::app) fn connect_agent_task(&mut self, task: crate::app::agent::TaskTarget) {
-        let Some(project) = task.project.clone() else {
-            return;
-        };
-        if self.remote.connecting.is_none() && self.remote_enabled() {
-            self.agent.remote_task = Some(task);
+        if let Some(project) = task.project.clone() {
+            if self.remote.connecting.is_none() && self.remote_enabled() {
+                self.agent.remote_task = Some(task);
+            }
+            self.reopen_remote(&project);
         }
-        self.reopen_remote(&project);
     }
 
     /// 是否为远端主机的窗口：开着远端主机上的目录，或没有目录、正在连接远端主机。

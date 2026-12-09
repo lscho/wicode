@@ -312,11 +312,11 @@ fn failures_explain_themselves_and_leave_the_text_alone() {
     app.wait_formatting();
     assert_eq!(
         app.notices.text(),
-        Some("无法格式化：未安装 JavaScript 格式化工具（Prettier 或 Biome）")
+        Some("无法格式化：未安装 JavaScript 格式化工具（Prettier、Biome 或 Oxfmt）")
     );
     assert!(matches!(
         &app.notices.action().cloned(),
-        Some(NoticeAction::Install { tools, .. }) if tools == &["prettier", "biome"]
+        Some(NoticeAction::Install { tools, .. }) if tools == &["prettier", "biome", "oxfmt"]
     ));
     app.run_top_notice_action();
     assert_eq!(app.editor.active().unwrap().name(), "安装格式化工具");

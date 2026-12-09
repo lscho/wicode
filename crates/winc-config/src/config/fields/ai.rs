@@ -20,6 +20,7 @@ pub(super) const AI: &[Field] = &[
         write: |config| Some(Json::String(config.ai_protocol?.key().into())),
     },
     string_field!("model", ai_model),
+    string_field!("reasoningEffort", ai_reasoning_effort),
     Field {
         key: "contextWindows",
         read: |config, value, name, problems| {
@@ -226,6 +227,13 @@ pub(super) const AI: &[Field] = &[
                         problems,
                         ThinkingLevel::from_key,
                     ),
+                    imported_efforts: read_model_map(
+                        item,
+                        "importedEfforts",
+                        &entry,
+                        problems,
+                        |value| (!value.trim().is_empty()).then(|| value.trim().to_owned()),
+                    ),
                     model,
                     thinking,
                 });
@@ -233,62 +241,66 @@ pub(super) const AI: &[Field] = &[
         },
         write: |config| {
             (!config.ai_providers.is_empty()).then(|| {
-                let items =
-                    config.ai_providers.iter().map(|provider| {
-                        let mut fields = vec![
-                            ("name", Json::String(provider.name.clone())),
-                            ("protocol", Json::String(provider.protocol.key().into())),
-                        ];
-                        if !provider.base_url.is_empty() {
-                            fields.push(("baseUrl", Json::String(provider.base_url.clone())));
-                        }
-                        if let Some(key) = &provider.api_key {
-                            fields.push(("apiKey", Json::String(key.clone())));
-                        }
-                        if let Some(reference) = &provider.key_reference {
-                            fields.push(("apiKeyRef", Json::String(reference.clone())));
-                        }
-                        if !provider.headers.is_empty() {
-                            fields.push((
-                                "headers",
-                                Json::object(provider.headers.iter().map(|(key, value)| {
+                let items = config.ai_providers.iter().map(|provider| {
+                    let mut fields = vec![
+                        ("name", Json::String(provider.name.clone())),
+                        ("protocol", Json::String(provider.protocol.key().into())),
+                    ];
+                    if !provider.base_url.is_empty() {
+                        fields.push(("baseUrl", Json::String(provider.base_url.clone())));
+                    }
+                    if let Some(key) = &provider.api_key {
+                        fields.push(("apiKey", Json::String(key.clone())));
+                    }
+                    if let Some(reference) = &provider.key_reference {
+                        fields.push(("apiKeyRef", Json::String(reference.clone())));
+                    }
+                    if !provider.headers.is_empty() {
+                        fields.push((
+                            "headers",
+                            Json::object(
+                                provider.headers.iter().map(|(key, value)| {
                                     (key.as_str(), Json::String(value.clone()))
-                                })),
-                            ));
-                        }
-                        if !provider.models.is_empty() {
-                            let models = provider.models.iter().map(|m| Json::String(m.clone()));
-                            fields.push(("models", Json::Array(models.collect())));
-                        }
-                        if let Some(value) = write_windows(&provider.context_windows) {
-                            fields.push(("contextWindows", value));
-                        }
-                        if let Some(value) = write_windows(&provider.reported_windows) {
-                            fields.push(("reportedContextWindows", value));
-                        }
-                        if let Some(value) =
-                            write_model_map(&provider.model_thinking, ToString::to_string)
-                        {
-                            fields.push(("modelThinking", value));
-                        }
-                        if let Some(value) =
-                            write_model_map(&provider.reported_thinking, ToString::to_string)
-                        {
-                            fields.push(("reportedThinking", value));
-                        }
-                        if let Some(value) =
-                            write_model_map(&provider.model_efforts, |level| level.key().to_owned())
-                        {
-                            fields.push(("modelEfforts", value));
-                        }
-                        if let Some(model) = &provider.model {
-                            fields.push(("model", Json::String(model.clone())));
-                        }
-                        if let Some(thinking) = provider.thinking {
-                            fields.push(("thinking", Json::String(thinking.key().into())));
-                        }
-                        Json::object(fields)
-                    });
+                                }),
+                            ),
+                        ));
+                    }
+                    if !provider.models.is_empty() {
+                        let models = provider.models.iter().map(|m| Json::String(m.clone()));
+                        fields.push(("models", Json::Array(models.collect())));
+                    }
+                    if let Some(value) = write_windows(&provider.context_windows) {
+                        fields.push(("contextWindows", value));
+                    }
+                    if let Some(value) = write_windows(&provider.reported_windows) {
+                        fields.push(("reportedContextWindows", value));
+                    }
+                    if let Some(value) =
+                        write_model_map(&provider.model_thinking, ToString::to_string)
+                    {
+                        fields.push(("modelThinking", value));
+                    }
+                    if let Some(value) =
+                        write_model_map(&provider.reported_thinking, ToString::to_string)
+                    {
+                        fields.push(("reportedThinking", value));
+                    }
+                    if let Some(value) =
+                        write_model_map(&provider.model_efforts, |level| level.key().to_owned())
+                    {
+                        fields.push(("modelEfforts", value));
+                    }
+                    if let Some(value) = write_model_map(&provider.imported_efforts, Clone::clone) {
+                        fields.push(("importedEfforts", value));
+                    }
+                    if let Some(model) = &provider.model {
+                        fields.push(("model", Json::String(model.clone())));
+                    }
+                    if let Some(thinking) = provider.thinking {
+                        fields.push(("thinking", Json::String(thinking.key().into())));
+                    }
+                    Json::object(fields)
+                });
                 Json::Array(items.collect())
             })
         },

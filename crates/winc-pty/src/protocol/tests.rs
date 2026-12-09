@@ -80,6 +80,12 @@ fn to_helper() -> Vec<ToHelper> {
             start: 1 << 40,
             end: (1 << 40) + 50,
         },
+        ToHelper::Output {
+            tab: 2,
+            id: 10,
+            start: 3,
+            end: 1 << 40,
+        },
         ToHelper::Clear { tab: 3 },
         ToHelper::Record { tab: 4, save: true },
         ToHelper::Record {

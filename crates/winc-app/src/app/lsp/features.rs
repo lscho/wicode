@@ -14,10 +14,11 @@ use super::*;
 /// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// 重命名与执行命令的时限（秒，30）。
+/// 重命名、执行命令与拉取诊断的时限（秒，30）。
 ///
-/// 两者要遍历整个工作区，耗时随项目规模增长，大型项目常需数秒；等待期间文档只读，用户可按
-/// `Esc` 随时取消，因此取较长的上限，只防止服务器无应答时一直等待。
+/// 重命名与执行命令要遍历整个工作区，拉取诊断要检查文件及其依赖，耗时随项目规模增长，大型
+/// 项目常需数秒。重命名等待期间文档只读，用户可按 `Esc` 随时取消，因此取较长的上限，只防止
+/// 服务器无应答时一直等待。
 pub(super) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 待处理请求的键。同一类别的新查询替换旧查询。
@@ -108,6 +109,8 @@ pub(super) enum Feature {
     InlayHints(std::ops::Range<usize>),
     /// 补充一条内联提示的说明和位置。
     ResolveInlay(crate::app::hits::InlaySpot),
+    /// 以服务器拉取的诊断替换它在文档中的诊断。各服务器、各文档的请求互不替换。
+    PullDiagnostics,
     /// 查找定义或引用，失败时执行文本查找。
     Navigate {
         /// 查询的目的。
@@ -126,7 +129,9 @@ impl Feature {
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
-            Self::ResolveCompletion(_) | Self::AgentSymbols(_) => return None,
+            Self::ResolveCompletion(_) | Self::AgentSymbols(_) | Self::PullDiagnostics => {
+                return None;
+            }
             Self::CompletionDoc { .. } => Lane::CompletionDoc,
             Self::Actions => Lane::Actions,
             Self::CardActions(_) => Lane::CardActions,
@@ -234,6 +239,7 @@ impl App {
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
         self.forget_semantic(id);
         self.forget_lsp_inlays(id);
+        self.forget_lsp_pulls(id);
         self.forget_symbols(id);
         if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
             self.lsp.hover = Default::default();
@@ -282,6 +288,7 @@ impl App {
         let h = (inlays && self.lsp_inlays_enabled())
             .then(|| self.lsp_inlay_tick(now))
             .flatten();
+        let i = self.lsp_pull_tick(now);
         a.into_iter()
             .chain(b)
             .chain(c)
@@ -290,6 +297,7 @@ impl App {
             .chain(f)
             .chain(g)
             .chain(h)
+            .chain(i)
             .min()
     }
 
@@ -606,6 +614,10 @@ impl App {
                 }
                 return;
             }
+            Feature::PullDiagnostics => {
+                self.lsp_pulled(&key, wake, &pending, result);
+                return;
+            }
             Feature::Symbols => {
                 if let Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) = result {
                     self.accept_lsp_symbols(pending.doc, pending.revision, encoding, symbols);
@@ -719,6 +731,7 @@ impl App {
             | Feature::Highlights { .. }
             | Feature::InlayHints(_)
             | Feature::ResolveInlay(_)
+            | Feature::PullDiagnostics
             | Feature::Rename => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {

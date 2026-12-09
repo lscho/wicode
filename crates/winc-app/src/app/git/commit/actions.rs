@@ -257,7 +257,7 @@ impl App {
             total,
             ..
         } = preview;
-        let (message, mut detail, button) = self.push_prompt(&intent);
+        let (message, mut detail, button) = self.sync_prompt();
         for subject in &subjects {
             detail.push_str("\n· ");
             detail.push_str(subject);
@@ -350,51 +350,37 @@ impl App {
         });
     }
 
-    /// 确认 `intent` 的提示框内容：（标题，说明，确认按钮的文字）。
-    pub(in crate::app) fn push_prompt(&self, intent: &PushIntent) -> (String, String, String) {
+    /// 同步的确认框内容：（标题，说明，确认按钮的文字）。
+    fn sync_prompt(&self) -> (String, String, String) {
         let current = self.git.branches.iter().find(|b| b.current && !b.remote);
-        let branch = current.map_or("HEAD", |b| b.name.as_str());
         let upstream = current.and_then(|b| b.upstream.as_deref()).unwrap_or("");
         let (ahead, behind) = (self.git.status.as_ref()).map_or((0, 0), |s| (s.ahead, s.behind));
-        let upstream_remote = split_upstream(upstream, &self.git.remotes).map(|(r, _)| r);
-        // 推送的目标写远程的地址；取不到地址时写远程名。
-        let target = |remote: &str| {
-            (self.git.remote_list.iter())
-                .find(|r| r.name == remote)
-                .map_or_else(|| remote.to_owned(), |r| r.url.clone())
-        };
-        let upstream_target = target(upstream_remote.unwrap_or(upstream));
-        let (message, detail, button) = match intent {
-            PushIntent::Publish(remote) => (
-                t!("git-push-confirm-publish", remote = remote.as_str()),
-                t!(
-                    "git-push-confirm-publish-detail",
-                    branch = branch,
-                    target = target(remote)
-                ),
-                t!("git-push-confirm-publish-button"),
+        // 拉取的来源写远程的地址；取不到地址时写远程名。
+        let remote = split_upstream(upstream, &self.git.remotes).map_or(upstream, |(r, _)| r);
+        let source = (self.git.remote_list.iter())
+            .find(|r| r.name == remote)
+            .map_or(remote, |r| r.url.as_str());
+        // 推送的去向不是上游时另外写明。
+        let detail = match (self.git.push_target.as_deref()).filter(|&to| to != upstream) {
+            Some(to) => t!(
+                "git-push-confirm-sync-detail-to",
+                ahead = ahead,
+                behind = behind,
+                target = source,
+                destination = to
             ),
-            PushIntent::Push => (
-                t!("git-push-confirm-push", upstream = upstream),
-                t!(
-                    "git-push-confirm-push-detail",
-                    count = ahead,
-                    target = upstream_target
-                ),
-                t!("git-push-confirm-push-button"),
-            ),
-            PushIntent::Sync => (
-                t!("git-push-confirm-sync", upstream = upstream),
-                t!(
-                    "git-push-confirm-sync-detail",
-                    ahead = ahead,
-                    behind = behind,
-                    target = upstream_target
-                ),
-                t!("git-push-confirm-sync-button"),
+            None => t!(
+                "git-push-confirm-sync-detail",
+                ahead = ahead,
+                behind = behind,
+                target = source
             ),
         };
-        (message.to_owned(), detail.to_owned(), button.to_owned())
+        (
+            t!("git-push-confirm-sync", upstream = upstream),
+            detail,
+            t!("git-push-confirm-sync-button").to_owned(),
+        )
     }
 
     /// 执行确认过的 `intent`：发布推到确认时写明的远程。
@@ -464,19 +450,36 @@ impl App {
             CommitScope::Staged(count) | CommitScope::All(count) => count,
             CommitScope::Nothing => 0,
         });
-        let detail = match (count, branch, sync) {
-            (Some(count), Some(branch), false) => t!(
-                "git-commit-push-confirm-scope",
-                count = count,
-                branch = branch.as_str()
-            ),
-            (Some(count), Some(branch), true) => t!(
-                "git-commit-sync-confirm-scope",
-                count = count,
-                branch = branch.as_str()
-            ),
-            (_, _, false) => t!("git-commit-push-confirm-detail").to_owned(),
-            (_, _, true) => t!("git-commit-sync-confirm-detail").to_owned(),
+        // 说明里写明了要暂存全部更改时，确认以后不再另行询问。
+        let stages = branch.is_some() && matches!(self.commit_scope(), Some(CommitScope::All(_)));
+        let detail = match (count, branch) {
+            (Some(count), Some(branch)) => {
+                let branch = branch.as_str();
+                match (stages, sync) {
+                    (false, false) => t!(
+                        "git-commit-push-confirm-scope",
+                        count = count,
+                        branch = branch
+                    ),
+                    (false, true) => t!(
+                        "git-commit-sync-confirm-scope",
+                        count = count,
+                        branch = branch
+                    ),
+                    (true, false) => t!(
+                        "git-commit-push-confirm-all",
+                        count = count,
+                        branch = branch
+                    ),
+                    (true, true) => t!(
+                        "git-commit-sync-confirm-all",
+                        count = count,
+                        branch = branch
+                    ),
+                }
+            }
+            _ if sync => t!("git-commit-sync-confirm-detail").to_owned(),
+            _ => t!("git-commit-push-confirm-detail").to_owned(),
         };
         // 一并提交的其他仓库也会推送出去：写明是哪几个。
         let others = self.other_commit_names();
@@ -508,13 +511,13 @@ impl App {
         ];
         self.show_alert(message, &detail, buttons, None, move |choice, _| {
             (choice == 0).then_some(match sync {
-                false => UserEvent::GitCommitAndPush,
-                true => UserEvent::GitCommitAndSync,
+                false => UserEvent::GitCommitAndPush(stages),
+                true => UserEvent::GitCommitAndSync(stages),
             })
         });
     }
 
-    /// 提交暂存区的内容；没有暂存任何内容时提交全部已跟踪文件的改动。
+    /// 提交暂存区的内容；没有暂存任何内容时先暂存全部更改（见 [`App::stage_all_first`]）。
     ///
     /// 没写提交信息、没有可以提交的内容时在状态栏说明，不提交。冲突已解决（不再有冲突标记）的
     /// 文件随提交加入暂存区。
@@ -545,6 +548,9 @@ impl App {
             self.git.commit.commit_queued = true;
             return;
         }
+        if self.stage_all_first() {
+            return;
+        }
         // 提交前先格式化、再检查新增的 TODO：都在后台进行，做完再随后提交（见
         // `App::reformatted`、`App::todo_checked`）。
         if self.reformat_first() || self.check_todo_first() {
@@ -553,44 +559,36 @@ impl App {
         if !self.git.commit.staging() {
             return self.git_commit_picked();
         }
-        let message = self.git.commit.message.text().trim().to_owned();
+        let message = self.git.commit.commit_message();
         let Some(status) = self.git.status.as_ref() else {
             return;
         };
         let rebasing = status.operation == Some(Operation::Rebase);
-        if message.is_empty() && !rebasing {
+        if self.git.commit.message_unwritten() && !rebasing {
             self.flash(t!("git-commit-message-required"));
             self.focus = Focus::CommitMessage;
             return;
         }
         let amend = self.git.commit.amend;
         let scope = CommitScope::of(status);
-        // 修改上次提交、合并或变基暂停时只动当前仓库。其他仓库有暂存的内容时，当前仓库只提交
-        // 已暂存的部分，不扩大为全部已跟踪文件。
+        // 修改上次提交、合并或变基暂停时只动当前仓库。
         let held = amend || status.operation.is_some();
         let others = if held {
             Vec::new()
         } else {
             self.other_staged_roots()
         };
-        let all = matches!(scope, CommitScope::All(_)) && !held && others.is_empty();
-        let paths_of = |keep: &dyn Fn(&Entry) -> bool| -> Vec<PathBuf> {
-            let kept = status.entries.iter().filter(|e| keep(e));
-            kept.map(|e| e.path.clone()).collect()
-        };
-        let conflicted = paths_of(&Entry::conflicted);
-        let own = held || all || !conflicted.is_empty() || matches!(scope, CommitScope::Staged(_));
+        let conflicted: Vec<PathBuf> = (status.entries.iter())
+            .filter(|e| e.conflicted())
+            .map(|e| e.path.clone())
+            .collect();
+        let own = held || !conflicted.is_empty() || matches!(scope, CommitScope::Staged(_));
         if !own && others.is_empty() {
-            self.flash(t!("git-commit-nothing-checked"));
+            self.flash(t!("git-commit-nothing-staged"));
             return;
         }
-        // 提交全部时按磁盘上的内容提交：这些文件在编辑器里未保存的修改先保存。冲突的文件同样
-        // 先保存，下面检查的是磁盘上的内容。
-        let mut saved = conflicted.clone();
-        if all {
-            saved.extend(paths_of(&|e| !e.untracked() && !e.conflicted()));
-        }
-        if !self.save_dirty_documents(&saved) {
+        // 冲突的文件先保存：下面检查的是磁盘上的内容。
+        if !self.save_dirty_documents(&conflicted) {
             return;
         }
         // 仍有冲突标记的文件不能提交，否则 `git add` 将其视为已解决，标记和两侧内容会一并进入
@@ -613,7 +611,6 @@ impl App {
             return;
         }
         let options = winc_editor::git::CommitOptions {
-            all,
             amend,
             sign_off: self.commit_signs_off(),
             no_verify: self.git.commit.no_verify,
@@ -623,6 +620,7 @@ impl App {
         self.git.commit.committed_with = committed;
         let sender = self.git.commit.results.0.clone();
         self.git.commit.busy = true;
+        self.git.commit.stage_all = StageAll::Unasked;
         self.run_git_job(move |git, root| {
             // 先提交当前仓库，再依次提交其他仓库暂存的内容；其中一个失败就停下，已经提交的保留。
             let result = git.and_then(|git| {
@@ -635,7 +633,6 @@ impl App {
                 }
                 for (other, sign_off) in &others {
                     let options = winc_editor::git::CommitOptions {
-                        all: false,
                         amend: false,
                         sign_off: *sign_off,
                         ..options
@@ -1004,10 +1001,11 @@ impl App {
                             }
                             // 提交期间用户又改了信息，就留着改过的，不清空。
                             self.remember_commit_message(&message);
-                            if self.git.commit.message.text().trim() == message {
+                            if self.git.commit.commit_message() == message {
                                 self.git.commit.message.remember();
                                 self.git.commit.message.set_text("");
                             }
+                            self.git.commit.template_used();
                             let subject = message.lines().next().unwrap_or_default();
                             // 「提交并推送」「提交并同步」已经确认过，推送、同步不再询问。没有上游
                             // 时同步无从谈起，与推送一样发布到远程。
@@ -1083,7 +1081,7 @@ impl App {
                     let tag: String = last.oid.chars().take(7).collect();
                     match result {
                         Ok(()) if here => {
-                            if self.git.commit.message.text().trim().is_empty() {
+                            if self.git.commit.message_unwritten() {
                                 self.git.commit.message.set_text(&last.message);
                                 let end = last.message.len();
                                 self.git.commit.message.set_caret(end, false);

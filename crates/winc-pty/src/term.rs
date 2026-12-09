@@ -291,6 +291,22 @@ impl Terminal {
         self.emu.history.get(start, end)
     }
 
+    /// 返回绝对行号在 `start..end` 内的行，以及实际第一行的行号：回滚缓冲的和主屏上的。
+    ///
+    pub fn lines_between(&self, start: u64, end: u64) -> (u64, Vec<Line>) {
+        let (first, mut lines) = self.history(start, end);
+        let top = self.emu.history.range().1;
+        let rows = &self.emu.primary.rows;
+        let screen = start.max(top)..end.min(top + rows.len() as u64);
+        let first = if lines.is_empty() {
+            screen.start
+        } else {
+            first
+        };
+        lines.extend(screen.map(|number| rows[(number - top) as usize].to_line()));
+        (first, lines)
+    }
+
     /// 返回屏幕上第 `row` 行的内容。
     ///
     /// # Panics

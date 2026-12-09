@@ -443,3 +443,33 @@ fn the_new_editor_terminal_command_works_without_a_panel() {
     assert!(!resized, "{sent:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 编辑区中的终端与面板中的一样：滚轮每格 3 个终端行高，不做过渡（#1348）。
+#[test]
+fn the_wheel_scrolls_an_editor_terminal_like_a_docked_one() {
+    use winit::event::MouseScrollDelta;
+
+    let (mut app, _, _) = terminal_app("terminal-editor-wheel");
+    // 编辑区的行高大于终端，两种步长不同。
+    app.config.editor_size = Some(18.0);
+    app.apply_font_sizes();
+    app.move_terminal_to_editor();
+    paint(&mut app);
+    let area = app.layout.editor;
+    app.on_mouse_move(area.x + area.w / 2.0, area.y + area.h / 2.0);
+    assert_eq!(app.wheel_step().1, app.fonts.terminal_line_height * 3.0);
+    assert!(!app.wheel_glides(MouseScrollDelta::LineDelta(0.0, 1.0)));
+}
+
+/// 终端铺满编辑区时，背后的正文保持原来的换行宽度，露出时不会先按极窄的宽度显示（#1347）。
+#[test]
+fn a_covered_editor_keeps_its_wrap_width() {
+    let (mut app, _, _) = terminal_app("terminal-covers-wrap");
+    app.config.word_wrap = Some(true);
+    paint(&mut app);
+    let width = app.editor.active().unwrap().wrap_width();
+    app.run_action(crate::keymap::Action::MaximizeTerminal);
+    paint(&mut app);
+    assert_eq!(app.layout.editor.w, 0.0);
+    assert_eq!(app.editor.active().unwrap().wrap_width(), width);
+}

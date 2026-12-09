@@ -52,7 +52,11 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         } else {
             6.0 + detail.len() as f32 * (LINE - 2.0)
         };
-    let height = PAD + text_h + PAD + BUTTON_H + PAD;
+    // 勾选框与按钮排不下时另起一行，长标签不被截短。
+    let (buttons, checkbox) = row_widths(frame, size, alert);
+    let stacked = checkbox > 0.0 && buttons + checkbox > text_w;
+    let extra = if stacked { BUTTON_H + BUTTON_GAP } else { 0.0 };
+    let height = PAD + text_h + PAD + extra + BUTTON_H + PAD;
     let card = Rect::new(
         (window.x + (window.w - width) / 2.0).round(),
         (window.y + (window.h - height) / 2.0).round(),
@@ -66,7 +70,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     };
     frame.rect(window, p.scrim.alpha(p.scrim.a * fade));
     draw_moving_card(app, frame, Card::Alert, card, |app, frame| {
-        draw_contents(app, frame, card, (&message, &detail));
+        draw_contents(app, frame, card, (&message, &detail), stacked);
     });
 }
 
@@ -76,6 +80,7 @@ fn draw_contents(
     frame: &mut Frame<'_>,
     card: Rect,
     (message, detail): (&[String], &[String]),
+    stacked: bool,
 ) {
     let Some(alert) = app.overlays.alert.as_ref() else {
         return;
@@ -121,16 +126,16 @@ fn draw_contents(
         buttons.push(rect);
     }
 
-    // 勾选框在按钮那一行的左边。
+    // 勾选框在按钮那一行的左边；排不下时在按钮上方占一行。
     let checkbox = alert.suppression.as_ref().map(|text| {
-        let w = frame.measure(Font::ui(size), text);
-        let row = Rect::new(
-            card.x + PAD,
-            row_y,
-            (w + 20.0).min(right - card.x - PAD),
-            BUTTON_H,
-        );
-        draw_check_option(app, frame, row, text, alert.checked);
+        let w = frame.measure(Font::ui(size), text) + 20.0;
+        let (y, room) = match stacked {
+            true => (row_y - BUTTON_GAP - BUTTON_H, text_w),
+            false => (row_y, right - card.x - PAD),
+        };
+        let row = Rect::new(card.x + PAD, y, w.min(room), BUTTON_H);
+        let label = truncate_end(frame, text, size, row.w - 20.0);
+        draw_check_option(app, frame, row, &label, alert.checked);
         row
     });
 
@@ -147,6 +152,12 @@ fn natural_width(frame: &mut Frame<'_>, (size, small): (f32, f32), alert: &InApp
             .fold(0.0, f32::max)
     };
     let text = widest(size, &alert.message).max(widest(small, &alert.detail));
+    let (buttons, checkbox) = row_widths(frame, size, alert);
+    text.max(buttons + checkbox)
+}
+
+/// 返回按钮一行的宽度，以及勾选框连同它与按钮之间距离的宽度（没有勾选框时为 0）。
+fn row_widths(frame: &mut Frame<'_>, size: f32, alert: &InAppAlert) -> (f32, f32) {
     let buttons: f32 = (alert.buttons.iter())
         .map(|b| fitted_button_w(frame, size, &b.title))
         .sum::<f32>()
@@ -154,7 +165,7 @@ fn natural_width(frame: &mut Frame<'_>, (size, small): (f32, f32), alert: &InApp
     let checkbox = (alert.suppression.as_deref()).map_or(0.0, |text| {
         frame.measure(Font::ui(size), text) + 20.0 + 2.0 * BUTTON_GAP
     });
-    text.max(buttons + checkbox)
+    (buttons, checkbox)
 }
 
 /// 按宽度 `width` 折好 `text`：先按换行符分段，每段再折行；空行保留。

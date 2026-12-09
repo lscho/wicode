@@ -47,6 +47,10 @@ Winc 有两条执行路径。在设置中选择模型供应商后，**内置引�
 
 长日志的浅色和深色用例通过模拟 app-server 分段送入约 267 KiB 输出，完成通知只返回退出码。项目搜索能找到日志中段的短语，切换两次匹配会在原输出块显示对应片段。复制与编辑器只读标签均核对了全部字节。重开和分叉沿用同一个归档，文件损坏或移除时保留预览并提示。内置引擎另用真实命令沙箱及回环模型测过断线重试，核对实际命令只执行一次、模型收到原有结果，以及归档中的诊断和退出码。[桌面日志回归](../crates/winc-app/src/app/agent/logs/tests.rs) · [内置重试回归](../crates/winc-app/src/app/agent/recovery/tests.rs)
 
+连续成功的读取、编辑、命令和网页检索在 330 像素侧栏显示为一行摘要。回归覆盖点击展开、查找命中后打开分组、重开保留折叠偏好，以及相邻失败保留诊断和退出码。[摘要与交互回归](../crates/winc-app/src/app/agent/activity/tests.rs)
+
+较大的模型记录和压缩归档会在需要时从不可变块读取。桌面加载期间可以停止或切换对话，较晚返回的结果由原会话和请求编号核对。新草稿会保留，归档损坏也仍可浏览已显示的历史。[存储实现](../crates/winc-app/src/app/agent/sessions/model_history.rs) · [恢复回归](../crates/winc-app/src/app/agent/model_loading.rs)
+
 ## 长历史和大项目的实际开销
 
 在 Apple Silicon macOS 上，用仓库的 release 优化配置测量会话恢复和渲染。表中数值为三次的中位数。
@@ -144,12 +148,12 @@ Winc 的入口与执行位置可分别在 [面板命令](../crates/winc-app/src/
 
 ## 验证范围
 
-Agent 改动维护在 WiCode 的 `codex/wicode-agent` 分支，原始开发基点是 Winc 的 `eb63fd54`。仓库已有跨平台 CI 配置，当前分支的 Linux 和 Windows 发布构建仍待本地验收。[上游同步说明](../README.zh-CN.md#同步-winc-上游) · [CI 工作流](../.github/workflows/ci.yml)
+Agent 改动维护在 WiCode 的 `codex/wicode-agent` 分支，原始开发基点是 Winc 的 `eb63fd54`，已通过 Git 合并同步到 Winc `dev` 的 `10b9a827`。仓库已有跨平台 CI 配置，当前分支的 Linux 和 Windows 发布构建仍待本地验收。[上游同步说明](../README.zh-CN.md#同步-winc-上游) · [CI 工作流](../.github/workflows/ci.yml)
 
 工作树交接已在临时 Git 项目验证。用同一 Winc 会话和同一 Codex 原生线程完成本地 → 工作树 → 本地，两种引擎的实际 `pwd` 输出均匹配对应目录。另测了同文件混合暂存、未跟踪文件、二进制文件、项目子目录、独立改动、未保存缓冲区、冲突、取消和中断后重试。重开后再次转到工作树，仍使用原来的 checkout、草稿及代码折叠状态。[工作树回归](../crates/winc-app/src/app/agent/worktree/tests.rs) · [真实 app-server 回归](../crates/winc-app/src/app/agent/codex/real_forks.rs)
 
 在 330 像素侧栏核对了上下文百分比、思考档位和 `/` 技能菜单。临时项目验证了通道在重开后保留，浏览其他服务商时当前通道仍可独立使用。模型目录回环测试覆盖分页游标、凭据、窗口上限和 Claude 思考能力。Winc CLI 用目录和多个共享该目录的项目文件验证了四种协议的请求地址、密钥和思考参数，并检查了服务商删除后的请求停止行为。原生模型档位用模拟目录核对，服务端新增的档位可原样使用。[界面回归](../crates/winc-app/src/app/snapshot/agent_panel.rs) · [请求回归](../crates/winc-editor/src/tools/ai/tests.rs) · [原生目录回归](../crates/winc-app/src/app/agent/codex/tests.rs)
 
-长命令日志改动后，在 Apple Silicon macOS 上使用独立临时目录，以 2 个测试线程运行全工作区 Rust 测试，结果为 **3,495 项通过、0 项失败、67 项默认忽略**。较早的并行运行曾出现 `SIGSEGV`。离屏测试曾通过临时状态文件触发 `AppKit` 最近文档更新，现仅在主线程更新系统列表。项目权限、工作树交接、原生分叉、断线恢复、真实 clangd、Codex 附件提交和发布构建性能测量均另行执行。原生命令日志补抓和内置引擎长日志重试均已验收。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。移除云任务入口后，重新通过格式检查、全工作区全目标 Clippy 和 9 项国际化测试。
+合并 Winc 上游后，在 Apple Silicon macOS 上使用独立临时目录，以 2 个测试线程运行全工作区 Rust 测试，结果为 **3,566 项通过、0 项失败、67 项默认忽略**。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。项目权限、工作树交接、原生分叉、断线恢复、真实 clangd、Codex 附件提交、原生命令日志补抓和内置引擎长日志重试另有独立验收。
 
 先前的 8 组端到端脚本有 17 个通过场景，覆盖四种模型协议、审批、终端答复、会话恢复、官方代码审查及 MCP 列表和重载。内置审查已用 Winc 可执行文件在 Chat Completions、Responses、Messages 和 Interactions 四种回环端点复验，各自返回了含中文文件名、行号和优先级的 `review` JSON 事件。四个原生审查范围已在 Codex CLI 0.172.0 的 app-server 测通。另行运行过 6 项内置续跑测试和 1 项真实运行时续跑测试，核对原始工具结果、图片、权限，以及已完成回答的取回。模型服务均使用本机回环测试端点。Windows、Linux 的本地发布环境仍需分别验收。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [内置分叉回归](../crates/winc-app/src/app/agent/branching/tests.rs) · [官方运行时回归](../crates/winc-app/src/app/agent/codex/real_forks.rs) · [改动与撤回回归](../crates/winc-app/src/app/agent/checkpoint/tests.rs)

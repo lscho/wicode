@@ -26,6 +26,7 @@ use winit::event::MouseButton;
 mod blame;
 mod commit;
 mod find;
+mod scroll;
 mod selection;
 
 use commit::Arrival;
@@ -998,6 +999,9 @@ impl App {
     /// 按设置给各段断行（`editor.wordWrap`），宽度按各段的文字区算；断行变了时视口顶边的内容
     /// 不动。
     fn sync_combined_wrap(&mut self) {
+        if self.editor_covered() {
+            return;
+        }
         let wrap = self.config.word_wrap == Some(true);
         let tab_width = self.editor.active_tab_width();
         let (body, cell) = (self.combined_parts().body, self.metrics.cell);
@@ -1364,33 +1368,6 @@ impl App {
     /// 是否按着鼠标在某一段里拖动：松开之前移动都交给那一段。
     pub(in crate::app) fn combined_dragging(&self) -> bool {
         self.combined_tab().is_some_and(|t| t.pressed.is_some())
-    }
-
-    /// 正在按着鼠标拖选的合并差异段：所在的区域、差异，以及整页还能否上下滚动。
-    pub(in crate::app) fn combined_drag_diff_view(&self) -> Option<crate::app::diff::DragView<'_>> {
-        if !self.combined_active() {
-            return None;
-        }
-        let tab = self.combined_tab()?;
-        let i = tab.pressed?;
-        let (area, pos, _) = self.combined_section_frame(i)?;
-        let Body::Ready(view) = &tab.sections.get(i)?.body else {
-            return None;
-        };
-        let page_scroll = self.combined_scroll();
-        let page_max = self.max_scroll_line();
-        let section_max = crate::layout::editor_max_scroll(
-            view.scroll_rows(),
-            (area.h - crate::app::diff::diff_top(view)).max(0.0),
-            self.fonts.line_height,
-        );
-        Some(crate::app::diff::DragView {
-            area,
-            view,
-            up: pos > 0.0 && page_scroll > 0.0,
-            down: pos < section_max && page_scroll < page_max,
-            scroll_x: self.editor.active()?.scroll_x,
-        })
     }
 
     /// 按下鼠标：落在某一段的差异正文里时交给那一段，它成为当前段；返回是否交了出去。

@@ -546,6 +546,7 @@ fn provider_file_tool_and_approved_shell_revert_together_after_reopening() {
         base_url: format!("http://{}/v1", server.local_addr().unwrap()),
         model: "fixture".into(),
         context_window: None,
+        effort: None,
         protocol: winc_config::AiProtocol::ChatCompletions,
         timeout: 30,
         api_key: None,

@@ -80,6 +80,9 @@ fn child_preview_opens_from_saved_parent_history_without_resuming_threads() {
             |message| matches!(&message.role, Role::Tool(t) if t.call.name == "subAgentActivity"),
         )
         .unwrap();
+    let group = app.agent.chat.layout.groups.at(row).unwrap();
+    assert!(!group.open);
+    activity::toggle_group(&mut app, group.start);
     let rect = app
         .hits
         .agent

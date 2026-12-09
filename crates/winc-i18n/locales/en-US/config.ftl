@@ -30,7 +30,7 @@ config-run-template-note = Each entry requires name and command; args, cwd, and 
 ## Problems with setting values.
 
 config-theme-invalid = { $name } must be auto, dark, or light; ignored
-config-render-whitespace-invalid = { $name } must be none, selection, leading, trailing, or all; ignored
+config-render-whitespace-invalid = { $name } must be none, boundary, selection, leading, trailing, or all; ignored
 config-bracket-guides-invalid = { $name } must be false, true, or "active"; ignored
 config-cursor-style-invalid = { $name } must be line, block, or underline; ignored
 config-right-click-invalid = { $name } must be menu or copyOrPaste; ignored
@@ -44,6 +44,7 @@ config-ai-header-invalid = { $name } is not a valid request header; ignored
 config-log-placement-invalid = { $name } must be panel or editor; ignored
 config-auto-save-invalid = { $name } must be off, onFocusChange, or afterDelay; ignored
 config-drop-folder-invalid = { $name } must be ask, add, or open; ignored
+config-startup-view-invalid = { $name } must be startPage, newFile, or terminal; ignored
 config-find-in-files-invalid = { $name } must be sidebar or dialog; ignored
 config-tree-sort-order-invalid = { $name } must be name or modified; ignored
 config-keymap-invalid = { $name } must be idea, vscode or eclipse; ignored
@@ -73,6 +74,9 @@ config-not-object = { $name } should be an object; ignored
 config-not-string-map = { $name } should be an object of strings; ignored
 config-remote-folder-invalid = { $name }: the key should be written as host:/remote/folder, such as devbox:/home/me; ignored
 config-remote-folder-duplicate = { $name } names the same remote folder as an earlier entry; ignored
+config-remote-host-invalid = { $name }: the key should be a host as typed when connecting, such as devbox or me@build:2222; ignored
+config-remote-host-duplicate = { $name } names the same host as an earlier entry; ignored
+config-env-name-invalid = { $name }: a variable name cannot be empty or contain an equals sign; ignored
 config-duplicate-language = “{ $language }” in { $name } refers to the same language as another entry; using “{ $language }”
 config-unknown-language = Unknown language “{ $language }” in { $name }; ignored
 config-invalid-extension = “{ $extension }” in { $name } is not a file extension; ignored

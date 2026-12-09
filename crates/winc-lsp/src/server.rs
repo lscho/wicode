@@ -31,12 +31,13 @@ impl Server {
     }
 }
 
-/// 内置服务器（项，12）。未配置命令时，同一语言按表中顺序选取第一个已安装且参与自动选择的
+/// 内置服务器（项，13）。未配置命令时，同一语言按表中顺序选取第一个已安装且参与自动选择的
 /// 命令。
 ///
 /// 共用服务器的语言列在同一项中。为 Python 保留多个候选，可使用已安装的实现；Ruff 只检查和
-/// 格式化代码，不参与自动选择。basedpyright、pyright 与 Vue 的服务器入口没有版本参数（前两者
-/// 未指定通信方式时以非零状态退出，后者直接启动服务），因此不查询版本，只检查程序是否存在。
+/// 格式化代码、Oxlint 只检查代码，不参与自动选择。basedpyright、pyright 与 Vue 的服务器入口没有
+/// 版本参数（前两者未指定通信方式时以非零状态退出，后者直接启动服务），因此不查询版本，只检查
+/// 程序是否存在。
 pub const SERVERS: &[Server] = &[
     Server {
         name: "rust-analyzer",
@@ -100,6 +101,13 @@ pub const SERVERS: &[Server] = &[
         languages: &["typescript", "tsx", "javascript"],
         version: Some(&["--version"]),
         auto: true,
+    },
+    Server {
+        name: "oxlint",
+        args: &["--lsp"],
+        languages: &["typescript", "tsx", "javascript"],
+        version: Some(&["--version"]),
+        auto: false,
     },
     Server {
         name: "vue-language-server",
