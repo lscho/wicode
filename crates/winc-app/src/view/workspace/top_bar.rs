@@ -112,7 +112,15 @@ fn tab_labels(app: &App, frame: &mut Frame<'_>) -> Vec<TabLabel> {
     let docs = app.editor.tabs();
     // 只有同名的标签需要标注上级目录：先数出各名字的标签数，名字唯一的标签不再与其余全部标签
     // 逐一比较（每帧都要计算，标签多时是标签数的平方）。
-    let names: Vec<_> = docs.iter().map(|d| d.name()).collect();
+    let names: Vec<_> = docs
+        .iter()
+        .map(|d| {
+            d.agent_chat
+                .as_deref()
+                .and_then(|id| app.agent_tab_title(id))
+                .map_or_else(|| d.name(), std::borrow::Cow::Owned)
+        })
+        .collect();
     let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for name in &names {
         *counts.entry(name.as_ref()).or_default() += 1;
@@ -600,6 +608,14 @@ fn draw_tab(
         let c = (icon.0 + icons::FILE_WIDTH / 2.0, icon.1);
         // 实色的强调色，与文件标签的彩色图标同样醒目。
         icons::git(frame, c, 1.0, p.accent, view);
+        icon.0 + icons::FILE_WIDTH + 7.0
+    } else if doc.agent_chat.is_some() {
+        icons::sparkle(
+            frame,
+            (icon.0 + icons::FILE_WIDTH / 2.0, icon.1),
+            p.accent,
+            view,
+        );
         icon.0 + icons::FILE_WIDTH + 7.0
     } else if doc.terminal {
         icons::terminal(

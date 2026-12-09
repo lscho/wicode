@@ -62,6 +62,8 @@ pub(super) enum Lane {
 /// 收到应答后要执行的操作。
 #[derive(Clone)]
 pub(super) enum Feature {
+    /// Read-only Agent queries are independent of the editor's caret and focus.
+    AgentSymbols(std::sync::mpsc::Sender<(PositionEncoding, Response)>),
     /// 应用格式化结果。
     Format,
     /// 查询鼠标或光标处的说明。
@@ -124,7 +126,7 @@ impl Feature {
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
-            Self::ResolveCompletion(_) => return None,
+            Self::ResolveCompletion(_) | Self::AgentSymbols(_) => return None,
             Self::CompletionDoc { .. } => Lane::CompletionDoc,
             Self::Actions => Lane::Actions,
             Self::CardActions(_) => Lane::CardActions,
@@ -146,9 +148,11 @@ impl Feature {
             Self::Completion | Self::Actions | Self::CardActions(_) | Self::InlayHints(_) => {
                 Mode::All
             }
-            Self::Hover | Self::Signature | Self::Navigate { .. } | Self::Symbols => {
-                Mode::One { retry: true }
-            }
+            Self::Hover
+            | Self::Signature
+            | Self::Navigate { .. }
+            | Self::Symbols
+            | Self::AgentSymbols(_) => Mode::One { retry: true },
             _ => Mode::One { retry: false },
         }
     }
@@ -334,6 +338,31 @@ impl App {
             return false;
         };
         self.request_lsp_in(id, feature, make)
+    }
+
+    pub(in crate::app) fn request_agent_symbols(
+        &mut self,
+        query: crate::app::agent::symbols::Query,
+    ) {
+        use crate::app::agent::symbols::Operation;
+        let doc = query.doc;
+        self.request_lsp_in(doc, Feature::AgentSymbols(query.reply), move |doc, caps| {
+            if doc.path.as_ref() != Some(&query.path) || doc.revision != query.revision {
+                return None;
+            }
+            let at = || caps.encoding.position(doc.text().rope()?, query.offset);
+            match query.operation {
+                Operation::Outline if caps.interactive.symbols => {
+                    Some(Request::Interactive(winc_lsp::InteractiveRequest::Symbols))
+                }
+                Operation::Definition if caps.definition => Some(Request::Definition(at()?)),
+                Operation::References if caps.references => Some(Request::References {
+                    position: at()?,
+                    include_declaration: false,
+                }),
+                _ => None,
+            }
+        });
     }
 
     /// 按文档 `id` 的状态构造请求并按功能分派，发送前同步已捕获的修改。
@@ -559,6 +588,17 @@ impl App {
             result,
         } = part;
         let feature = match pending.feature {
+            Feature::AgentSymbols(reply) => {
+                if self
+                    .editor
+                    .document(pending.doc)
+                    .is_some_and(|doc| doc.revision == pending.revision)
+                    && let Ok(result) = result
+                {
+                    let _ = reply.send((encoding, result));
+                }
+                return;
+            }
             Feature::ResolveInlay(spot) => {
                 if let Ok(Response::Interactive(InteractiveResponse::ResolvedInlay(hint))) = result
                 {
@@ -670,6 +710,7 @@ impl App {
         }
         match pending.feature {
             Feature::SemanticFull
+            | Feature::AgentSymbols(_)
             | Feature::SemanticRange(_)
             | Feature::Symbols
             | Feature::CardActions(_)

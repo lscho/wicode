@@ -26,6 +26,8 @@ notify.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
 png.workspace = true
+base64ct = { version = "1.8", features = ["alloc"] }
+tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

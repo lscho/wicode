@@ -206,8 +206,31 @@ impl App {
             MenuCommand::PullMode(i) => {
                 winc_config::PullMode::ALL.get(i) == Some(&self.config.git_pull.unwrap_or_default())
             }
+            MenuCommand::AiProvider(i) => {
+                self.config.ai_providers.get(i) == self.ai_settings_service().provider
+            }
+            MenuCommand::AiProjectProvider(i) => {
+                let chosen = if self.session_path().is_some() {
+                    self.config.ai_project_provider(self.session_path())
+                } else {
+                    self.config.ai_provider.as_deref()
+                };
+                match i.checked_sub(1) {
+                    Some(index) => self
+                        .config
+                        .ai_providers
+                        .get(index)
+                        .is_some_and(|p| Some(p.name.as_str()) == chosen),
+                    None => chosen.is_none(),
+                }
+            }
+            MenuCommand::AiModelPick(i) => {
+                let service = self.ai_settings_service();
+                service.models().get(i).map(String::as_str) == service.model()
+            }
+            MenuCommand::AiThinking(level) => self.ai_settings_service().thinking_level() == level,
             MenuCommand::AiProtocol(i) => {
-                let current = self.config.ai_protocol.unwrap_or_default();
+                let current = self.ai_settings_service().protocol();
                 winc_config::AiProtocol::ALL.get(i) == Some(&current)
             }
             MenuCommand::LogPlacement(i) => {

@@ -513,6 +513,8 @@ pub struct Document {
     pub unsupported: Option<Unsupported>,
     /// 编辑区显示图像而不是文本时的图像：图片文件，或切换到预览的 SVG。
     pub picture: Option<PictureState>,
+    /// 已保存图片的只读快照，后台读取时核对其内容。
+    image_snapshot: Option<PathBuf>,
     /// 编辑区显示的表格：xlsx 工作簿，或仅预览的 csv、tsv；分栏时表格显示在右侧。
     pub table: Option<Box<TableView>>,
     /// 编辑区显示并排差异而不是文本，差异由 `DiffView` 管理。
@@ -527,6 +529,8 @@ pub struct Document {
     pub hex: Option<Box<crate::hex::HexView>>,
     /// 编辑区显示终端而不是文本；会话由界面层管理，没有对应的文件。
     pub terminal: bool,
+    /// Agent conversation shown by the editor tab, identified by its saved chat ID.
+    pub agent_chat: Option<String>,
     /// 切换到预览之前的 `readonly`：SVG 的预览期间强制只读，切回源代码时恢复该值。
     readonly_before_preview: bool,
     /// 分栏预览（`PreviewMode::Split`）：文本仍然显示，右侧的预览由界面管理。
@@ -668,11 +672,13 @@ impl Document {
             all_locked: false,
             unsupported: None,
             picture: None,
+            image_snapshot: None,
             table: None,
             diff: None,
             log: None,
             hex: None,
             terminal: false,
+            agent_chat: None,
             readonly_before_preview: false,
             split: false,
             rendered: false,
@@ -775,7 +781,12 @@ impl Document {
     ///
     /// 当前内容作为保存基线：不修改时关闭不询问是否保存。不是输出标签时不做处理。
     pub fn make_untitled(&mut self) {
-        if self.reading.is_some() || self.diff.is_some() || self.log.is_some() || self.terminal {
+        if self.reading.is_some()
+            || self.diff.is_some()
+            || self.log.is_some()
+            || self.terminal
+            || self.image_snapshot.is_some()
+        {
             return;
         }
         if let Some(title) = self.title.take() {
@@ -793,15 +804,6 @@ impl Document {
             self.title = Some(name);
             self.readonly = true;
         }
-    }
-
-    /// 创建只读、不对应文件的阅读标签，标签上显示 `title`，内容为 `reading`。
-    pub fn reading(id: DocumentId, title: &str, reading: Reading) -> Self {
-        let mut document = Document::from_text(id, "");
-        document.title = Some(title.to_owned());
-        document.readonly = true;
-        document.reading = Some(reading);
-        document
     }
 
     /// 创建只读、不对应文件的文档，与 `text` 共用同一份文本（克隆只增加引用计数）。

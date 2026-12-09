@@ -1236,7 +1236,7 @@ fn remote_launch(
         .flatten()
         .unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
     let dir = dir.replace('\'', r"'\''");
-    let mut args = terminal_ssh_args(at);
+    let mut args = ssh_args(at, true);
     args.push(format!("cd '{dir}' && {start}"));
     Launch {
         program: Some(b"ssh".to_vec()),
@@ -1290,7 +1290,7 @@ fn windows_launch(
             None => format!("& {run}"),
         }
     };
-    let mut args = terminal_ssh_args(at);
+    let mut args = ssh_args(at, true);
     args.push(line);
     Launch {
         program: Some(b"ssh".to_vec()),
@@ -1304,9 +1304,14 @@ fn windows_launch(
 ///
 /// 编辑器的连接可以复用时经它开会话；为该主机指定了密钥文件时用同一个；`RemoteCommand=none` 使
 /// 配置中的登录命令不与这里的命令冲突。
-fn terminal_ssh_args(at: &winc_backend::Location) -> Vec<String> {
-    let mut args: Vec<String> = ["-t", "-o", "RemoteCommand=none"].map(str::to_owned).into();
+pub(super) fn ssh_args(at: &winc_backend::Location, tty: bool) -> Vec<String> {
+    let mut args: Vec<String> = [if tty { "-t" } else { "-T" }, "-o", "RemoteCommand=none"]
+        .map(str::to_owned)
+        .into();
     // 编辑器的连接可以复用时经它开会话，不再握手和认证；用不上时 `ssh` 自行单独登录。
+    if !tty {
+        args.extend(["-o".into(), "BatchMode=yes".into()]);
+    }
     if let Some(options) = winc_backend::remote::shared(&at.target) {
         args.extend(options);
     }

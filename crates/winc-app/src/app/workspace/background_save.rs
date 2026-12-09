@@ -47,7 +47,13 @@ impl App {
     pub(in crate::app) fn save_in_background(&mut self, id: DocumentId, job: SaveJob, quiet: bool) {
         self.disk.saves.running.insert(id);
         let sender = self.disk.saves.results.0.clone();
+        let writing = self
+            .editor
+            .document(id)
+            .and_then(|d| d.path.as_deref())
+            .and_then(crate::app::agent::WorkspaceWrite::begin);
         let save = move || {
+            let _writing = writing;
             let _ = sender.send((id, quiet, job.run()));
         };
         // 远端的文件与改名、移动、删除在同一个线程上按顺序执行。
@@ -217,7 +223,9 @@ impl App {
         self.disk.saves.running.insert(id);
         let sender = self.disk.saves.results.0.clone();
         let owner = crate::elevated::Owner::of(self.window.handle.as_deref());
+        let writing = crate::app::agent::WorkspaceWrite::begin(handed.target());
         self.spawn_blocking_then(UserEvent::Saved, move || {
+            let _writing = writing;
             let result = crate::elevated::write(&copy, handed.target(), owner);
             let _ = winc_backend::fs::remove_all(&dir);
             let _ = sender.send((id, false, handed.finish(result)));

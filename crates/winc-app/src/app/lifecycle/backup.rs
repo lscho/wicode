@@ -360,6 +360,13 @@ pub(crate) fn restore_prepared(
                 b.path.is_none() && b.file.file_name().is_some_and(|n| *n == **name)
             })
             .and_then(|backup| put_back(editor, backup)),
+            Tab::Agent { session, title } => Some(
+                editor
+                    .documents
+                    .iter()
+                    .position(|doc| doc.agent_chat.as_ref() == Some(session))
+                    .unwrap_or_else(|| editor.new_agent_tab(session.clone(), title)),
+            ),
         };
         if active_tab == Some(i) {
             active = index.map(|i| editor.documents[i].id);
@@ -884,6 +891,18 @@ impl App {
     /// 有路径的文档记录路径（文件已不在磁盘上但仍有未保存内容的也记录）；从未保存过的新文档
     /// 只有存在备份时才记录为未命名标签。
     pub(in crate::app) fn session_tab(&self, doc: &winc_editor::Document) -> Option<Tab> {
+        if let Some(session) = &doc.agent_chat {
+            self.editor.root()?;
+            let title = if session == self.agent.chat.session_id() {
+                self.agent.chat.title()
+            } else {
+                doc.name().into_owned()
+            };
+            return Some(Tab::Agent {
+                session: session.clone(),
+                title,
+            });
+        }
         if doc.terminal {
             return None;
         }

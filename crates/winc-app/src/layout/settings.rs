@@ -37,6 +37,9 @@ pub struct Listed {
     pub vim_keys: Vec<char>,
     /// 「请求头」一组列出的请求头名称，即 `ai.headers` 中的各项，按名称排列。
     pub ai_headers: Vec<&'static str>,
+    pub ai_provider: bool,
+    pub ai_model: bool,
+    pub ai_legacy: bool,
 }
 
 /// 一页中的一组设置项，共用一块底色，可以带标题。
@@ -364,6 +367,24 @@ pub enum Setting {
     AiTimeout,
     /// 验证模型服务的证书（`ai.verifyCertificate`）。
     AiVerifyCertificate,
+    /// Provider displayed in Settings.
+    AiProvider,
+    /// The actual channel bound to this workspace.
+    AiProjectProvider,
+    /// Add a named provider before configuring its models.
+    AiProviderAdd,
+    /// 删除当前供应商。
+    AiProviderDelete,
+    /// 从供应商获取模型列表。
+    AiFetchModels,
+    /// 手动添加一个模型（`ai.providers[].models`）。
+    AiModelAdd,
+    /// 从当前供应商的模型列表中选择模型。
+    AiModelPick,
+    AiModelDelete,
+    /// 当前供应商的思考级别。
+    AiThinking,
+    AiThinkingProfile,
     /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。
     AiHeader(&'static str),
     /// 「请求头」一组末尾的「添加请求头…」：按「名称: 值」填写一项。
@@ -570,6 +591,16 @@ impl Setting {
             S::AiModel => "ai.model",
             S::AiTimeout => "ai.timeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
+            S::AiProvider
+            | S::AiProjectProvider
+            | S::AiProviderAdd
+            | S::AiProviderDelete
+            | S::AiFetchModels
+            | S::AiModelAdd
+            | S::AiModelPick
+            | S::AiModelDelete
+            | S::AiThinking
+            | S::AiThinkingProfile => return None,
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
@@ -757,6 +788,16 @@ impl Setting {
             Setting::AiModel => t!("settings-ai-model"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
             Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
+            Setting::AiProvider => t!("settings-ai-provider"),
+            Setting::AiProjectProvider => t!("settings-ai-project-provider"),
+            Setting::AiProviderAdd => t!("settings-ai-provider-new"),
+            Setting::AiProviderDelete => t!("settings-ai-provider-delete"),
+            Setting::AiFetchModels => t!("settings-ai-fetch-models"),
+            Setting::AiModelAdd => t!("settings-ai-model-add"),
+            Setting::AiModelPick => t!("settings-ai-model-pick"),
+            Setting::AiModelDelete => t!("settings-ai-model-delete"),
+            Setting::AiThinking => t!("settings-ai-thinking"),
+            Setting::AiThinkingProfile => t!("settings-ai-thinking-profile"),
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
@@ -914,6 +955,14 @@ impl Setting {
             Setting::AiModel => Some(t!("settings-ai-model-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
+            Setting::AiProvider => Some(t!("settings-ai-provider-desc")),
+            Setting::AiProjectProvider => Some(t!("settings-ai-project-provider-desc")),
+            Setting::AiFetchModels => Some(t!("settings-ai-fetch-models-desc")),
+            Setting::AiModelAdd => Some(t!("settings-ai-model-add-desc")),
+            Setting::AiModelPick => Some(t!("settings-ai-model-pick-desc")),
+            Setting::AiThinking => Some(t!("settings-ai-thinking-desc")),
+            Setting::AiThinkingProfile => Some(t!("settings-ai-thinking-profile-desc")),
+            Setting::AiProviderAdd | Setting::AiProviderDelete | Setting::AiModelDelete => None,
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
@@ -1425,5 +1474,21 @@ fn row_height(
             }
             None => SETTINGS_ROW,
         },
+    }
+}
+
+/// 返回思考级别的显示文字。
+pub fn thinking_label(level: winc_config::ThinkingLevel) -> &'static str {
+    match level {
+        winc_config::ThinkingLevel::Default => t!("agent-thinking-default"),
+        winc_config::ThinkingLevel::Off => t!("agent-thinking-off"),
+        winc_config::ThinkingLevel::BetweenTools => t!("agent-thinking-between-tools"),
+        winc_config::ThinkingLevel::On => t!("agent-thinking-on"),
+        winc_config::ThinkingLevel::Minimal => t!("agent-thinking-minimal"),
+        winc_config::ThinkingLevel::Low => t!("agent-thinking-low"),
+        winc_config::ThinkingLevel::Medium => t!("agent-thinking-medium"),
+        winc_config::ThinkingLevel::High => t!("agent-thinking-high"),
+        winc_config::ThinkingLevel::XHigh => t!("agent-thinking-xhigh"),
+        winc_config::ThinkingLevel::Max => t!("agent-thinking-max"),
     }
 }

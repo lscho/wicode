@@ -14,6 +14,7 @@ use crate::icons;
 use crate::keymap::{self, Action, KeyCode, Mods, Os, Stroke};
 use crate::theme::*;
 
+pub(crate) mod agent;
 mod dialog;
 mod overlays;
 mod settings;

@@ -19,6 +19,8 @@ pub enum CloseRequest {
     CloseWindow,
     /// 切换到另一个目录：关闭所有标签，再打开该目录。
     Switch(PathBuf),
+    /// Reopen an agent task in this window after saving its current workspace.
+    AgentTask(crate::app::agent::TaskTarget),
     /// 关闭目录，回到开始页。
     CloseFolder,
 }
@@ -242,7 +244,7 @@ impl App {
         // 已备份的文档在下次启动或再次打开原目录时恢复。没有打开目录的窗口单独关闭时逐个询问。
         let backed_up = match request {
             CloseRequest::Quit => self.back_up_for_quit(),
-            CloseRequest::CloseWindow | CloseRequest::Switch(_)
+            CloseRequest::CloseWindow | CloseRequest::Switch(_) | CloseRequest::AgentTask(_)
                 if self.editor.workspace.is_some() =>
             {
                 self.back_up_for_quit()
@@ -265,6 +267,7 @@ impl App {
                 CloseRequest::Quit
                 | CloseRequest::CloseWindow
                 | CloseRequest::Switch(_)
+                | CloseRequest::AgentTask(_)
                 | CloseRequest::CloseFolder => true,
             })
             .map(|d| d.id)
@@ -437,6 +440,15 @@ impl App {
 
     /// 在所有未保存的修改都已保存或放弃之后，执行 `request` 对应的关闭。
     fn finish_close(&mut self, request: CloseRequest) {
+        if matches!(
+            request,
+            CloseRequest::CloseWindow
+                | CloseRequest::Switch(_)
+                | CloseRequest::AgentTask(_)
+                | CloseRequest::CloseFolder
+        ) {
+            self.remember_agent_handoff_buffers();
+        }
         match request {
             CloseRequest::Tabs(ids) => {
                 self.remove_tabs(&ids);
@@ -453,10 +465,12 @@ impl App {
             }
             CloseRequest::CloseWindow => self.close_window_now(),
             CloseRequest::Switch(folder) => {
-                self.stage_closed_workspace();
-                self.remove_all_tabs();
-                self.close_all_terminal_tabs();
+                self.leave_workspace_for_switch();
                 self.open_folder_now(&folder);
+            }
+            CloseRequest::AgentTask(task) => {
+                self.leave_workspace_for_switch();
+                self.open_agent_task_project(task);
             }
             CloseRequest::CloseFolder => {
                 self.remove_all_tabs();
@@ -469,12 +483,19 @@ impl App {
         self.request_redraw();
     }
 
+    fn leave_workspace_for_switch(&mut self) {
+        self.stage_closed_workspace();
+        self.remove_all_tabs();
+        self.close_all_terminal_tabs();
+    }
+
     /// 关闭窗口而不退出应用（macOS）；询问过的文档都已保存或放弃。
     ///
     /// 与退出时一样留下已备份的内容，并记下目录的现场；再把这些备份交给磁盘保管（不随标签
     /// 关闭而删除），关闭所有标签和目录，隐藏窗口。以后从最近列表打开该目录时，标签和未保存的
     /// 内容都恢复。
     fn close_window_now(&mut self) {
+        self.detach_agent_chat();
         self.vim_persist();
         self.remember_window();
         self.stage_closed_workspace();

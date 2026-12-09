@@ -78,7 +78,7 @@ fn restored_session(session: &Session, present: &[usize]) -> (Editor, Restored) 
         .iter()
         .filter_map(|&at| match &session.tabs[at] {
             Tab::File(path) => Some(path.clone()),
-            Tab::Untitled(_) => None,
+            Tab::Untitled(_) | Tab::Agent { .. } => None,
         })
         .collect();
     let restored = restore_prepared(

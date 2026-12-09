@@ -422,7 +422,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let animate = app.animate_status();
     let mut motion = std::mem::take(&mut app.status.motion);
 
-    let doc = app.editor.active();
+    let doc = app.editor.active().filter(|doc| doc.agent_chat.is_none());
     // 无法显示文本的文件没有光标、编码等信息；仍在读取中的文件这些信息也尚不可用。
     // 「未提交的更改」标签下面是一个空文档，没有光标、编码和语言可说。
     let combined = app.combined_active();
@@ -485,6 +485,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     draw_other_terminal_toggle(app, frame, bar, &mut right, &mut status_hits);
+    draw_agent_toggle(app, frame, bar, &mut right, &mut status_hits);
     draw_git_panel_toggle(app, frame, bar, &mut right, &mut status_hits);
 
     // 远程模块开着时终端开关左边是连接远端主机的按钮：点击打开主机面板。打开的目录在远端
@@ -1024,6 +1025,32 @@ fn draw_other_terminal_toggle(
     if enabled {
         hits.push((pill, item));
     }
+}
+
+/// 绘制状态栏上的 Agent 开关：位于终端开关左边，面板打开时图标亮，否则灰。没有配置模型时
+/// 不显示。位置记入 `hits`。
+fn draw_agent_toggle(
+    app: &App,
+    frame: &mut Frame<'_>,
+    bar: Rect,
+    right: &mut f32,
+    hits: &mut Vec<(Rect, StatusItem)>,
+) {
+    if !app.agent_enabled() {
+        return;
+    }
+    let p = &*app.palette;
+    let item = StatusItem::Agent;
+    let (pill, center) = icon_slot(bar, right, GEAR_INK, 1.0);
+    let hovered = app.pointer.hover == Hover::Status(item);
+    draw_button(frame, p, pill, bar, hovered, false);
+    let color = if app.agent_tab_shown() || hovered {
+        p.text
+    } else {
+        p.text_muted
+    };
+    icons::sparkle(frame, center, color, bar);
+    hits.push((pill, item));
 }
 
 /// 绘制状态栏上 Git 面板的开关：日志在 Git 面板中时位于终端开关左边，面板显示着时图标亮，否则

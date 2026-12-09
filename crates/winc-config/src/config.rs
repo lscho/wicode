@@ -2,8 +2,10 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod ai;
 mod auto_pairs;
 mod fields;
+mod mcp;
 mod proxy;
 mod transfer;
 
@@ -15,7 +17,11 @@ use crate::json::{self, Json};
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
+pub use ai::{
+    AiProtocol, AiProvider, AiService, ModelThinking, ThinkingKind, ThinkingLevel, ThinkingRequest,
+};
 pub use auto_pairs::{AutoPair, AutoPairs};
+pub use mcp::{McpServer, McpTransport};
 pub use transfer::{Imported, export_config, import_config};
 
 /// 用户配置。
@@ -404,8 +410,14 @@ pub struct Config {
     pub ai_base_url: Option<String>,
     /// 模型名；未设置时不调用模型。
     pub ai_model: Option<String>,
+    /// Per-model context windows for the single-service configuration.
+    pub ai_context_windows: BTreeMap<String, u32>,
+    /// Reasoning effort for the single-provider configuration.
+    pub ai_thinking: Option<ThinkingLevel>,
     /// 接口的密钥；不需要认证的接口（如本地部署的模型）不设置。
     pub ai_api_key: Option<String>,
+    /// Opaque reference to an API key in the operating system's credential store.
+    pub ai_key_reference: Option<String>,
     /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
     /// [`Config::AI_TIMEOUT_RANGE`]。
     pub ai_timeout: Option<u64>,
@@ -413,6 +425,14 @@ pub struct Config {
     pub ai_verify_certificate: Option<bool>,
     /// 请求模型服务时附加的请求头（名称 → 值），名称相同（不分大小写）时代替内置的请求头。
     pub ai_headers: BTreeMap<String, String>,
+    /// 配置过的模型供应商；为空时使用上面几项（`ai.protocol`、`ai.baseUrl` 等）的单一配置。
+    pub ai_providers: Vec<AiProvider>,
+    /// MCP servers configured by the user for the built-in Agent.
+    pub ai_mcp_servers: BTreeMap<String, McpServer>,
+    /// 正在使用的供应商名称；未设置时使用第一项。
+    pub ai_provider: Option<String>,
+    /// Provider bindings by workspace folder or project file, in the user configuration.
+    pub ai_project_providers: BTreeMap<String, String>,
     /// 文件树、快速打开、全局搜索和目录监视排除的条目（`files.exclude`），按 `.gitignore`
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。
@@ -642,59 +662,6 @@ impl PullMode {
             Self::Config => None,
             Self::Merge => Some(false),
             Self::Rebase => Some(true),
-        }
-    }
-}
-
-/// 调用模型的接口协议：请求的路径、认证的请求头、请求和响应的写法都随协议而定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AiProtocol {
-    /// `POST /chat/completions`，`Authorization: Bearer` 认证。
-    #[default]
-    ChatCompletions,
-    /// `POST /responses`，`Authorization: Bearer` 认证。
-    Responses,
-    /// `POST /messages`，`x-api-key` 认证。
-    Messages,
-    /// `POST /interactions`，`x-goog-api-key` 认证。
-    Interactions,
-}
-
-impl AiProtocol {
-    /// 全部取值，按设置菜单中的顺序排列。
-    pub const ALL: [Self; 4] = [
-        Self::ChatCompletions,
-        Self::Responses,
-        Self::Messages,
-        Self::Interactions,
-    ];
-
-    /// 返回配置文件中的写法。
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::ChatCompletions => "chatCompletions",
-            Self::Responses => "responses",
-            Self::Messages => "messages",
-            Self::Interactions => "interactions",
-        }
-    }
-
-    /// 返回协议的名称，用于设置中的显示。
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ChatCompletions => "Chat Completions",
-            Self::Responses => "Responses",
-            Self::Messages => "Messages",
-            Self::Interactions => "Interactions",
-        }
-    }
-
-    /// 返回未设置接口地址时使用的官方地址。
-    pub fn default_base_url(self) -> &'static str {
-        match self {
-            Self::ChatCompletions | Self::Responses => "https://api.openai.com/v1",
-            Self::Messages => "https://api.anthropic.com/v1",
-            Self::Interactions => "https://generativelanguage.googleapis.com/v1beta",
         }
     }
 }
@@ -1165,7 +1132,21 @@ impl Config {
             };
             let mut items: Vec<(&str, Json)> = fields
                 .iter()
-                .filter_map(|field| Some((field.key, value(field, old).or_else(|| moved(field))?)))
+                .filter_map(|field| {
+                    if name == "ai"
+                        && field.key == "projectProviders"
+                        && changed(field)
+                        && let Some((_, base)) = original
+                        && let Some(saved) = old
+                            .and_then(|old| old.get(field.key))
+                            .and_then(Json::as_object)
+                    {
+                        return self
+                            .merge_ai_project_providers(base, saved)
+                            .map(|json| (field.key, json));
+                    }
+                    Some((field.key, value(field, old).or_else(|| moved(field))?))
+                })
                 .collect();
             if let Some(old) = old {
                 let unknown = old
@@ -1244,7 +1225,13 @@ impl Config {
 
     /// 是否写有可能含凭据的设置：接口密钥、请求头，以及可能带用户名和密码的代理地址。
     fn has_credentials(&self) -> bool {
-        self.ai_api_key.is_some() || !self.ai_headers.is_empty() || self.network_proxy.is_some()
+        self.ai_api_key.is_some()
+            || !self.ai_headers.is_empty()
+            || self.network_proxy.is_some()
+            || self
+                .ai_providers
+                .iter()
+                .any(|p| p.api_key.is_some() || !p.headers.is_empty())
     }
 
     /// 把相对 `base`（上次读入或写出该文件时的配置）修改过的项写入指定文件，目录不存在时先创建。

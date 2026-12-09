@@ -68,6 +68,44 @@ pub(crate) struct SearchPreview {
     pub max: f32,
 }
 
+/// 会话的命中范围随窗格一起切换。
+#[derive(Debug, Default)]
+pub(crate) struct AgentHits {
+    pub(crate) session: Option<String>,
+    pub(crate) approval_ticket: Option<u64>,
+    pub(crate) field: Rect,
+    pub(crate) list: Rect,
+    pub(crate) history: Vec<(Rect, crate::layout::agent::HistoryAction)>,
+    pub(crate) tables: Vec<crate::layout::agent::TableBar>,
+    pub(crate) send: Rect,
+    pub(crate) pickers: Vec<(Rect, crate::app::agent::AgentMenuKind)>,
+    pub(crate) menu: Vec<(Rect, (crate::app::agent::AgentMenuKind, usize))>,
+    pub(crate) popup: Option<Rect>,
+    pub(crate) menu_scroll_max: usize,
+    pub(crate) task_targets: Vec<crate::app::agent::TaskTarget>,
+    pub(crate) child_targets: Vec<String>,
+    pub(crate) approval: Vec<(Rect, bool)>,
+}
+
+impl AgentHits {
+    pub(crate) fn clear(&mut self) {
+        self.session = None;
+        self.approval_ticket = None;
+        self.field = Rect::default();
+        self.list = Rect::default();
+        self.history.clear();
+        self.tables.clear();
+        self.menu_scroll_max = 0;
+        self.send = Rect::default();
+        self.pickers.clear();
+        self.menu.clear();
+        self.popup = None;
+        self.task_targets.clear();
+        self.child_targets.clear();
+        self.approval.clear();
+    }
+}
+
 /// 本帧绘制时记录的可点击范围与位置。
 #[derive(Default)]
 pub struct Hits {
@@ -110,6 +148,7 @@ pub struct Hits {
     pub(crate) diff: Vec<(Rect, DiffTarget)>,
     /// 状态栏右侧各可点击项的区域。
     pub(crate) status: Vec<(Rect, StatusItem)>,
+    pub(crate) agent: AgentHits,
     /// 状态栏路径中各段的可点击区域，以及段序号。
     pub(crate) crumbs: Vec<(Rect, usize)>,
     /// 文件树工具栏各按钮的位置，绘制时填入，点击时使用。
@@ -244,6 +283,7 @@ impl Hits {
             project,
             diff,
             status,
+            agent,
             crumbs,
             tree_tools,
             tree_more,
@@ -338,6 +378,7 @@ impl Hits {
         *changes_card = None;
         notices.clear();
         *status_message = None;
+        agent.clear();
         *prompt_bar = None;
         markdown_links.clear();
         markdown_images.clear();

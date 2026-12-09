@@ -11,9 +11,11 @@ static NOTED: Mutex<Option<(Vec<PathBuf>, Vec<PathBuf>)>> = Mutex::new(None);
 
 /// 把最近打开的目录 `folders` 和文件 `documents`（都是最近的在前）记入系统的最近文档列表。
 ///
-/// 先记文件、后记目录：系统设置的最近项目数较少时，留下的是目录。与上一次记入的相同时不做
-/// 任何事。只能在主线程调用（`AppKit` 的线程要求）。
+/// 先记文件、后记目录：系统设置的最近项目数较少时，留下的是目录。只在主线程更新有变化的列表。
 pub fn sync_recent_documents(folders: &[PathBuf], documents: &[PathBuf]) {
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
     let Ok(mut noted) = NOTED.lock() else {
         return;
     };
@@ -25,7 +27,7 @@ pub fn sync_recent_documents(folders: &[PathBuf], documents: &[PathBuf]) {
     drop(noted);
 
     // SAFETY: `NSDocumentController` 的 `sharedDocumentController`、`clearRecentDocuments:`、
-    // `noteNewRecentDocumentURL:` 是公开 API，调用方保证在主线程调用；控制器判空后使用，传入的
+    // `noteNewRecentDocumentURL:` 是公开 API，上方已核对当前为主线程；控制器判空后使用，传入的
     // `NSURL` 在调用期间由 `Retained` 持有。
     unsafe {
         let controller: *mut AnyObject =

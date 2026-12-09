@@ -4,6 +4,79 @@ use super::*;
 use crate::layout::PanelButton;
 
 impl App {
+    /// Hit test the chat and approval represented by the last frame in this pane.
+    pub(super) fn agent_panel_target(&self, x: f32, y: f32) -> Option<Target> {
+        if !self.agent_hits_current()
+            || (self.agent_editor_shown() && !self.layout.editor.contains(x, y))
+        {
+            return None;
+        }
+        if self.agent.menu.is_some() && self.hits.agent.popup.is_some_and(|r| r.contains(x, y)) {
+            return Some(
+                hit(&self.hits.agent.menu, x, y)
+                    .map_or(Target::None, |(kind, row)| Target::AgentMenuRow(kind, row)),
+            );
+        }
+        if let Some(allow) = hit(&self.hits.agent.approval, x, y) {
+            return Some(Target::AgentApprove(allow));
+        }
+        if self.hits.agent.send.contains(x, y) {
+            return Some(Target::AgentSend);
+        }
+        if let Some(kind) = hit(&self.hits.agent.pickers, x, y) {
+            return Some(Target::AgentPicker(kind));
+        }
+        if let Some(index) = self
+            .hits
+            .agent
+            .history
+            .iter()
+            .rposition(|(rect, _)| rect.contains(x, y))
+        {
+            return Some(Target::AgentHistory(index));
+        }
+        if self.hits.agent.list.contains(x, y) {
+            return Some(Target::AgentText);
+        }
+        self.hits
+            .agent
+            .field
+            .contains(x, y)
+            .then_some(Target::AgentField)
+    }
+
+    /// 返回 Git 面板及其上沿的间距中 (`x`, `y`) 处的目标：上沿、标题行的按钮和标签、日志的滚动条
+    /// 和可点击的部分、详情中的文字，都不是时为面板本身；不在面板中时为 `None`。
+    pub(super) fn git_panel_target(&self, x: f32, y: f32) -> Option<Target> {
+        use crate::app::git::panel::PanelHit;
+        if self.layout.git_divider.contains(x, y) {
+            return Some(Target::GitPanel(PanelHit::Divider));
+        }
+        if !self.in_git_panel(x, y) {
+            return None;
+        }
+        Some(self.git_panel_part(x, y))
+    }
+
+    /// 返回 Git 面板中 (`x`, `y`) 处的部分，见 [`Self::git_panel_target`]。
+    pub(super) fn git_panel_part(&self, x: f32, y: f32) -> Target {
+        use crate::app::git::panel::PanelHit;
+        if let Some(hit) = hit(&self.hits.git_panel, x, y) {
+            return Target::GitPanel(hit);
+        }
+        let log_bar = |bar| matches!(bar, Scrollbar::GitPanel | Scrollbar::LogBranches);
+        if let Some((bar, grab)) = self.scrollbar_at(x, y).filter(|(bar, _)| log_bar(*bar)) {
+            return Target::Scrollbar(bar, grab);
+        }
+        if let Some(target) = hit(&self.hits.log, x, y) {
+            return Target::Log(target);
+        }
+        if self.log_parts().details.contains(x, y) {
+            return Target::LogText;
+        }
+        Target::GitPanel(PanelHit::Body)
+    }
+
     /// 返回侧栏顶部切换按钮、搜索面板和大纲（含编辑区右侧的大纲）中的悬停目标；不在这些位置
     /// 时返回 `None`。
     pub(super) fn panel_hover_at(&self, x: f32, y: f32) -> Option<Hover> {

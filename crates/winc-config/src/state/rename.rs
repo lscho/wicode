@@ -20,7 +20,7 @@ impl Session {
         let mut paths: Vec<&mut PathBuf> = vec![&mut self.folder];
         paths.extend(self.tabs.iter_mut().filter_map(|tab| match tab {
             Tab::File(path) => Some(path),
-            Tab::Untitled(_) => None,
+            Tab::Untitled(_) | Tab::Agent { .. } => None,
         }));
         paths.extend(self.bookmarks.iter_mut().map(|(path, _)| path));
         paths.extend(self.outline.iter_mut().map(|(path, _)| path));

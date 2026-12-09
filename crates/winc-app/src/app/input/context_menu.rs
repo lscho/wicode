@@ -21,6 +21,7 @@ use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
 
+mod ai;
 mod checks;
 mod labels;
 mod menu_icon;
@@ -333,6 +334,14 @@ pub enum MenuCommand {
     AiProtocol(usize),
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
+    /// 设置中「供应商」菜单的一项，参数是供应商序号；最后一项是「新建供应商」。
+    AiProvider(usize),
+    AiProjectProvider(usize),
+    /// 设置中「选择模型」菜单的一项，参数是模型序号。
+    AiModelPick(usize),
+    /// 设置中「思考级别」菜单的一项，参数是
+    /// [`ThinkingLevel::ALL`](winc_config::ThinkingLevel::ALL) 的序号。
+    AiThinking(winc_config::ThinkingLevel),
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](winc_config::FolderDrop::ALL) 中的序号（从 0 起）。
     DropFolder(usize),
@@ -484,6 +493,7 @@ pub enum MenuCommand {
     DiffCopyToLeft,
     /// 两个文件的比较：把光标处的一段改动复制到右侧的文件。
     DiffCopyToRight,
+    DiffComment,
     /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
     GitRevertHunk,
     /// 文件树、标签上的文件：打开它的 Git 历史。
@@ -653,6 +663,8 @@ pub enum MenuCommand {
     NewUntitled,
     /// 标签栏「+」菜单的「新建终端」：在当前窗格新建终端，使用默认 shell。
     NewEditorTerminal,
+    NewAgentChat,
+    OpenAgentChats,
     /// 标签栏「+」菜单中的一个 shell（`App::terminal_shell_list` 中的序号）：用它在当前窗格
     /// 新建终端。
     NewEditorTerminalShell(usize),
@@ -860,6 +872,7 @@ impl MenuCommand {
             MenuCommand::GitIgnore(_, kind) => kind.label(),
             MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
             MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
+            MenuCommand::DiffComment => t!("agent-diff-comment"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
             MenuCommand::FileHistory => t!("menu-git-file-history"),
             MenuCommand::LogCheckout => t!("menu-log-checkout"),
@@ -937,6 +950,8 @@ impl MenuCommand {
             MenuCommand::NewTerminal => t!("cmd-new-terminal"),
             MenuCommand::NewUntitled => t!("cmd-new-file"),
             MenuCommand::NewEditorTerminal => t!("cmd-new-terminal"),
+            MenuCommand::NewAgentChat => t!("agent-new-chat"),
+            MenuCommand::OpenAgentChats => t!("agent-chat-history"),
             MenuCommand::SplitTerminal => t!("cmd-split-terminal"),
             MenuCommand::MoveTerminalRight => t!("menu-terminal-move-right"),
             MenuCommand::MoveTerminalDown => t!("menu-terminal-move-down"),
@@ -1000,6 +1015,10 @@ impl MenuCommand {
             MenuCommand::AiProtocol(i) => {
                 (winc_config::AiProtocol::ALL.get(i)).map_or("", |&choice| choice.name())
             }
+            MenuCommand::AiProvider(_) => t!("settings-ai-provider"),
+            MenuCommand::AiProjectProvider(_) => t!("settings-ai-project-provider"),
+            MenuCommand::AiModelPick(_) => t!("settings-ai-model-pick"),
+            MenuCommand::AiThinking(level) => crate::layout::thinking_label(level),
             MenuCommand::LogPlacement(i) => winc_config::LogPlacement::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::log_placement_label(choice)),
@@ -1257,6 +1276,7 @@ impl MarkdownMenuLink {
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    AgentHistory,
     /// 辅助栏标签栏上的一个辅助标签。
     AuxTab(crate::app::AuxTab),
     /// 文件树下方大纲的标题行。
@@ -1301,6 +1321,13 @@ pub enum MenuTarget {
     PullMode,
     /// 设置的 AI 页中的「接口协议」。
     AiProtocol,
+    /// 设置的 AI 页中的「供应商」。
+    AiProvider,
+    AiProjectProvider,
+    /// 设置的 AI 页中的「选择模型」。
+    AiModelPick,
+    /// 设置的 AI 页中的「思考级别」。
+    AiThinking,
     /// 设置页的「日志位置」。
     LogPlacement,
     /// 设置的编辑器页中的「拖入目录」。
@@ -1447,6 +1474,7 @@ pub struct ContextMenu {
     pub target: MenuTarget,
     /// 菜单项。
     pub entries: Vec<MenuEntry>,
+    pub(in crate::app) diff_line: Option<crate::app::agent::DiffCommentAnchor>,
     /// 项目菜单弹出时的最近目录。
     pub recent: Vec<PathBuf>,
     /// 弹出菜单时的分支列表：菜单项中的分支下标按此列表解释。

@@ -63,6 +63,12 @@ impl App {
         stroke: Stroke,
         pending: Option<Stroke>,
     ) -> Lookup {
+        if matches!(self.focus, Focus::AgentHistory | Focus::AgentInput) {
+            let hit = self.agent_shortcut(stroke, pending);
+            if hit != Lookup::None {
+                return hit;
+            }
+        }
         let terminal = self.focus == Focus::Terminal;
         let application = self.config.terminal_application_priority == Some(true);
         let prompt = !terminal || self.terminal_at_prompt();

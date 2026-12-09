@@ -63,6 +63,77 @@ On touchscreens, tap to press buttons and place the caret, double-tap to select 
 
 Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinch, or Ctrl/⌘ with `+`, `-`, and `0`, keeping the point under the pointer in place. Scroll or drag to pan, and double-click to fit the window again.
 
+## Project agent
+
+Open a folder, then use the agent button in the status bar or press `Cmd+Shift+A` on macOS and `Ctrl+Shift+A` on Windows or Linux. For built-in chats, add a provider under **Settings → AI** and configure its protocol, address, and credentials. Fetch the provider’s catalog or add model IDs manually. Select the provider under **Project Channel** to use its models in the compose field. Choose **New Codex chat** in the chat menu to use an installed Codex CLI with a configured model service.
+
+Use **+ → New chat** or **+ → Chat history** in the top editor tabs. Split the editor to view a chat beside a file or another chat. Each chat keeps its draft, and reopening the project restores the split and its selected tabs.
+
+API keys entered in Settings are bound to the service URL and saved in macOS Keychain, Windows Credential Manager, or Linux Secret Service. The config stores a reference. Existing `apiKey` entries still work. Confirm an existing key in Settings to migrate it.
+
+Thinking preferences are saved per provider and model. **Default** follows the server’s behavior. Winc reads available capability metadata and recognizes common model IDs. For compatible gateways, set the selected model’s **Thinking Capabilities** to a profile such as `effort: off,low,high,xhigh` for OpenAI, `adaptive: low,medium,high,max` for Claude adaptive thinking, `budget: off,low=2048,high=8192` for Claude manual budgets, `level: minimal,low,medium,high` for Gemini, or `toggle: off,on` for compatible endpoints with a boolean switch.
+
+| Task | In the agent panel |
+| --- | --- |
+| Explain code | Select code in the editor, or attach a workspace file or image with `@src/main.rs` or `@"screen shot.png"`. Sent local attachments keep the submitted image in chat. Click the thumbnail for a read-only preview, or choose **Open project file** for the current version. Markdown image links show the referenced project file |
+| Use a skill | Type `/` in the compose field to find installed skills. Use the arrows to choose and Enter or Tab to insert a skill in the draft. Esc dismisses the list. Add your task and send it to use the skill for that turn |
+| Plan first | Type `/plan` followed by the task. Send additional instructions during a turn or use Stop. When either engine asks a question, select a suggested answer, type your own, or skip it. Expand the question in history to see your reply |
+| Pursue a goal | Use `/goal objective` or `/goal --budget 40000 objective` in either engine. Use `/goal` to check it, `/goal pause` to pause, `/goal budget 60000` to update the budget and `/goal resume` to continue, including after reopening. Click the status above the input for details. Use `/goal clear` to remove the goal |
+| Continue after a disconnect | While Codex retries, click the status above the input to see the latest error. For an interrupted turn, click **Continue turn** or type `/retry`, including after reopening a chat. The built-in engine reuses recorded tool results. If an approved operation has no recorded result, check its effects and enter the outcome, or enter `/unapplied` if it never ran. A Codex chat checks the native thread and retrieves the completed reply or continues the interrupted request |
+| Read replies and tool output | Consecutive successful file reads, directory listings and text searches fold into groups of the same kind. Expand a group to see each call, then expand a call for its arguments and output. Failed commands show a diagnostic and the available exit code. Expanded failures preview the end of the log. When output exceeds the storage limit, the saved block keeps both ends. Click a code heading to fold it. Drag across messages and press `⌘C` or `Ctrl+C` to copy. View full text opens the saved block in the editor. Project file links open the referenced line |
+| Read formatted answers | Click a Markdown details summary to expand or collapse it. For wide tables, scroll sideways, use Shift + mouse wheel, or drag the bar beneath the table. Searching the chat reveals matches inside a collapsed section or an offscreen column |
+| Review edits | Inspect the full diff before approving a built-in edit. Use `/changes` to list edits, `/diff 1` to open the first, and `/undo 1 2` to revert its second hunk. Open files are edited in the buffer for you to save |
+| Long chats | The built-in engine reserves space for tools and output using the selected model’s window. Fetching models reads advertised limits. Use `/context 32768` to set an override for this provider and model, or `/context auto` to clear it. Earlier exchanges are summarized by the selected model when the request outgrows its budget. Use `/compact` to request a summary yourself. The original messages and tool output stay in the visible history |
+| Undo a turn | Click the file count on a prompt to review that turn, or use `/diff turn` for the latest recorded changes. `/undo turn` restores built-in edits. For local shell and Codex turns, choose the displayed file numbers with `/undo turn 1 3`, or include every listed file with `/undo turn all`. Their snapshots cover files included by the project index and can include edits from other programs. Winc excludes its own concurrent saves. Winc checks every selected file before applying the undo and preserves binary contents, symbolic links and Unix read, write and execute permissions |
+| Find in a chat | Press `Cmd+F` or `Ctrl+F` in the agent input, or type `/find text`. The search bar shows the current match and the total. Use the arrows or `F3` and `Shift+F3` to visit each occurrence in prose, code and logs. The matching group and code block open at the selected text |
+| Continue a chat | Use the chat menu to start, reopen, or fork. Search titles, messages, and tool calls with `/sessions text`. Select a match to jump to it. Use `/rename title` to rename, `/archive` to archive, and `/archived text` to find and restore |
+| Edit an earlier prompt | Click the branch icon on a user message or type `/fork 2` to select the second prompt. The new chat opens with that prompt ready to edit and send. It uses the current files. A worktree chat gets its own checkout. The source chat stays available in the chat menu |
+| Run tasks in parallel | Tasks continue across project switches and window closures while Winc is running. Use `/tasks` in any window to return to the original chat, or filter by title or project. Pending approvals appear first. Quitting Winc interrupts active turns and saves their project histories |
+| Inspect delegated tasks | Use `/subagents` to find children in either engine. Expand a card to see its status, result, and tool details, or open the saved child history in a read-only tab. Built-in children can inspect unsaved buffers and run up to four at a time. Use a card’s stop button or `/subagents stop ID` to stop a built-in child |
+| Isolate file changes | In a local Git project, `/worktree` starts a chat in a detached checkout with the project's saved working files and non-ignored new files. Use `/worktree HEAD` or a branch name to start at a commit. Forking a worktree chat gives the fork its own checkout |
+| Bring changes back | Use `/worktree diff` to preview and `/worktree apply` to update the local working files. Winc preserves staged changes and reports conflicts on the affected paths. Use `/worktree open` to open the checkout in a separate window |
+| Move the current chat | Choose **Continue this chat in a worktree** or enter `/handoff worktree`. Use `/handoff local` to return. Both engines follow the chat, including after reopening. Winc reuses the associated checkout, transfers saved file changes within the project, and keeps each checkout’s branch and staging area. On first creation it also copies the project's staged state |
+| Review code | Both engines accept `/review` for uncommitted changes, `/review branch main` for a base branch, `/review commit SHA` for a commit, and `/review custom instructions` for specific criteria. Open a finding with a saved source location, mark it addressed, or leave a note. Winc opens the saved excerpt when the cited code has changed. Select **Review again** to check the same scope, or **Recheck finding** in a Codex report to ask the reviewer to verify one cited issue |
+| Comment on a changed line | Right-click in a Git diff, a saved per-file Agent diff, or an added or deleted line in `/diff turn`. Choose **Comment for Agent**. Edit drafts in the pending comments area or with `/comments`. Your next message sends the file, line, and saved excerpt to either engine. Expand the comments on the sent message to see them again |
+| Check the Codex account | In a Codex chat, enter `/account` to see the sign-in method, ChatGPT plan, and available rate-limit windows. In a local Codex chat, enter `/account login` to sign in through your browser |
+| Set approval mode | Use the control below the composer to choose **Ask for approval**, **Approve for me**, or **Full access**. Use **Actions → Project permissions** or `/permissions` for read-only and workspace write presets. Blocked tool cards show the reason while collapsed |
+| Use external tools | `/mcp` lists the current engine’s services and tools. Use `/mcp login SERVER` in a local chat to authorize a configured HTTP server in your browser. In built-in chats, `/mcp config` opens Winc’s settings and `/mcp logout SERVER` clears the saved sign-in. `/web query` works with Codex and Responses providers that support hosted search |
+
+From the composer, press Tab or Shift+Tab to enter the visible history controls. Use Enter or Space to activate a control and Page Up, Page Down, Home, or End to move through the chat. Switch back to the chat tab after opening code. Use F6 to focus the history and Esc to return to the composer.
+
+Built-in file tools work inside the project. Shell execution uses the installed Codex CLI to apply the selected OS permissions. For an SSH workspace, select a Codex chat and configure Codex on the connected host. `/terminal` opens the official CLI in Winc’s integrated terminal.
+
+The project saves the selected mode for the next turn. **Ask for approval** routes Codex requests to you. The built-in engine asks about edits and commands, and labels command requests that need broader access. **Approve for me** uses the Codex runtime’s automatic reviewer. The built-in engine automatically approves ordinary workspace file edits and asks about sensitive edits and shell commands. **Full access** uses the runtime’s full-access profile for commands and allows built-in file edits without a prompt. The runtime enforces organization and device policies. The read-only and workspace write presets in `/permissions` block requests to expand the sandbox.
+
+Run a read-only agent from the command line with `winc --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to approve edits and commands allowed by the preset for `--cwd`. `--codex` selects the Codex runtime. Its JSON output includes thread and completed turn IDs. Use `--resume ID` to continue a thread or `--fork ID --last-turn TURN_ID` to branch through a specific turn.
+
+The built-in engine sums the usage reported by the model and marks estimates with `≈`. An in-flight request can cross the token budget. Further tool calls and model requests stop at the next boundary. Built-in goals are saved in desktop project chats. A built-in CLI goal runs within one invocation and emits `goal` events with `--json`. Codex CLI goals can be managed across invocations with `--codex --resume ID`.
+
+### MCP in built-in chats
+
+Add `mcpServers` to the `ai` object in Winc’s user configuration. `/mcp reload` rereads the available tools. Each call shows its service, tool name, and arguments before you approve it. Expand a completed call to view and copy its arguments or output. Plan and review turns, read-only projects, and unattended CLI turns exclude MCP calls.
+
+In a built-in chat, `/mcp resources [server]` lists resources and URI templates. Expand the list and select a resource to read it. Fill in a template and run `/mcp read SERVER URI` to read the resulting address. A text result can be opened in a read-only editor tab or attached from the tool card to your next message. The attachment uses the saved snapshot, including after reopening the chat. Both commands also work as explicit `winc --agent` requests.
+
+When a service advertises resource subscriptions, choose **Wait for update** next to a resource or enter `/mcp watch SERVER URI`. Winc waits for the first matching change, then saves a fresh snapshot in the chat. Use Stop to end the subscription early.
+
+When a tool or resource requests an MCP form, fill in the fields and review the values before submitting. Use **Decline** to refuse the request or **Cancel** to dismiss the form. For a browser step, the card shows the requesting server and destination, and you can inspect the full address before opening it. Expand the history card to see the original request and outcome. With `winc --agent --interactive`, enter the completed form as a JSON object on one line.
+
+Expand an MCP tool or resource card to see image previews and audio attachments. Open an image at full size in the editor, or play audio in the system’s default app. Supported media stays available when you reopen or fork the desktop chat. Codex chats show the media returned by the runtime, which can replace audio with a text notice when the model lacks audio support.
+
+```json
+{
+  "ai": {
+    "mcpServers": {
+      "local-index": { "command": "example-mcp", "args": ["--stdio"] },
+      "issue-tracker": { "url": "https://mcp.example.com/mcp", "timeout": 30 }
+    }
+  }
+}
+```
+
+Use `projects` with absolute project paths to restrict a service, or set `enabled` to `false` to disable it. A stdio service starts in the workspace with normal OS permissions. `envVars` adds named environment variables to its process. For Streamable HTTP, `bearerTokenEnvVar` and `envHttpHeaders` read credentials from named environment variables. OAuth uses the system credential store and supports dynamic registration or a configured public `oauthClientId`. Set `oauthScopes` when your service requires specific scopes. Codex chats use the installed Codex runtime’s MCP configuration. [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+
 ## Platforms
 
 | Platform | Requirements | Package |
@@ -126,6 +197,26 @@ cargo run --release -- <path>       # open a file or folder
 For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
 
 ## Development
+
+### Sync with upstream Winc
+
+WiCode keeps Winc's Git history and develops the agent on `codex/wicode-agent`. In a clone of `lscho/wicode`, register `upstream` once.
+
+```bash
+git remote add upstream https://github.com/DEEIX-AI/Winc.git
+```
+
+Merge updates from Winc's `dev` branch on a clean working tree.
+
+```bash
+git switch codex/wicode-agent
+git fetch upstream
+git merge upstream/dev
+cargo test --workspace --locked
+git push origin codex/wicode-agent
+```
+
+### Build and test
 
 ```bash
 cargo xtask test                    # test the crates changed since HEAD on macOS and Linux

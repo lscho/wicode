@@ -493,6 +493,7 @@ impl App {
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
+            self.agent.chat.layout.copy_pending = None;
             self.cancel_touch();
             self.set_recording(false);
         }
@@ -534,7 +535,7 @@ impl App {
     /// 处理送回事件循环的事件 `event`。
     ///
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
-    pub(in crate::app) fn handle_event(&mut self, event: UserEvent) {
+    pub(crate) fn handle_event(&mut self, event: UserEvent) {
         match event {
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
@@ -566,6 +567,12 @@ impl App {
             | UserEvent::GitCommit
             | UserEvent::GitBase
             | UserEvent::GitOperated
+            | UserEvent::AgentWorktreeReady(_)
+            | UserEvent::AgentSearchReady(_)
+            | UserEvent::AgentLogRead(_)
+            | UserEvent::AgentLogSearchReady
+            | UserEvent::AgentModelHistoryReady(_)
+            | UserEvent::AiKeySaved(_)
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
@@ -755,6 +762,12 @@ impl App {
             UserEvent::ShowHex(id) => self.show_hex_now(id),
             UserEvent::ImageReady => self.poll_images(),
             UserEvent::Terminal => self.poll_terminal(),
+            UserEvent::AgentUpdate(id, event) => self.agent_update(id, *event),
+            UserEvent::AgentChildReady(id, result) => self.agent_child_ready(id, result),
+            UserEvent::AgentApproval(id, ticket, request) => {
+                self.agent_approval(id, ticket, *request);
+            }
+            UserEvent::AiModels(provider, result) => self.ai_models_fetched(provider, result),
         }
     }
 
@@ -984,6 +997,7 @@ impl App {
 
     /// 在事件循环结束前收尾：等待后台保存完成，停止格式化，补写同意退出后的修改，记录会话状态。
     pub(crate) fn prepare_exit(&mut self) {
+        self.stop_agent_tasks_on_exit();
         // 等待后台保存的大文件写完，避免留下写入不完整的临时文件。
         self.wait_for_saves();
         self.cancel_all_formatting();

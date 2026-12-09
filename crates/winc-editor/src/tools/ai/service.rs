@@ -1,0 +1,338 @@
+//! Provider endpoints, authentication headers and model discovery.
+use super::*;
+use std::collections::BTreeSet;
+use winc_config::{ModelThinking, ThinkingKind};
+
+/// Service URL and authentication options, also available before a model is selected.
+pub fn service_endpoint(config: &Config) -> Endpoint {
+    service_endpoint_for(config.ai_default_service())
+}
+
+/// Build an endpoint from a resolved service without requiring a selected model.
+pub fn service_endpoint_for(service: AiService<'_>) -> Endpoint {
+    let config = service.config;
+    let protocol = service.protocol();
+    let url = service
+        .base_url()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(protocol.default_base_url())
+        .trim_end_matches('/');
+    Endpoint {
+        protocol,
+        base_url: if url.contains("://") {
+            url.to_owned()
+        } else {
+            format!("https://{url}")
+        },
+        model: String::new(),
+        context_window: service.context_window(),
+        api_key: service.key().map(str::to_owned),
+        timeout: config.ai_timeout.unwrap_or(Config::AI_TIMEOUT),
+        verify_certificate: config.ai_verify_certificate != Some(false),
+        headers: service.headers().clone(),
+        thinking: service.thinking_request(),
+    }
+}
+
+/// 向供应商查询模型列表。
+///
+/// 支持 `OpenAI` 风格的 `data[].id` 和 `Gemini` 风格的 `models[].name`（去掉 `models/` 前缀）。
+///
+/// # Errors
+///
+/// 请求未完成、服务器返回错误或响应中没有模型时返回 [`AiError`]。
+pub fn fetch_models(
+    config: &Config,
+    curl: Command,
+    cancel: &Cancel,
+) -> Result<Vec<String>, AiError> {
+    Ok(fetch_model_catalog(config, curl, cancel)?
+        .into_iter()
+        .map(|m| m.id)
+        .collect())
+}
+
+/// A selectable model and any input or context limit advertised by its service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelInfo {
+    /// Provider model ID, with a Gemini resource prefix removed.
+    pub id: String,
+    /// Token limit when supplied in the model listing.
+    pub context_window: Option<u32>,
+    /// Thinking controls reported by the service, where available.
+    pub thinking: Option<ModelThinking>,
+}
+
+/// Fetch model IDs and the token limits returned alongside them.
+///
+/// # Errors
+///
+/// Returns an error for an unsuccessful request or an empty catalog.
+pub fn fetch_model_catalog(
+    config: &Config,
+    curl: Command,
+    cancel: &Cancel,
+) -> Result<Vec<ModelInfo>, AiError> {
+    fetch_endpoint_catalog(&service_endpoint(config), curl, cancel)
+}
+
+/// Read all pages from a service using the same endpoint and credentials.
+///
+/// # Errors
+///
+/// Returns an error for a failed page, invalid pagination, or an empty catalog.
+pub fn fetch_endpoint_catalog(
+    endpoint: &Endpoint,
+    mut curl: Command,
+    cancel: &Cancel,
+) -> Result<Vec<ModelInfo>, AiError> {
+    curl.args(["--silent", "--show-error", "--include"])
+        .args(["--proto", "=http,https", "--config", "-"])
+        .stderr(Stdio::piped());
+    let start = std::time::Instant::now();
+    let mut next = None;
+    let mut seen = BTreeSet::new();
+    let mut models: BTreeMap<String, ModelInfo> = BTreeMap::new();
+    for _ in 0..100 {
+        let timeout = Duration::from_secs(25).saturating_sub(start.elapsed());
+        if timeout.is_zero() {
+            return Err(AiError::Send(SendError::Timeout));
+        }
+        let reply = catalog_page(endpoint, &mut curl, timeout, next, cancel)?;
+        for model in catalog(endpoint.protocol, &reply) {
+            let saved = models.entry(model.id.clone()).or_insert_with(|| ModelInfo {
+                id: model.id,
+                context_window: None,
+                thinking: None,
+            });
+            saved.context_window = model.context_window.or(saved.context_window);
+            saved.thinking = model.thinking.or_else(|| saved.thinking.take());
+        }
+        let cursor = if let Some(token) = reply
+            .get("nextPageToken")
+            .and_then(Json::as_str)
+            .filter(|token| !token.is_empty())
+        {
+            Some(("pageToken", token))
+        } else if reply.get("has_more").and_then(Json::as_bool) == Some(true) {
+            let last_id = reply
+                .get("last_id")
+                .and_then(Json::as_str)
+                .filter(|id| !id.is_empty())
+                .ok_or(AiError::Send(SendError::Invalid))?;
+            Some(("after_id", last_id))
+        } else {
+            None
+        };
+        let Some((key, value)) = cursor else {
+            return if models.is_empty() {
+                Err(AiError::Empty)
+            } else {
+                Ok(models.into_values().collect())
+            };
+        };
+        if !seen.insert((key, value.to_owned())) {
+            break;
+        }
+        next = Some((key, value.to_owned()));
+    }
+    Err(AiError::Send(SendError::Invalid))
+}
+
+fn catalog_page(
+    endpoint: &Endpoint,
+    curl: &mut Command,
+    timeout: Duration,
+    cursor: Option<(&str, String)>,
+    cancel: &Cancel,
+) -> Result<Json, AiError> {
+    let mut settings = String::new();
+    if !endpoint.verify_certificate {
+        settings.push_str("insecure\n");
+    }
+    option(
+        &mut settings,
+        "url",
+        &format!("{}/models", endpoint.base_url),
+    );
+    option(
+        &mut settings,
+        "max-time",
+        &format!("{:.3}", timeout.as_secs_f64().clamp(0.001, 20.0)),
+    );
+    if let Some((key, value)) = cursor {
+        settings.push_str("get\n");
+        option(&mut settings, "data-urlencode", &format!("{key}={value}"));
+    }
+    option(&mut settings, "header", "Content-Type: application/json");
+    for (name, value) in headers(endpoint) {
+        if !endpoint
+            .headers
+            .keys()
+            .any(|key| key.eq_ignore_ascii_case(name))
+        {
+            option(&mut settings, "header", &format!("{name}: {value}"));
+        }
+    }
+    for (name, value) in &endpoint.headers {
+        option(&mut settings, "header", &format!("{name}: {value}"));
+    }
+    let output = process::run(curl, settings.into_bytes(), timeout, cancel).map_err(|e| {
+        AiError::Send(match e {
+            RunError::Spawn(e) => SendError::Spawn(e),
+            RunError::Timeout => SendError::Timeout,
+            RunError::TooLarge => SendError::TooLarge,
+            RunError::Cancelled => SendError::Cancelled,
+        })
+    })?;
+    if !output.status.success() {
+        return Err(AiError::Send(SendError::Curl {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }));
+    }
+    let response = parse_response(&output.stdout).ok_or(AiError::Send(SendError::Invalid))?;
+    let reply = Json::parse(&String::from_utf8_lossy(&response.body));
+    if !(200..300).contains(&response.status) {
+        let message = reply.as_ref().and_then(error_message);
+        return Err(AiError::Status(response.status, message));
+    }
+    reply.ok_or(AiError::Send(SendError::Invalid))
+}
+
+fn catalog(protocol: AiProtocol, reply: &Json) -> Vec<ModelInfo> {
+    let mut models = Vec::new();
+    for (list, key) in [("data", "id"), ("models", "name")] {
+        for item in reply.get(list).and_then(Json::as_array).unwrap_or(&[]) {
+            let Some(id) = item.get(key).and_then(Json::as_str) else {
+                continue;
+            };
+            let id = id.trim();
+            let id = if list == "models" {
+                id.strip_prefix("models/").unwrap_or(id)
+            } else {
+                id
+            };
+            if id.is_empty() {
+                continue;
+            }
+            if list == "models"
+                && let Some(methods) = item
+                    .get("supportedGenerationMethods")
+                    .and_then(Json::as_array)
+                && !methods.iter().any(|value| {
+                    matches!(
+                        value.as_str(),
+                        Some("generateContent" | "interactions" | "createInteraction")
+                    )
+                })
+            {
+                continue;
+            }
+            let limit = [
+                "context_window",
+                "context_length",
+                "max_model_len",
+                "max_input_tokens",
+                "inputTokenLimit",
+            ]
+            .iter()
+            .find_map(|field| {
+                let n = item.get(field)?.as_number()?;
+                (n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&n)).then_some(n as u32)
+            });
+            models.push(ModelInfo {
+                id: id.to_owned(),
+                context_window: limit,
+                thinking: advertised_thinking(protocol, item),
+            });
+        }
+    }
+    models
+}
+
+fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinking> {
+    let supported = |value: Option<&Json>| {
+        value.and_then(|value| {
+            value
+                .as_bool()
+                .or_else(|| value.get("supported")?.as_bool())
+        })
+    };
+    fn options(value: &Json) -> impl Iterator<Item = ThinkingLevel> + '_ {
+        value
+            .as_array()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|level| {
+                let key = level
+                    .as_str()
+                    .or_else(|| level.get("reasoningEffort")?.as_str())?;
+                ThinkingLevel::from_key(key)
+            })
+    }
+    let find_array = |fields: &[&str]| {
+        fields
+            .iter()
+            .find_map(|key| item.get(key).filter(|v| v.as_array().is_some()))
+    };
+    match protocol {
+        AiProtocol::Messages => {
+            let capabilities = item.get("capabilities")?;
+            let thinking = capabilities.get("thinking")?;
+            let types = thinking.get("types");
+            let has = |name| supported(types.and_then(|v| v.get(name))) == Some(true);
+            if has("adaptive") {
+                let effort = capabilities.get("effort");
+                let levels = ThinkingLevel::ALL.into_iter().filter(|level| match level {
+                    ThinkingLevel::Off => has("disabled"),
+                    ThinkingLevel::BetweenTools => has("between_tools"),
+                    ThinkingLevel::Default | ThinkingLevel::On => false,
+                    other => supported(effort.and_then(|v| v.get(other.key()))) == Some(true),
+                });
+                return Some(ModelThinking::named(
+                    ThinkingKind::Adaptive,
+                    levels.chain([ThinkingLevel::On]),
+                ));
+            }
+            if has("enabled") {
+                return Some(ModelThinking::manual_budget(has("disabled")));
+            }
+            (supported(Some(thinking)) == Some(false)).then(ModelThinking::default)
+        }
+        AiProtocol::ChatCompletions | AiProtocol::Responses => Some(ModelThinking::named(
+            ThinkingKind::Effort,
+            options(find_array(&[
+                "supportedReasoningEfforts",
+                "supported_reasoning_efforts",
+            ])?),
+        )),
+        AiProtocol::Interactions => Some(ModelThinking::named(
+            ThinkingKind::Level,
+            options(find_array(&[
+                "supportedThinkingLevels",
+                "supported_thinking_levels",
+            ])?),
+        )),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn model_listings_keep_limits_per_id_and_accept_names_without_metadata() {
+    let j = Json::parse(r#"{"data":[{"id":"a"},{"id":"a","max_model_len":4096},{"id":"b","context_length":-1}],"models":[{"name":"models/c","inputTokenLimit":65536}]}"#).unwrap();
+    let entries = catalog(AiProtocol::ChatCompletions, &j);
+    assert_eq!(
+        entries
+            .iter()
+            .map(|m| (m.id.as_str(), m.context_window))
+            .collect::<Vec<_>>(),
+        [
+            ("a", None),
+            ("a", Some(4096)),
+            ("b", None),
+            ("c", Some(65536))
+        ]
+    );
+}

@@ -24,7 +24,8 @@ mod toolbar;
 mod viewer;
 mod vim_caret;
 
-use table::{draw_table_fades, draw_table_scrollbar, table_toolbar};
+pub(in crate::view) use table::draw_table_fades;
+use table::{draw_table_scrollbar, table_toolbar};
 
 pub(in crate::view) use viewer::draw_diagram_view;
 
@@ -62,7 +63,13 @@ fn note_images(
 }
 
 /// 以 `(left, top)` 为块的左上角绘制 `items` 中的底色和文字，裁剪到 `clip`。
-fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), clip: Rect) {
+pub(in crate::view) fn draw_plain(
+    frame: &mut Frame<'_>,
+    items: &[Item],
+    (left, top): (f32, f32),
+    clip: Rect,
+    selection: Option<(std::ops::Range<usize>, Color)>,
+) {
     let at = |r: &Rect| Rect::new(left + r.x, top + r.y, r.w, r.h);
     for item in items {
         match item {
@@ -80,8 +87,26 @@ fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), cl
                 text,
                 font,
                 color,
-                ..
+                span,
             } => {
+                if let Some((range, fill)) = &selection
+                    && let Some(span) = span
+                {
+                    let from = range
+                        .start
+                        .saturating_sub(span.start)
+                        .min(span.advances.len());
+                    let to = range
+                        .end
+                        .saturating_sub(span.start)
+                        .min(span.advances.len());
+                    if from < to {
+                        let x = left + x + span.advances[..from].iter().sum::<f32>();
+                        let w = span.advances[from..to].iter().sum();
+                        let (y, h) = line_box(top + baseline, font.size);
+                        frame.rect_clipped(Rect::new(x, y, w, h), 0.0, *fill, clip);
+                    }
+                }
                 text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
             _ => {}
@@ -419,7 +444,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
             let clip = Rect::new(whole.x, whole.y, whole.w, (top - whole.y).max(0.0));
             let alpha = 1.0 - motion.as_ref().map_or(1.0, |m| m.clock.linear());
             let source = &leaving.old.items[..leaving.items as usize];
-            frame.with_opacity(alpha, |frame| draw_plain(frame, source, (left, at), clip));
+            frame.with_opacity(alpha, |frame| {
+                draw_plain(frame, source, (left, at), clip, None)
+            });
         }
         frame.with_fade(p.editor_bg, opacity, |frame| {
             for (k, item) in shown

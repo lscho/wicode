@@ -873,6 +873,16 @@ impl App {
         true
     }
 
+    pub(in crate::app) fn connect_agent_task(&mut self, task: crate::app::agent::TaskTarget) {
+        let Some(project) = task.project.clone() else {
+            return;
+        };
+        if self.remote.connecting.is_none() && self.remote_enabled() {
+            self.agent.remote_task = Some(task);
+        }
+        self.reopen_remote(&project);
+    }
+
     /// 是否为远端主机的窗口：开着远端主机上的目录，或没有目录、正在连接远端主机。
     pub(crate) fn is_remote_window(&self) -> bool {
         match self.editor.root() {
@@ -1025,6 +1035,7 @@ impl App {
             return;
         };
         let files = self.remote.files.take();
+        let agent_task = self.agent.remote_task.take();
         self.end_remote_questions();
         // 取消与完成同时发生时以取消为准：不打开用户已经放弃的目录。
         let aborted = (self.remote.abort.take()).is_some_and(|abort| abort.is_aborted());
@@ -1082,7 +1093,11 @@ impl App {
                 self.remote.lost = false;
                 let file = project.file.clone();
                 *self.link.shared.remote_project.borrow_mut() = Some(project);
-                self.open_folder(&file);
+                if let Some(task) = agent_task.filter(|t| t.project.as_deref() == Some(&file)) {
+                    self.switch_to_agent_task(task);
+                } else {
+                    self.open_folder(&file);
+                }
                 if let Some((_, files)) = files {
                     self.open_files(&files);
                 }
@@ -1090,7 +1105,9 @@ impl App {
             Ok(reached) if self.remote_enabled() => {
                 let folder = reached.into_folder();
                 self.remote.lost = false;
-                if self.editor.root() == Some(folder.as_path()) {
+                if let Some(task) = agent_task.filter(|t| t.project.as_deref() == Some(&folder)) {
+                    self.switch_to_agent_task(task);
+                } else if self.editor.root() == Some(folder.as_path()) {
                     // 重新连接到已打开的目录：按窗口重新获得焦点处理，重读文件树和文档。
                     self.check_disk();
                 } else {

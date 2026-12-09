@@ -59,38 +59,6 @@ impl App {
         !crate::layout::in_control_column(&self.caption_controls(), TAB_GAP, x)
     }
 
-    /// 返回 Git 面板及其上沿的间距中 (`x`, `y`) 处的目标：上沿、标题行的按钮和标签、日志的滚动条
-    /// 和可点击的部分、详情中的文字，都不是时为面板本身；不在面板中时为 `None`。
-    fn git_panel_target(&self, x: f32, y: f32) -> Option<Target> {
-        use crate::app::git::panel::PanelHit;
-        if self.layout.git_divider.contains(x, y) {
-            return Some(Target::GitPanel(PanelHit::Divider));
-        }
-        if !self.in_git_panel(x, y) {
-            return None;
-        }
-        Some(self.git_panel_part(x, y))
-    }
-
-    /// 返回 Git 面板中 (`x`, `y`) 处的部分，见 [`Self::git_panel_target`]。
-    fn git_panel_part(&self, x: f32, y: f32) -> Target {
-        use crate::app::git::panel::PanelHit;
-        if let Some(hit) = hit(&self.hits.git_panel, x, y) {
-            return Target::GitPanel(hit);
-        }
-        let log_bar = |bar| matches!(bar, Scrollbar::GitPanel | Scrollbar::LogBranches);
-        if let Some((bar, grab)) = self.scrollbar_at(x, y).filter(|(bar, _)| log_bar(*bar)) {
-            return Target::Scrollbar(bar, grab);
-        }
-        if let Some(target) = hit(&self.hits.log, x, y) {
-            return Target::Log(target);
-        }
-        if self.log_parts().details.contains(x, y) {
-            return Target::LogText;
-        }
-        Target::GitPanel(PanelHit::Body)
-    }
-
     /// 返回顶栏范围内按客户区处理的控件矩形（逻辑像素）。
     ///
     /// 结果为布局坐标；交给窗口过程前由 `window_hit_test` 乘以界面缩放倍数。
@@ -267,6 +235,11 @@ impl App {
         }
 
         match self.target_at(x, y) {
+            Target::AgentField | Target::AgentSend | Target::AgentText => Hover::None,
+            Target::AgentHistory(index) => Hover::AgentHistory(index),
+            Target::AgentApprove(allow) => Hover::AgentApprove(allow),
+            Target::AgentPicker(kind) => Hover::AgentPicker(kind),
+            Target::AgentMenuRow(kind, index) => Hover::AgentMenuRow(kind, index),
             Target::WindowControl(control) => Hover::WindowControl(control),
             Target::ResizeEdge(direction) => Hover::ResizeEdge(direction),
             Target::Notice(id) => Hover::Notice(id),
@@ -411,6 +384,11 @@ impl App {
         // 提示框和菜单自身的悬停与点击由调用方先行处理。
         if self.modal_open() {
             return Target::Blocked;
+        }
+        if self.agent_tab_shown()
+            && let Some(target) = self.agent_panel_target(x, y)
+        {
+            return target;
         }
         // 窗口最外圈的细边用于改变窗口大小，位于所有部件之上；窗口按钮位于顶栏右端。
         if let Some(direction) = self.resize_edge_at(x, y) {
@@ -822,7 +800,7 @@ impl App {
     ///
     /// 滚动条紧贴区域的右边和下边，可点击范围为从该边向内 `SCROLLBAR_HIT`，宽于绘制的滑块。
     /// 只在区域内判断，区域外的标签和状态栏不受影响。内容无需滚动、没有滑块时返回 `None`。
-    fn scrollbar_at(&self, x: f32, y: f32) -> Option<(Scrollbar, f32)> {
+    pub(super) fn scrollbar_at(&self, x: f32, y: f32) -> Option<(Scrollbar, f32)> {
         let grab = |pos: f32, start: f32, len: f32| {
             if (start..start + len).contains(&pos) {
                 pos - start
@@ -1213,12 +1191,13 @@ impl App {
             || matches!(
                 self.pointer.drag,
                 Drag::LogText
+                    | Drag::AgentText
                     | Drag::MarkdownText
                     | Drag::DiffSelect { .. }
                     | Drag::DiffSelectRead { .. }
                     | Drag::DiffColumns { .. }
             )
-            || matches!(target, Target::MarkdownText(None))
+            || matches!(target, Target::MarkdownText(None) | Target::AgentText)
             || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some());
 
         let icon = if let Hover::ResizeEdge(direction) = self.pointer.hover {
@@ -1300,6 +1279,7 @@ impl App {
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
+                | Hover::AgentHistory(_)
                 | Hover::MarkdownInsert(..)
                 | Hover::MarkdownToc(
                     crate::app::preview::markdown::TocTarget::Heading(_)
@@ -1343,6 +1323,18 @@ impl App {
 /// 窗口中某一点上最上层的可交互目标，见 [`App::target_at`]。
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Target {
+    /// Agent 面板的输入框。
+    AgentField,
+    AgentText,
+    AgentHistory(usize),
+    /// 智能助手输入框右端的发送（停止）按钮。
+    AgentSend,
+    /// 智能助手审批卡片上的按钮：`true` 是「允许」。
+    AgentApprove(bool),
+    /// Agent picker in the header or compose footer.
+    AgentPicker(crate::app::agent::AgentMenuKind),
+    /// 智能助手下拉菜单中的一项。
+    AgentMenuRow(crate::app::agent::AgentMenuKind, usize),
     /// 在文件中查找的对话框中的部位。
     SearchDialog(crate::app::workspace::search_dialog::DialogPart),
     /// 辅助栏的「搜索」标签中的部位。

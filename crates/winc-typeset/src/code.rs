@@ -34,7 +34,7 @@ impl Cx<'_, '_> {
             false => 0.0,
         };
         let room = (width - pad * 2.0 - gutter).max(size);
-        let language = winc_syntax::find(lang);
+        let language = winc_syntax::fence(lang);
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, text));
         let bg_at = out.len();
         let mut top = y + pad;
@@ -198,7 +198,6 @@ impl Cx<'_, '_> {
             run.color = Some(colors[i]);
             run.range.end = byte as usize;
             run.widths.push(w);
-            self.text.push(c);
             self.chars += 1;
             pen += w;
         }
@@ -220,6 +219,7 @@ impl Cx<'_, '_> {
             });
         }
         // 块文字里空行也占一个换行。
+        self.text.push_str(line);
         self.text.push('\n');
         self.chars += 1;
         Flow {

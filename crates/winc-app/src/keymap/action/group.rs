@@ -284,6 +284,7 @@ impl Action {
             | GitRevertChange
             | ToggleTerminal
             | ToggleTerminalPanel
+            | ToggleAgent
             | ToggleOtherTerminalPanel
             | EnableTerminal
             | RunConfiguration

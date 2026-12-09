@@ -391,29 +391,44 @@ impl SettingsPage {
                 ),
             ],
             SettingsPage::Ai => {
-                let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
-                vec![
-                    group(
-                        t!("settings-group-features"),
-                        vec![S::GitGenerateCommitMessage],
-                    ),
-                    group(
-                        t!("settings-group-api"),
-                        vec![
-                            S::AiBaseUrl,
-                            S::AiApiKey,
-                            S::AiProtocol,
-                            S::AiModel,
-                            S::AiTimeout,
-                            S::AiVerifyCertificate,
-                        ],
-                    ),
-                    // 与语言服务器页相同：没有请求头时只有「添加请求头…」。
-                    group(
+                let mut providers = vec![S::AiProviderAdd];
+                if listed.ai_provider {
+                    providers.extend([S::AiProvider, S::AiProviderDelete]);
+                }
+                let mut groups = vec![
+                    group(t!("settings-group-ai-project"), vec![S::AiProjectProvider]),
+                    group(t!("settings-group-ai-providers"), providers),
+                ];
+                if listed.ai_provider || listed.ai_legacy {
+                    let mut connection = vec![S::AiProtocol, S::AiBaseUrl, S::AiApiKey];
+                    if listed.ai_legacy {
+                        connection.push(S::AiModel);
+                    }
+                    groups.push(group(t!("settings-group-api"), connection));
+                }
+                if listed.ai_provider {
+                    let mut models = vec![S::AiFetchModels, S::AiModelAdd, S::AiModelPick];
+                    if listed.ai_model {
+                        models.extend([S::AiThinkingProfile, S::AiThinking, S::AiModelDelete]);
+                    }
+                    groups.push(group(t!("settings-group-ai-models"), models));
+                }
+                if listed.ai_provider || listed.ai_legacy {
+                    let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
+                    groups.push(group(
                         t!("settings-group-ai-headers"),
                         headers.chain([S::AddAiHeader]).collect(),
-                    ),
-                ]
+                    ));
+                }
+                groups.push(group(
+                    t!("settings-group-features"),
+                    vec![
+                        S::GitGenerateCommitMessage,
+                        S::AiTimeout,
+                        S::AiVerifyCertificate,
+                    ],
+                ));
+                groups
             }
             SettingsPage::Remote => vec![group(
                 t!("settings-group-sign-in"),
@@ -615,6 +630,16 @@ impl Setting {
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)
+            | S::AiProvider
+            | S::AiProjectProvider
+            | S::AiProviderAdd
+            | S::AiProviderDelete
+            | S::AiFetchModels
+            | S::AiModelAdd
+            | S::AiModelPick
+            | S::AiModelDelete
+            | S::AiThinking
+            | S::AiThinkingProfile
             | S::AddAiHeader => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,

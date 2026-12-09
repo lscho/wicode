@@ -85,7 +85,7 @@ impl Cancel {
     }
 
     /// 是否成功登记了刚启动的程序；已经请求取消时，立即终止它的进程组并返回 `false`。
-    fn started(&self, pid: u32) -> bool {
+    pub(super) fn started(&self, pid: u32) -> bool {
         let mut state = self.lock();
         if state.cancelled {
             kill_group(pid);
@@ -96,7 +96,7 @@ impl Cancel {
     }
 
     /// 清除登记的进程号，此后的取消不再杀进程组。
-    fn finished(&self) {
+    pub(super) fn finished(&self) {
         self.lock().pid = None;
     }
 
@@ -157,6 +157,17 @@ pub(crate) fn run_watched(
     timeout: Duration,
     cancel: &Cancel,
     watch: Option<Watch>,
+) -> Result<Output, RunError> {
+    run_with_streams(command, input, timeout, cancel, [watch.clone(), watch])
+}
+
+/// Keep stdout and stderr separate when stdout carries a structured protocol.
+pub(crate) fn run_with_streams(
+    command: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    cancel: &Cancel,
+    watches: [Option<Watch>; 2],
 ) -> Result<Output, RunError> {
     // 已经取消时不启动：启动后再终止的，返回时它在 Windows 上的子进程可能还没退出，
     // 仍占着工作目录中刚写的文件。
@@ -220,10 +231,10 @@ pub(crate) fn run_watched(
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
     ]
     .into_iter()
-    .map(|pipe| {
+    .zip(watches)
+    .map(|(pipe, watch)| {
         let (sender, receiver) = mpsc::channel();
         let too_large = too_large.clone();
-        let watch = watch.clone();
         if let Some(pipe) = pipe {
             thread::spawn(move || {
                 let _ = sender.send(read_capped(pipe, pid, &too_large, watch.as_ref()));
@@ -457,7 +468,7 @@ fn read_capped(
 #[cfg(unix)]
 // 本文件中唯一的 `unsafe` 是下面对 `libc::kill` 的调用，因此只在此函数上放开 `unsafe_code`。
 #[allow(unsafe_code)]
-fn kill_group(pid: u32) {
+pub(super) fn kill_group(pid: u32) {
     // SAFETY: `libc::kill` 的参数都是整数，不涉及指针、生命周期或对齐，
     // 任意参数值都不会造成内存不安全。`-pid` 表示向进程组发信号：程序以 `process_group(0)`
     // 启动，组号等于它的进程号。进程组不存在时 `kill` 只返回错误，这里忽略返回值。
@@ -468,7 +479,7 @@ fn kill_group(pid: u32) {
 
 /// 用 `taskkill /T /F` 终止进程 `pid` 及其启动的全部子进程。
 #[cfg(not(unix))]
-fn kill_group(pid: u32) {
+pub(super) fn kill_group(pid: u32) {
     let mut command = Command::new("taskkill");
     command
         .args(["/T", "/F", "/PID", &pid.to_string()])

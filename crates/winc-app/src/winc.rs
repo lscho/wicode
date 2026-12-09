@@ -5,6 +5,7 @@
 //! 送回的按发出它的窗口（[`WindowKey`]），属于整个应用的事件交给当前窗口。每处理完一个事件，
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
+mod agent;
 mod theme_watch;
 
 use std::cell::{Cell, RefCell};
@@ -88,6 +89,8 @@ impl WindowProxy {
 /// 由 [`Winc`] 在处理完当前事件后执行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
+    /// Open the original project and reattach this live chat.
+    OpenAgentTask(crate::app::agent::TaskTarget),
     /// 新建一个窗口；带目录时在里面打开它，目录已经开在某个窗口里时切到那个窗口。
     NewWindow(Option<PathBuf>),
     /// 新建一个窗口并在其中打开指定文件。
@@ -204,6 +207,9 @@ impl RemoteCopy {
 /// 同步（见 [`Winc::sync_config`]）。
 #[derive(Debug, Default)]
 pub struct Shared {
+    /// Chats with no foreground panel, including tasks from closed windows.
+    pub(crate) agent_chats: RefCell<Vec<crate::app::agent::AgentChat>>,
+    pub(crate) agent_activity: Cell<(usize, usize)>,
     /// 本次运行中已经给出启用提示的项目和服务器。
     pub(crate) lsp_asked: RefCell<std::collections::HashSet<String>>,
     /// 各窗口共用的语言服务器进程：每个根目录和命令只启动一个进程。
@@ -216,7 +222,7 @@ pub struct Shared {
     projects: RefCell<Vec<PathBuf>>,
     /// 各窗口已打开文档的路径（各窗口文档记录的写法，见 `Editor::document_path`）；每处理完
     /// 一个事件刷新一次。
-    documents: RefCell<Vec<(WindowKey, PathBuf)>>,
+    documents: RefCell<Vec<(WindowKey, PathBuf, bool)>>,
     /// 窗口的个数（含关着、等着从程序坞叫回来的窗口）。
     count: Cell<usize>,
     requests: RefCell<Vec<Request>>,
@@ -353,7 +359,7 @@ impl Shared {
         let documents = self.documents.borrow();
         documents
             .iter()
-            .any(|(key, open)| Some(*key) != except && open == path)
+            .any(|(key, open, _)| Some(*key) != except && open == path)
     }
 
     /// 是否还有别的窗口。
@@ -601,6 +607,7 @@ impl Winc {
         self.deliver_lsp();
         self.sync_config();
         self.drop_closed();
+        self.refresh_agent_activity();
         for slot in &mut self.windows {
             slot.app.finish_waiting();
         }
@@ -616,6 +623,7 @@ impl Winc {
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
         let mut dropped = None;
         requests.retain(|request| match request {
+            Request::OpenAgentTask(target) => !self.focus_open_agent_task(target),
             Request::Recent(from, change) => {
                 for slot in &mut self.windows {
                     if Some(slot.key) != *from {
@@ -887,17 +895,24 @@ impl Winc {
         let documents = || {
             self.windows.iter().flat_map(|slot| {
                 let paths = slot.app.editor.documents.iter();
-                paths.filter_map(|doc| Some((slot.key, doc.path.as_deref()?)))
+                paths.filter_map(|doc| {
+                    Some((
+                        slot.key,
+                        doc.path.as_deref()?,
+                        doc.is_dirty() || doc.in_provisional(),
+                    ))
+                })
             })
         };
         let same = {
             let known = self.shared.documents.borrow();
             known.len() == documents().count()
-                && (known.iter().zip(documents()))
-                    .all(|((k, p), (key, path))| *k == key && p == path)
+                && (known.iter().zip(documents())).all(|((k, p, dirty), (key, path, unsaved))| {
+                    *k == key && p == path && *dirty == unsaved
+                })
         };
         if !same {
-            let fresh = documents().map(|(key, path)| (key, path.to_path_buf()));
+            let fresh = documents().map(|(key, path, unsaved)| (key, path.to_path_buf(), unsaved));
             *self.shared.documents.borrow_mut() = fresh.collect();
         }
     }
@@ -917,6 +932,9 @@ impl Winc {
             }
             for request in requests {
                 match request {
+                    Request::OpenAgentTask(target) => {
+                        self.open_agent_task_window(event_loop, target)
+                    }
                     Request::NewWindow(folder) => {
                         self.new_window(event_loop, folder, None, true);
                     }
@@ -1347,6 +1365,9 @@ impl ApplicationHandler<Envelope> for Winc {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, envelope: Envelope) {
         match envelope.event {
+            event @ (UserEvent::AgentUpdate(..)
+            | UserEvent::AgentApproval(..)
+            | UserEvent::AgentWorktreeReady(_)) => self.route_agent_event(event),
             UserEvent::Launched(launch, answer) => self.launched(event_loop, *launch, answer),
             UserEvent::Opened(targets) => self.opened(event_loop, &targets),
             // 程序坞菜单在别的应用位于前台时也能用，新建后还要把窗口切到前台。

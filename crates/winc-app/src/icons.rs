@@ -204,6 +204,12 @@ pub fn maximize(
     draw(frame, icon, center, fit(size, 16.0), STROKE, color, clip);
 }
 
+/// 绘制朝上的箭头，`size` 是高度；输入框右端的发送按钮和「↑」提示共用。
+pub fn arrow_up(frame: &mut Frame<'_>, center: (f32, f32), size: f32, color: Color, clip: Rect) {
+    let (icon, extent) = (Icon::ArrowUp, fit(size, 12.0));
+    draw(frame, icon, center, extent, STROKE, color, clip);
+}
+
 /// 绘制加号，`size` 是边长。
 pub fn plus(frame: &mut Frame<'_>, center: (f32, f32), size: f32, color: Color, clip: Rect) {
     let (icon, extent) = (Icon::Plus, fit(size, 14.0));

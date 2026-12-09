@@ -25,6 +25,7 @@ use crate::keymap::{self, Action};
 use crate::layout::{SearchParts, drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
+pub(crate) mod agent;
 mod alert;
 mod controls;
 mod dialog;
@@ -54,6 +55,14 @@ use workspace::sidebar::{
 };
 use workspace::top_bar::{draw_top_bar, draw_window_controls};
 
+/// 多行输入框的行高（逻辑像素），见 [`fields::AREA_LINE`]。
+///
+/// 只有测试按它推算输入框的高度。
+#[cfg(test)]
+pub(crate) fn area_line() -> f32 {
+    fields::AREA_LINE
+}
+
 /// 返回本帧的底色矩形：侧栏、顶栏、编辑区的底色，由 [`draw`] 最先绘制。
 ///
 /// `App::declare_base` 事先向渲染器声明，使其随窗口背景色一趟绘制（见 [`Frame::base`]）。
@@ -70,7 +79,17 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
 
 /// 绘制编辑区；差异和日志的点击区域裁剪在编辑区内，包括终端最大化后的零宽、零高区域。
 fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
-    if app.editor.active().is_some_and(|doc| doc.terminal) {
+    if app
+        .editor
+        .active()
+        .is_some_and(|doc| doc.agent_chat.is_some())
+    {
+        if app.agent_editor_shown() {
+            agent::draw_editor(app, frame);
+        } else {
+            agent::draw_unavailable(app, frame);
+        }
+    } else if app.editor.active().is_some_and(|doc| doc.terminal) {
         terminal::draw_editor_terminal(app, frame);
     } else {
         editor::draw_editor(app, frame);
@@ -89,8 +108,10 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
     draw_top_bar(app, frame);
     if front {
         app.sync_merge_panes();
+        draw_editor(app, frame);
+    } else {
+        app.with_pane_agent(|app| draw_editor(app, frame));
     }
-    draw_editor(app, frame);
     editor::draw_split(app, frame);
     preview::markdown::draw_diagram_view(app, frame);
     git::merge::draw_side_panes(app, frame);

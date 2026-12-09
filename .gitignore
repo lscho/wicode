@@ -3,6 +3,9 @@ samples/
 .DS_Store
 release/out/
 docs/
+!/docs/
+/docs/*
+!/docs/agent-parity.zh-CN.md
 .idea/
 .devin/
 .claude/

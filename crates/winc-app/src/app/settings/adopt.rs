@@ -8,6 +8,7 @@ impl App {
     /// `config` 由另一个窗口写入，或者是本窗口写回时文件中带有手动修改的项。更新的内容包括字体和
     /// 字号、Tab 宽度、主题和各开关，效果与在本窗口的设置页中修改相同，只是不再写文件。
     pub(crate) fn adopt_config(&mut self, config: Config) {
+        let previous_provider = self.ai_settings_service().provider.map(|p| p.name.clone());
         let old = std::mem::replace(&mut self.config, config);
         let new = &self.config;
         if old.keymap != new.keymap || old.shortcuts != new.shortcuts {
@@ -135,8 +136,26 @@ impl App {
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
-        if old.ai_headers != self.config.ai_headers {
-            self.refresh_ai_header_rows();
+        if old.ai_providers != self.config.ai_providers
+            || old.ai_provider != self.config.ai_provider
+            || old.ai_project_providers != self.config.ai_project_providers
+            || old.ai_default_service().headers() != self.config.ai_default_service().headers()
+            || old.ai_default_service().model() != self.config.ai_default_service().model()
+            || old.ai_context_windows != self.config.ai_context_windows
+            || old.ai_thinking != self.config.ai_thinking
+        {
+            if previous_provider.as_deref()
+                != self.ai_settings_service().provider.map(|p| p.name.as_str())
+                && self
+                    .settings
+                    .editing
+                    .as_ref()
+                    .is_some_and(|(setting, _)| setting.page() == SettingsPage::Ai)
+            {
+                self.settings_cancel_field();
+            }
+            self.refresh_ai_settings_rows();
+            self.refresh_agent_provider_usage();
         }
         if old.system_proxy != self.config.system_proxy
             || old.network_proxy != self.config.network_proxy

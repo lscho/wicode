@@ -40,6 +40,7 @@ impl App {
             }),
             Focus::TerminalFind => self.terminal.find.as_mut().map(|f| &mut f.field),
             Focus::TerminalRename => self.terminal.rename.as_mut().map(|(_, field)| field),
+            Focus::AgentInput => Some(&mut self.agent.chat.input),
             Focus::Editor
             | Focus::GitPanel
             | Focus::Tree
@@ -48,6 +49,7 @@ impl App {
             | Focus::Settings
             | Focus::CommitList
             | Focus::Outline
+            | Focus::AgentHistory
             | Focus::Terminal => None,
         }
     }
@@ -86,6 +88,7 @@ impl App {
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),
+                Focus::AgentInput => self.agent_input_changed(),
                 Focus::Dialog => {
                     self.refresh_transfer_list();
                     self.refresh_clone_check();

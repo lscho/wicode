@@ -56,6 +56,7 @@ impl App {
         let mut app = Self {
             editor,
             terminal: terminal::TerminalPanel::default(),
+            agent: agent::AgentState::default(),
             run: terminal::run::RunConfigs::default(),
             store: crate::app::settings::Store {
                 saved_config: config.clone(),

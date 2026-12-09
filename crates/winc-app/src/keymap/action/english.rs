@@ -300,6 +300,7 @@ impl Action {
             GitRevertChange => "Git: Revert Change",
             ToggleTerminal => "Toggle Terminal",
             ToggleTerminalPanel => "Terminal: Toggle Panel",
+            ToggleAgent => "Agent: Toggle Chat Tab",
             ToggleOtherTerminalPanel => "Terminal: Toggle Other Panel",
             EnableTerminal => "Terminal: Enable Built-in Terminal",
             RunConfiguration => "Run Configuration",

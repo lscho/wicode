@@ -913,6 +913,15 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let action = Some(Action::ToggleOtherTerminalPanel);
             Some((rect, with_key(label, action)))
         }
+        Hover::Status(item @ crate::app::StatusItem::Agent) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            let label = if app.agent.in_panel {
+                t!("agent-hide")
+            } else {
+                t!("agent-show")
+            };
+            Some((rect, with_key(label, None)))
+        }
         Hover::Status(item @ crate::app::StatusItem::GitPanel) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = if app.git_panel_shown() {

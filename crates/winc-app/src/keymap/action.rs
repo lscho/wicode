@@ -422,6 +422,8 @@ pub enum Action {
     ToggleTerminal,
     /// 显示或隐藏终端面板，与焦点位置无关。
     ToggleTerminalPanel,
+    /// 显示或隐藏 Agent 对话面板。
+    ToggleAgent,
     /// 展开或收起另一侧的停靠面板。
     ToggleOtherTerminalPanel,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。

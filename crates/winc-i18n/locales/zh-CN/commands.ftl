@@ -370,6 +370,7 @@ cmd-one-off-no-new-window = 临时窗口无法新建窗口
 cmd-cli-usage =
     用法：winc [选项] [文件或目录 ...]
 
+      winc --agent --help   在无窗口模式下运行智能助手
       winc                  恢复上次打开的目录
       winc .                打开当前目录
       winc 文件:行[:列]     打开文件并转到指定行，也可写范围（文件:10-20）
@@ -430,3 +431,4 @@ cmd-group-tree = 文件树
 cmd-group-view = 视图
 
 cmd-clear-recent = 清空最近列表
+cmd-toggle-agent = 智能助手：打开或关闭对话标签

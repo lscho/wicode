@@ -230,6 +230,52 @@ impl App {
         let (dx, dy) = axis.keep(dx, dy);
 
         let origin = self.pointer.mouse;
+        if self.agent.menu.is_some()
+            && self
+                .hits
+                .agent
+                .popup
+                .is_some_and(|r| r.contains(origin.0, origin.1))
+        {
+            let max = self.hits.agent.menu_scroll_max;
+            if dy != 0.0 && max > 0 {
+                let rows = (-dy / 24.0).abs().ceil() as usize;
+                self.agent.menu_scroll = if dy > 0.0 {
+                    self.agent.menu_scroll.saturating_sub(rows)
+                } else {
+                    self.agent.menu_scroll.saturating_add(rows).min(max)
+                };
+                self.request_redraw();
+            }
+            return;
+        }
+        if self.agent_tab_shown()
+            && self.agent_hits_current()
+            && !self.modal_open()
+            && self.hits.agent.list.contains(origin.0, origin.1)
+        {
+            let horizontal = if self.wheel_shift(dx, line) { dy } else { dx };
+            if horizontal != 0.0
+                && let Some(bar) = self
+                    .hits
+                    .agent
+                    .tables
+                    .iter()
+                    .find(|b| b.area.contains(origin.0, origin.1))
+            {
+                let max = bar.content - bar.track.w;
+                let offset = self.agent.chat.layout.table_offset(bar.key, max) - horizontal;
+                self.agent
+                    .chat
+                    .layout
+                    .set_table_offset(bar.key, offset, max);
+            } else {
+                self.agent.chat.scroll =
+                    (self.agent.chat.scroll + dy).clamp(0.0, self.agent.chat.scroll_max);
+            }
+            self.request_redraw();
+            return;
+        }
         let target = self.scroll_target_at(origin.0, origin.1);
         // 滚轮和触控板由用户直接控制：该区域的跳转过渡停在屏幕上显示的位置，从该位置继续。
         self.settle_glide_of(target);

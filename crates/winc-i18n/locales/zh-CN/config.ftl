@@ -93,3 +93,9 @@ config-label-repository-scan-depth = 仓库扫描深度
 config-label-ai-timeout = 等待模型响应的秒数
 config-label-lines = 行数
 config-label-contrast = 对比度
+config-ai-provider-invalid = { $name } 需要不重复的名称，已忽略
+config-mcp-servers-object = { $name } 需要包含以服务名为键的对象
+config-mcp-server-invalid = { $name } 的服务设置无效。请指定可执行程序或 HTTP 地址，并检查字段类型。
+
+config-ai-thinking-invalid = { $name } 应为 off、low、medium 或 high。
+config-ai-context-window-invalid = { $name } 需要填写正整数，单位为 token。

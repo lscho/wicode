@@ -4,6 +4,28 @@
 use super::*;
 
 impl Document {
+    /// 打开一个只读图片快照标签。快照路径用于加载，标签本身没有对应的可编辑文件。
+    pub fn snapshot_image(id: DocumentId, title: &str, source: PathBuf) -> Self {
+        let mut document = Self::output(id, title, "");
+        document.picture = Some(PictureState::Loading);
+        document.image_snapshot = Some(source);
+        document
+    }
+
+    /// 已保存图片快照的读取路径。
+    pub fn image_snapshot(&self) -> Option<&Path> {
+        self.image_snapshot.as_deref()
+    }
+
+    /// 创建只读、不对应文件的阅读标签，标签上显示 `title`，内容为 `reading`。
+    pub fn reading(id: DocumentId, title: &str, reading: Reading) -> Self {
+        let mut document = Document::from_text(id, "");
+        document.title = Some(title.to_owned());
+        document.readonly = true;
+        document.reading = Some(reading);
+        document
+    }
+
     /// 返回编辑区显示的图；尚未解码完成或没有图时返回 `None`。
     pub fn picture(&self) -> Option<&Arc<Picture>> {
         match &self.picture {

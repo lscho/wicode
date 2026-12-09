@@ -235,6 +235,7 @@ impl App {
                 t!("workspace-add-folder-skipped", names = names),
             );
         }
+        self.sync_agent_project();
     }
 
     /// 在已打开项目第一个目录的窗口中就地载入项目 `project`。
@@ -310,6 +311,7 @@ impl App {
             Ok(_) => {
                 let name = winc_editor::display_name(&file).into_owned();
                 workspace.set_project(Some(file));
+                self.sync_agent_project();
                 self.folders_changed();
                 self.flash(t!("workspace-project-saved", name = name));
             }

@@ -149,7 +149,21 @@ impl App {
 
     /// 设置调用模型的接口协议。
     pub(in crate::app) fn set_ai_protocol(&mut self, choice: winc_config::AiProtocol) {
-        self.config.ai_protocol = Some(choice);
+        if let Some(p) = self.ai_settings_provider_mut() {
+            if p.protocol != choice {
+                p.reported_windows.clear();
+                p.reported_thinking.clear();
+                p.model_thinking
+                    .retain(|_, profile| profile.kind.supports(choice));
+            }
+            if p.base_url == p.protocol.default_base_url() {
+                p.base_url = choice.default_base_url().to_owned();
+            }
+            p.protocol = choice;
+        } else {
+            self.config.ai_protocol = Some(choice);
+        }
+        self.refresh_agent_provider_usage();
         self.save_config();
         self.request_redraw();
     }

@@ -296,6 +296,13 @@ pub enum Tab {
     File(PathBuf),
     /// 未保存过的新文件：内容保存在备份中，值为备份文件名。
     Untitled(String),
+    /// Project-scoped Agent chat and its tab title.
+    Agent {
+        /// Identifier of the chat in the project's history.
+        session: String,
+        /// Display title used before the chat is selected.
+        title: String,
+    },
 }
 
 impl State {

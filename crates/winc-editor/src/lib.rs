@@ -389,8 +389,12 @@ impl Editor {
     ///
     /// 用于输出在标签开着的时候有了新内容：标签已经关闭时不再打开。
     pub fn refresh_output(&mut self, title: &str, more: Option<&str>, text: &str) -> bool {
-        let found = (self.documents.iter_mut())
-            .find(|d| !d.terminal && d.path.is_none() && d.title.as_deref() == Some(title));
+        let found = (self.documents.iter_mut()).find(|d| {
+            !d.terminal
+                && d.agent_chat.is_none()
+                && d.path.is_none()
+                && d.title.as_deref() == Some(title)
+        });
         let Some(slot) = found else {
             return false;
         };
@@ -415,6 +419,16 @@ impl Editor {
     pub fn new_terminal(&mut self, title: &str) -> usize {
         let id = self.allocate_id();
         let index = self.insert_tab(Document::terminal(id, title));
+        self.active = Some(index);
+        index
+    }
+
+    /// Open a read-only view whose content is provided by the Agent panel.
+    pub fn new_agent_tab(&mut self, session: String, title: &str) -> usize {
+        let id = self.allocate_id();
+        let mut document = Document::output(id, title, "");
+        document.agent_chat = Some(session);
+        let index = self.insert_tab(document);
         self.active = Some(index);
         index
     }
@@ -506,6 +520,8 @@ impl Editor {
         let existing = self.documents.iter().position(|d| {
             Some(d.id) != except
                 && !d.terminal
+                && d.agent_chat.is_none()
+                && d.image_snapshot().is_none()
                 && d.path.is_none()
                 && d.title.as_deref() == Some(title)
         });

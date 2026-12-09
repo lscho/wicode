@@ -195,8 +195,12 @@ impl App {
             return;
         }
         // 位图按路径读取；SVG 使用文档当前文本渲染，因此包含未保存的修改。
-        let job: Box<dyn FnOnce() -> Result<Picture, String> + Send> = if doc.unsupported.is_none()
+        let job: Box<dyn FnOnce() -> Result<Picture, String> + Send> = if let Some(source) =
+            doc.image_snapshot()
         {
+            let source = source.to_owned();
+            Box::new(move || crate::app::agent::images::load_snapshot(&source))
+        } else if doc.unsupported.is_none() {
             let Some(rope) = doc.text().rope() else {
                 return;
             };
@@ -329,6 +333,9 @@ impl App {
 
     /// 接收后台完成的结果：加载好的图片放入对应文档，绘制好的部分放入缩放缓存。
     pub(crate) fn poll_images(&mut self) {
+        if self.agent.images.poll() {
+            self.request_redraw();
+        }
         while let Ok(done) = self.preview.images.receiver.try_recv() {
             self.accept_image(done);
         }

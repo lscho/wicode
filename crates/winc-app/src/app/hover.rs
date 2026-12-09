@@ -106,6 +106,14 @@ pub enum Hover {
     Crumb(usize),
     /// 状态栏右侧可点击的一项（缩进、行尾）。
     Status(StatusItem),
+    /// Agent picker in the header or compose footer.
+    AgentPicker(crate::app::agent::AgentMenuKind),
+    /// Clickable activity, code or link in the visible chat history.
+    AgentHistory(usize),
+    /// 智能助手审批卡片上的按钮：`true` 是「允许」。
+    AgentApprove(bool),
+    /// 智能助手下拉菜单中的一项。
+    AgentMenuRow(crate::app::agent::AgentMenuKind, usize),
     /// 状态栏中被截短的消息。
     StatusMessage,
     /// 编辑区顶部钉住的一层，参数是层级。
@@ -152,6 +160,13 @@ impl Hover {
         matches!(
             self,
             Hover::TreeTool(_)
+                | Hover::AgentHistory(_)
+                | Hover::AgentMenuRow(
+                    crate::app::agent::AgentMenuKind::Tasks
+                        | crate::app::agent::AgentMenuKind::Permissions
+                        | crate::app::agent::AgentMenuKind::ApprovalModes,
+                    _,
+                )
                 | Hover::TerminalHeader(
                     terminal::HeaderHit::Position
                         | terminal::HeaderHit::SearchDialog
@@ -168,6 +183,7 @@ impl Hover {
                     StatusItem::Position
                         | StatusItem::Terminal
                         | StatusItem::OtherTerminal
+                        | StatusItem::Agent
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices

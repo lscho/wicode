@@ -5,6 +5,7 @@
 
 pub(crate) mod about;
 mod adopt;
+mod ai;
 mod card;
 mod choices;
 mod fields;
@@ -40,6 +41,10 @@ use crate::layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, the
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
 pub struct SettingsState {
+    /// Provider being edited on the AI settings page.
+    pub(crate) ai_provider: Option<String>,
+    model_reads: std::collections::BTreeMap<u64, ai::ServiceTarget>,
+    key_writes: std::collections::BTreeMap<u64, ai::KeyWrite>,
     /// 上次打开导入菜单时找到的 VS Code 配色主题。
     pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,
     /// 保存前只在外观页绘制这套配色。
@@ -233,7 +238,7 @@ impl App {
         self.settings.hover = None;
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
-        self.refresh_ai_header_rows();
+        self.refresh_ai_settings_rows();
         // 每次打开设置重新检查项目中的文件和工具的安装情况，新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_tools();
         self.settings.tool_plans.restart(self.format_dir());

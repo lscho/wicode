@@ -13,6 +13,7 @@ winc-emoji.workspace = true
 winc-backend.workspace = true
 winc-config.workspace = true
 winc-core.workspace = true
+winc-search.workspace = true
 winc-syntax.workspace = true
 cpui-render.workspace = true
 cpui-icons.workspace = true
@@ -29,11 +30,17 @@ ropey.workspace = true
 arboard.workspace = true
 notify.workspace = true
 unicode-segmentation.workspace = true
+regex.workspace = true
 roxmltree.workspace = true
 tempfile = "3"
+flate2 = "1"
 # SHA-256：核对下载的远端服务进程（remote/programs.rs）和 Windows 的更新包。签名库已经带着这个
 # 包，版本与它保持一致。
 sha2 = { version = "0.10", default-features = false }
+cap-std = "3"
+http = "1"
+base64ct = { version = "1.8", features = ["alloc"] }
+getrandom = "0.4"
 
 # 全局分配器（large_alloc.rs，仅 macOS）的 mmap、munmap，测量（bench.rs）的 getrusage。
 [target.'cfg(unix)'.dependencies]
@@ -117,7 +124,6 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 winc-backend = { workspace = true, features = ["test-support"] }
-winc-search.workspace = true
 
 [lints]
 workspace = true

@@ -370,6 +370,7 @@ cmd-one-off-no-new-window = Can’t open a new window from a temporary window
 cmd-cli-usage =
     Usage: winc [options] [files or folders ...]
 
+      winc --agent --help   Run the coding agent without a window
       winc                  Restore the last opened folder
       winc .                Open the current folder
       winc file:line[:col]  Open a file and go to that line; a range also works (file:10-20)
@@ -430,3 +431,4 @@ cmd-group-tree = File Tree
 cmd-group-view = View
 
 cmd-clear-recent = Clear Recent
+cmd-toggle-agent = Agent: Toggle Chat Tab

@@ -308,6 +308,7 @@ impl Action {
             GitRevertChange => t!("cmd-git-revert-change"),
             ToggleTerminal => t!("cmd-toggle-terminal"),
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
+            ToggleAgent => t!("cmd-toggle-agent"),
             ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),

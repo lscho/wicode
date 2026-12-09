@@ -206,7 +206,7 @@ impl App {
         // 在前台以外的窗格上滚动：滚动或缩放那个窗格，前台不变。
         let (x, y) = self.pointer.mouse;
         if let Some(pane) = self.background_pane_at(x, y) {
-            self.with_pane(pane, wheel);
+            self.with_pane(pane, |app| app.with_pane_agent(wheel));
             self.refresh_pointer_hover();
             self.request_redraw();
         } else if let Some(group) = self.terminal_group_at(x, y) {

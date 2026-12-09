@@ -101,6 +101,7 @@ impl App {
             || self.overlays.form_dialog.is_some()
             || self.overlays.picker.open
             || self.blocks_context_menu(x, y)
+            || self.agent_history_context_menu(x, y)
         {
             return;
         }
@@ -361,41 +362,6 @@ impl App {
 
     /// 返回右键点击处所在的编辑区文档；该位置不应弹出编辑区菜单时返回 `None`。
     ///
-    /// 点在选区外时光标先移到点击处；点在选区内时保留选区，菜单作用于该选区。不显示文本的
-    /// 文档没有菜单。
-    fn editor_context_target(&mut self, x: f32, y: f32) -> Option<DocumentId> {
-        let l = self.layout;
-        if !l.editor.contains(x, y) {
-            return None;
-        }
-
-        if self.hex_active() {
-            if let Some(at) = self.hex_byte_at(x, y) {
-                let inside = (self.editor.active().and_then(|d| d.hex.as_deref()))
-                    .is_some_and(|v| v.selection().contains(&at));
-                if !inside {
-                    self.hex_press(x, y);
-                    self.pointer.drag = Drag::None;
-                }
-            }
-            return self.editor.active().map(|d| d.id);
-        }
-        let pos = self.pos_at(x.max(l.text.x), y)?;
-        let doc = self.editor.active_mut()?;
-        if !doc.shows_text() {
-            return None;
-        }
-        if !(doc.selection.from()..=doc.selection.to()).contains(&pos) {
-            doc.selection = Selection::point(pos);
-            doc.goal_cell = None;
-        }
-        let id = doc.id;
-
-        self.focus = Focus::Editor;
-        self.ime.preedit.clear();
-        Some(id)
-    }
-
     /// 右键点在终端的标签上：它成为正在看的标签，返回它的编号。
     fn aux_tab_context_target(&self, x: f32, y: f32) -> Option<crate::app::AuxTab> {
         use crate::app::terminal::HeaderHit;
@@ -455,7 +421,13 @@ impl App {
         {
             return;
         }
-        let entries = match &target {
+        let diff_line = match target {
+            MenuTarget::Diff(..) | MenuTarget::DiffGutter(_) => self.diff_comment_at(at.0, at.1),
+            MenuTarget::Editor(id) => self.turn_review_comment_at(id, at.1),
+            _ => None,
+        };
+        let mut entries = match &target {
+            MenuTarget::AgentHistory => self.agent_history_entries(),
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
                     Task::Format => &self.settings.listed.format,
@@ -494,9 +466,11 @@ impl App {
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
-            MenuTarget::AiProtocol => (0..winc_config::AiProtocol::ALL.len())
-                .map(|i| MenuEntry::Item(MenuCommand::AiProtocol(i), true))
-                .collect(),
+            MenuTarget::AiProvider
+            | MenuTarget::AiProjectProvider
+            | MenuTarget::AiModelPick
+            | MenuTarget::AiThinking
+            | MenuTarget::AiProtocol => self.ai_setting_entries(&target),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
                 .collect(),
@@ -900,10 +874,14 @@ impl App {
                 }
             }
             &MenuTarget::DiffGutter(id) => {
-                if self.editor.active().map(|d| d.id) != Some(id) || !self.diff_blamable() {
+                if self.editor.active().map(|d| d.id) != Some(id) {
                     return;
                 }
-                vec![MenuEntry::Item(MenuCommand::ToggleBlame, true)]
+                if self.diff_blamable() {
+                    vec![MenuEntry::Item(MenuCommand::ToggleBlame, true)]
+                } else {
+                    Vec::new()
+                }
             }
             MenuTarget::Tab(id) => {
                 let Some(index) = self
@@ -1103,10 +1081,16 @@ impl App {
                 entries
             }
             MenuTarget::NewTab => {
-                let mut entries = vec![
-                    MenuEntry::Item(MenuCommand::NewUntitled, true),
-                    MenuEntry::Item(MenuCommand::NewEditorTerminal, true),
-                ];
+                let mut entries = vec![MenuEntry::Item(MenuCommand::NewUntitled, true)];
+                if self.terminal_enabled() {
+                    entries.push(MenuEntry::Item(MenuCommand::NewEditorTerminal, true));
+                }
+                if self.agent_enabled() {
+                    entries.extend([
+                        MenuEntry::Item(MenuCommand::NewAgentChat, true),
+                        MenuEntry::Item(MenuCommand::OpenAgentChats, true),
+                    ]);
+                }
                 // 能选的 shell 不止一个时在下面列出，选一个用它新建终端。
                 let shells = self.terminal_shell_list().len();
                 if shells > 1 {
@@ -1195,6 +1179,13 @@ impl App {
             }
         };
 
+        if diff_line.is_some() {
+            if !entries.is_empty() {
+                entries.push(MenuEntry::Separator);
+            }
+            entries.push(MenuEntry::Item(MenuCommand::DiffComment, true));
+        }
+
         // 菜单所指的文件在远端主机上：不列出只能在本机执行的项。
         let place = match &target {
             MenuTarget::Tree(path) => path.as_deref().or(self.editor.root()),
@@ -1249,6 +1240,10 @@ impl App {
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
                 | MenuTarget::AiProtocol
+                | MenuTarget::AiProvider
+                | MenuTarget::AiProjectProvider
+                | MenuTarget::AiModelPick
+                | MenuTarget::AiThinking
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
@@ -1282,6 +1277,10 @@ impl App {
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
+            MenuTarget::AiProvider => Some(Setting::AiProvider),
+            MenuTarget::AiProjectProvider => Some(Setting::AiProjectProvider),
+            MenuTarget::AiModelPick => Some(Setting::AiModelPick),
+            MenuTarget::AiThinking => Some(Setting::AiThinking),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
@@ -1334,6 +1333,7 @@ impl App {
         self.overlays.context_menu = Some(ContextMenu {
             target,
             entries: entries.clone(),
+            diff_line,
             branches,
             stashes,
             recent,

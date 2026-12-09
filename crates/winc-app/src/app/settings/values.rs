@@ -52,6 +52,33 @@ impl App {
         } else if setting == Setting::FindInFiles {
             let choice = self.search_style();
             (crate::layout::search_style_label(choice).to_owned(), false)
+        } else if setting == Setting::AiProvider {
+            let name = self.ai_settings_service().provider.map(|p| p.name.clone());
+            (
+                name.unwrap_or_else(|| t!("settings-ai-provider-none").to_owned()),
+                false,
+            )
+        } else if setting == Setting::AiProjectProvider {
+            let name = self.config.ai_project_provider(self.session_path());
+            let resolved = self.agent_service().and_then(|service| service.provider);
+            let title = match (name, resolved) {
+                (Some(name), None) => t!("settings-ai-project-provider-missing", name = name),
+                (_, Some(provider)) => provider.name.clone(),
+                _ if self.config.ai_model.is_some() => t!("settings-ai-provider-legacy").to_owned(),
+                _ => t!("settings-ai-provider-none").to_owned(),
+            };
+            (title, false)
+        } else if setting == Setting::AiModelPick {
+            (
+                self.ai_settings_service()
+                    .model()
+                    .unwrap_or_else(|| t!("settings-ai-model-unset"))
+                    .to_owned(),
+                false,
+            )
+        } else if setting == Setting::AiThinking {
+            let level = self.ai_settings_service().thinking_level();
+            (crate::layout::thinking_label(level).to_owned(), false)
         } else if setting == Setting::GitOpenWorktree {
             let choice = self.config.git_open_worktree.unwrap_or_default();
             (crate::layout::open_worktree_label(choice).to_owned(), false)
@@ -63,11 +90,7 @@ impl App {
             (crate::layout::pull_mode_label(choice).to_owned(), false)
         } else if setting == Setting::AiProtocol {
             (
-                self.config
-                    .ai_protocol
-                    .unwrap_or_default()
-                    .name()
-                    .to_owned(),
+                self.ai_settings_service().protocol().name().to_owned(),
                 false,
             )
         } else if setting == Setting::VimClipboard {

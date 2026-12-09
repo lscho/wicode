@@ -291,6 +291,7 @@ pub const ACTIONS: &[Action] = {
         GitRevertChange,
         ToggleTerminal,
         ToggleTerminalPanel,
+        ToggleAgent,
         ToggleOtherTerminalPanel,
         EnableTerminal,
         RunConfiguration,

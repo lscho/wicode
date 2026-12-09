@@ -418,6 +418,7 @@ impl App {
             self.overlays.context_menu = Some(ContextMenu {
                 target: crate::app::input::context_menu::MenuTarget::Folder,
                 entries: Vec::new(),
+                diff_line: None,
                 branches: Vec::new(),
                 stashes: Vec::new(),
                 recent: Vec::new(),

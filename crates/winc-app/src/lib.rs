@@ -99,7 +99,16 @@ pub fn run() {
     windows::attach_console();
     // `--help` 和无法识别的选项不需要窗口，先处理参数；用法与错误信息按系统语言输出。
     winc_i18n::set_locale(winc_i18n::Locale::system());
-    let args = match cli::parse(std::env::args_os().skip(1)) {
+    let mut argv = std::env::args_os().skip(1).peekable();
+    if argv.peek().is_some_and(|arg| arg == "--agent") {
+        argv.next();
+        if let Err(e) = app::agent::headless::run(argv) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let args = match cli::parse(argv) {
         Ok(args) if args.help => {
             println!("{}", cli::usage());
             return;

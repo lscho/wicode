@@ -10,6 +10,7 @@ pub mod merge;
 pub mod recent;
 
 mod branch;
+mod chat_worktree;
 mod commit;
 mod contents;
 mod ignore_rules;
@@ -23,6 +24,7 @@ mod sync;
 mod web;
 
 pub use branch::BranchDeleted;
+pub use chat_worktree::{ChatCheckout, ChatPatch, ChatWorktree};
 pub use commit::RecentHistory;
 pub use contents::VersionContent;
 pub use ignore_rules::{IgnoreFile, add_ignore_rule};

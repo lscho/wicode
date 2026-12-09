@@ -229,6 +229,26 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
 
         // 跳转到行、储藏说明，或者输入新标签的名字。
         let (title, placeholder, hint) = match &app.bars.prompt_kind {
+            crate::app::PromptKind::AgentHistory => (
+                t!("agent-find-message"),
+                t!("agent-find-placeholder"),
+                String::new(),
+            ),
+            crate::app::PromptKind::AgentToolOutcome { detail, .. } => (
+                t!("agent-retry-outcome"),
+                t!("agent-retry-outcome-hint"),
+                detail.clone(),
+            ),
+            crate::app::PromptKind::AgentReviewNote { detail, .. } => (
+                t!("agent-review-note-title"),
+                t!("agent-review-note-placeholder"),
+                detail.clone(),
+            ),
+            crate::app::PromptKind::AgentDiffComment { anchor, .. } => (
+                t!("agent-diff-comment"),
+                t!("agent-diff-comment-placeholder"),
+                anchor.label(),
+            ),
             crate::app::PromptKind::GoTo => {
                 let total = app.editor.active().map_or(0, |d| d.text().line_count());
                 (

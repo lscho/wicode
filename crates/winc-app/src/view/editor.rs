@@ -135,12 +135,9 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
         Some(PictureState::Failed(reason)) => {
             app.preview.picture_cache = None;
             let message = t!("editor-preview-failed", reason = reason);
-            draw_placeholder(
-                app,
-                frame,
-                message,
-                &[(PlaceholderAction::ShowSource, t!("editor-show-source"))],
-            );
+            let has_source = app.editor.documents[index].image_snapshot().is_none();
+            let source = [(PlaceholderAction::ShowSource, t!("editor-show-source"))];
+            draw_placeholder(app, frame, message, if has_source { &source } else { &[] });
             return None;
         }
         None => {}

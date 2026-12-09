@@ -18,6 +18,10 @@ pub(super) fn session_json(session: &Session) -> Json {
     let tab = |tab: &Tab| match tab {
         Tab::File(file) => path(file),
         Tab::Untitled(name) => Json::object(vec![("untitled", Json::String(name.clone()))]),
+        Tab::Agent { session, title } => Json::object([
+            ("agent", Json::String(session.clone())),
+            ("title", Json::String(title.clone())),
+        ]),
     };
     let mut items = vec![("files", Json::Array(session.tabs.iter().map(tab).collect()))];
     if !session.folder.as_os_str().is_empty() {
@@ -329,6 +333,23 @@ pub(super) fn read_session(
 fn read_tab(value: &Json) -> Option<Tab> {
     if let Some(path) = value.as_str() {
         return (!path.is_empty()).then(|| Tab::File(PathBuf::from(path)));
+    }
+    if let Some(session) = value.get("agent").and_then(Json::as_str) {
+        let valid = !session.is_empty()
+            && session.len() <= 128
+            && session
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+        return valid.then(|| Tab::Agent {
+            session: session.to_owned(),
+            title: value
+                .get("title")
+                .and_then(Json::as_str)
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect(),
+        });
     }
     let name = value.as_object()?.get("untitled")?.as_str()?;
     (!name.is_empty()).then(|| Tab::Untitled(name.to_owned()))

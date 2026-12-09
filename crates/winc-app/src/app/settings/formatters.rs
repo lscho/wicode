@@ -527,6 +527,10 @@ impl App {
             Setting::ReplaceTheme => return self.save_theme_import(true),
             Setting::CancelTheme => return self.cancel_theme_import(),
             Setting::AddAiHeader => return self.settings_start_editing(setting),
+            Setting::AiModelAdd => return self.settings_start_editing(setting),
+            Setting::AiFetchModels => return self.fetch_ai_models(),
+            Setting::AiProviderDelete => return self.delete_ai_provider(),
+            Setting::AiModelDelete => return self.remove_ai_model(),
             Setting::AddLanguage => (
                 MenuTarget::AddLanguage(Task::Format),
                 row.row.inset(4.0, 4.0),
@@ -546,6 +550,10 @@ impl App {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::AiProtocol
+            | Setting::AiProvider
+            | Setting::AiProjectProvider
+            | Setting::AiModelPick
+            | Setting::AiThinking
             | Setting::DropFolder
             | Setting::TreeSortOrder
             | Setting::FindInFiles
@@ -579,6 +587,10 @@ impl App {
                     Setting::GitOpenWorktree => MenuTarget::OpenWorktree,
                     Setting::GitPullMode => MenuTarget::PullMode,
                     Setting::AiProtocol => MenuTarget::AiProtocol,
+                    Setting::AiProvider => MenuTarget::AiProvider,
+                    Setting::AiProjectProvider => MenuTarget::AiProjectProvider,
+                    Setting::AiModelPick => MenuTarget::AiModelPick,
+                    Setting::AiThinking => MenuTarget::AiThinking,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::DropFolder => MenuTarget::DropFolder,
                     Setting::TreeSortOrder => MenuTarget::TreeSortOrder,

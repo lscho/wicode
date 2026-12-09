@@ -37,6 +37,8 @@ pub(crate) enum AuxTab {
     Outline,
     /// 结果标签，见 [`ResultTab`]。
     Result(ResultTab),
+    /// 智能助手。
+    Agent,
 }
 
 impl App {
@@ -59,6 +61,7 @@ impl App {
         match tab {
             AuxTab::Outline => self.config.outline_position == Some(OutlinePosition::Right),
             AuxTab::Result(tab) => self.result_tab_right(tab),
+            AuxTab::Agent => self.agent.right,
         }
     }
 
@@ -75,7 +78,8 @@ impl App {
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        (outline.into_iter().chain(results))
+        let agent = self.agent.open.then_some(AuxTab::Agent);
+        (outline.into_iter().chain(results).chain(agent))
             .filter(|&tab| self.aux_tab_dock(tab) == dock)
             .collect()
     }
@@ -102,9 +106,33 @@ impl App {
             Some(outline)
         } else if self.docked_search_shown() && self.aux_tab_dock(result) == dock {
             Some(result)
+        } else if self.agent_dock_shown() && self.aux_tab_dock(AuxTab::Agent) == dock {
+            Some(AuxTab::Agent)
         } else {
             None
         }
+    }
+
+    /// 智能助手标签正在显示。
+    pub(crate) fn agent_tab_shown(&self) -> bool {
+        self.agent_editor_shown() || self.agent_dock_shown()
+    }
+
+    pub(crate) fn agent_dock_shown(&self) -> bool {
+        self.agent.in_panel && self.terminal.dock_visible(self.aux_tab_dock(AuxTab::Agent))
+    }
+
+    /// 在辅助栏中显示智能助手标签，焦点交给输入框。
+    pub(in crate::app) fn show_agent_tab(&mut self) {
+        let dock = self.aux_tab_dock(AuxTab::Agent);
+        self.sync_agent_project();
+        self.refresh_agent_skills();
+        self.agent.open = true;
+        self.agent.in_panel = true;
+        self.reveal_aux_panel(dock);
+        self.focus = Focus::AgentInput;
+        self.relayout();
+        self.request_redraw();
     }
 
     /// 第 `group` 栏放着辅助标签：它是面板的第一栏，面板中有辅助标签。
@@ -124,6 +152,7 @@ impl App {
         match self.shown_aux_tab_in(dock) {
             Some(AuxTab::Outline) => self.panels.outline.in_panel = false,
             Some(AuxTab::Result(_)) => self.search_dialog.in_panel = false,
+            Some(AuxTab::Agent) => self.agent.in_panel = false,
             None => {}
         }
     }
@@ -168,6 +197,7 @@ impl App {
                 }
                 self.show_result_tab(result);
             }
+            AuxTab::Agent => self.show_agent_tab(),
         }
     }
 
@@ -176,6 +206,17 @@ impl App {
         match tab {
             AuxTab::Outline => self.set_outline_position(OutlinePosition::Sidebar),
             AuxTab::Result(tab) => self.close_result_tab(tab),
+            AuxTab::Agent => {
+                self.stop_agent();
+                self.agent.chat.layout.copy_pending = None;
+                self.agent.open = false;
+                self.agent.in_panel = false;
+                if matches!(self.focus, Focus::AgentInput | Focus::AgentHistory) {
+                    self.focus = Focus::Editor;
+                }
+                let dock = self.aux_tab_dock(AuxTab::Agent);
+                self.after_aux_tab_closed(dock);
+            }
         }
     }
 
@@ -230,6 +271,7 @@ impl App {
                 sides.retain(|(t, _)| *t != result);
                 sides.push((result, right));
             }
+            AuxTab::Agent => self.agent.right = right,
         }
         if shown {
             self.show_aux_tab(tab);

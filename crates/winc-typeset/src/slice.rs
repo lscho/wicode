@@ -20,6 +20,19 @@ pub struct TextSlice {
 }
 
 impl TextSlice {
+    /// A byte subrange, retaining the surrounding text for glyph shaping.
+    ///
+    /// # Panics
+    ///
+    /// The range must be within this slice and end on UTF-8 character boundaries.
+    pub fn subslice(&self, bytes: Range<usize>) -> Self {
+        assert!(self.get(bytes.clone()).is_some(), "Invalid text slice");
+        Self::new(
+            self.whole.clone(),
+            self.range.start + bytes.start..self.range.start + bytes.end,
+        )
+    }
+
     /// `whole` 中 `range`（字节范围）这一段。
     ///
     /// # Panics

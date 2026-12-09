@@ -668,12 +668,31 @@ fn round_trips_through_json() {
         git_worktree_copy: vec![".env*".to_string(), "config/local.toml".to_string()],
         git_generate_commit_message: Some(true),
         ai_protocol: Some(AiProtocol::Messages),
+        ai_providers: Vec::new(),
+        ai_provider: None,
+        ai_project_providers: BTreeMap::from([("/example/workspace".into(), "A".into())]),
         ai_base_url: Some("http://localhost:11434/v1".to_string()),
         ai_model: Some("qwen3".to_string()),
+        ai_context_windows: BTreeMap::from([("qwen3".into(), 32768)]),
+        ai_thinking: Some(ThinkingLevel::Medium),
         ai_api_key: Some("sk-test".to_string()),
+        ai_key_reference: Some("saved-service".to_string()),
         ai_timeout: Some(120),
         ai_verify_certificate: Some(false),
         ai_headers: BTreeMap::from([("x-opencode-session".into(), "winc".into())]),
+        ai_mcp_servers: BTreeMap::from([(
+            "local".into(),
+            McpServer {
+                enabled: true,
+                projects: None,
+                timeout: 12,
+                transport: McpTransport::Stdio {
+                    command: "mcp-server".into(),
+                    args: vec!["--stdio".into()],
+                    env_vars: vec!["MCP_REGION".into()],
+                },
+            },
+        )]),
         files_exclude: Some(vec![".git".to_string(), "!.github".to_string()]),
         files_trim_trailing_whitespace: Some(true),
         files_insert_final_newline: Some(false),
@@ -1290,4 +1309,110 @@ fn bracket_guides_read_their_values() {
     let (config, problems) = Config::parse(r#"{"editor":{"bracketPairGuides":"all"}}"#);
     assert_eq!(config.bracket_pair_guides, None);
     assert!(!problems.is_empty());
+}
+
+#[test]
+fn context_windows_follow_the_selected_service_model_and_manual_override() {
+    let (mut c, p) = Config::parse(
+        r#"{"ai":{"model":"same","contextWindows":{"same":2048},"provider":"A","providers":[{"name":"A","model":"same","reportedContextWindows":{"same":8192}},{"name":"B","model":"same","contextWindows":{"same":4096}}]}}"#,
+    );
+    assert!(p.is_empty());
+    assert_eq!(c.ai_service_context_window(), Some(8192));
+    assert!(c.set_ai_context_window(Some(32768)));
+    assert_eq!(
+        Config::parse(&c.to_json()).0.ai_service_context_window(),
+        Some(32768)
+    );
+    c.set_ai_context_window(None);
+    assert_eq!(c.ai_service_context_window(), Some(8192));
+    c.ai_provider = Some("B".into());
+    assert_eq!(c.ai_service_context_window(), Some(4096));
+    c.ai_current_provider_mut().unwrap().model = Some("another".into());
+    assert_eq!(c.ai_service_context_window(), None);
+    c.ai_providers.clear();
+    assert_eq!(c.ai_service_context_window(), Some(2048));
+    assert!(
+        !Config::parse(r#"{"ai":{"contextWindows":{"m":1.5}}}"#)
+            .1
+            .is_empty()
+    );
+}
+
+#[test]
+fn providers_and_thinking_round_trip() {
+    let text = r#"{"ai":{
+        "provider":"B",
+        "providers":[
+            {"name":"A","protocol":"messages","baseUrl":"https://a.example/v1","apiKey":"ka",
+             "models":["m1","m2"],"model":"m1","thinking":"high"},
+            {"name":"B","protocol":"chatCompletions","baseUrl":"https://b.example/v1","models":["x"]}
+        ]}}"#;
+    let (config, problems) = Config::parse(text);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.ai_provider.as_deref(), Some("B"));
+    assert_eq!(config.ai_providers.len(), 2);
+    let a = &config.ai_providers[0];
+    assert_eq!(a.name, "A");
+    assert_eq!(a.protocol, AiProtocol::Messages);
+    assert_eq!(a.models, ["m1", "m2"]);
+    assert_eq!(a.thinking, Some(ThinkingLevel::High));
+
+    let written = config.to_json();
+    let (again, problems) = Config::parse(&written);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(again.ai_providers, config.ai_providers);
+    assert_eq!(again.ai_provider, config.ai_provider);
+}
+
+#[test]
+fn project_channel_saves_merge_and_keep_manual_model_capabilities() {
+    let dir = std::env::temp_dir().join(format!("winc-config-ai-{}", std::process::id()));
+    let path = dir.join("config.json");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (base, problems) = Config::parse(
+        r#"{
+        "ai": {
+            "provider":"One",
+            "providers":[
+                {"name":"One","model":"gpt-5.4","thinking":"off"},
+                {"name":"Two","protocol":"messages","model":"internal",
+                 "modelThinking":{"internal":"budget: off,high=12288"},
+                 "modelEfforts":{"internal":"high"}}
+            ]
+        }
+    }"#,
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    base.save_to(&path, &Config::default()).unwrap();
+    let a = dir.join("a");
+    let b = dir.join("b");
+    let mut first = base.clone();
+    first
+        .ai_project_providers
+        .insert(a.to_str().unwrap().to_owned(), "One".into());
+    first.save_to(&path, &base).unwrap();
+    let mut second = base.clone();
+    second
+        .ai_project_providers
+        .insert(b.to_str().unwrap().to_owned(), "Two".into());
+    let saved = second.save_to(&path, &base).unwrap().config;
+    assert_eq!(
+        saved
+            .ai_project_service(Some(&a))
+            .unwrap()
+            .thinking_request(),
+        None
+    );
+    assert_eq!(
+        saved
+            .ai_project_service(Some(&b))
+            .unwrap()
+            .thinking_request(),
+        Some(ThinkingRequest::Budget(Some(12288))),
+    );
+    assert_eq!(saved.ai_project_providers.len(), 2);
+    let mut edited = saved.clone();
+    edited.ai_providers.remove(1);
+    assert!(edited.ai_project_service(Some(&b)).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
 }

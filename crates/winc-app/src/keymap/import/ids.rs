@@ -563,6 +563,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.togglePanel"],
     ),
     (
+        ToggleAgent,
+        &["workbench.action.chat.open"],
+        &["workbench.action.chat.open"],
+    ),
+    (
         RunConfiguration,
         &["Run", "RunClass"],
         &["workbench.action.debug.run"],

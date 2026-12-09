@@ -94,8 +94,9 @@ impl App {
             self.notify_with(NoticeKind::Warning, t!("git-generate-off"), action);
             return;
         }
-        let Some(endpoint) = Endpoint::from_config(&self.config) else {
-            let action = NoticeAction::ShowSetting(Setting::AiModel);
+        let service = self.agent_service();
+        let Some(mut endpoint) = service.and_then(Endpoint::from_service) else {
+            let action = NoticeAction::ShowSetting(Setting::AiProviderAdd);
             self.notify_with(NoticeKind::Warning, t!("git-generate-unset"), action);
             return;
         };
@@ -103,6 +104,9 @@ impl App {
             self.notify(NoticeKind::Info, t!("git-generate-nothing"));
             return;
         };
+        let key_reference = service
+            .and_then(|service| service.key_reference())
+            .map(str::to_owned);
         let branch = match self.git.status.as_ref().and_then(|s| s.head.as_ref()) {
             Some(Head::Branch(name)) => Some(name.clone()),
             _ => None,
@@ -116,6 +120,8 @@ impl App {
         self.run_git_job(move |git, root| {
             let failed = |message| (message, false);
             let result = git.map_err(failed).and_then(|git| {
+                crate::credentials::unlock_ai_key(&mut endpoint, key_reference.as_deref())
+                    .map_err(failed)?;
                 let changes = changes(git, root, &scopes, &cancel).map_err(failed)?;
                 let subjects = git
                     .recent_subjects(root, RECENT_SUBJECTS, &cancel)
@@ -341,6 +347,7 @@ fn describe(error: AiError, verify: bool) -> (String, bool) {
         AiError::Status(status, Some(message)) => format!("HTTP {status}: {message}"),
         AiError::Status(status, None) => format!("HTTP {status}"),
         AiError::Empty => t!("git-generate-empty").to_owned(),
+        AiError::Incomplete => t!("agent-error-incomplete").to_owned(),
     };
     (message, certificate)
 }

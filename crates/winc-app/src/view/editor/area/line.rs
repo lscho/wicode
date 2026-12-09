@@ -215,6 +215,14 @@ impl Screen<'_> {
             self.draw_number(frame, row, number);
         }
         self.draw_change_marks(frame, row);
+        if self.app.turn_review_has_comment(self.doc.id, row.line) {
+            frame.rect_clipped(
+                Rect::new(self.gutter.right() - 3.0, row.y + 2.0, 2.0, self.lh - 4.0),
+                1.0,
+                self.app.palette.accent,
+                self.gutter,
+            );
+        }
         self.draw_blame(frame, row);
         if line_numbers {
             if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {

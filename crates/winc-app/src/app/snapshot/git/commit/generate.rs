@@ -109,15 +109,38 @@ fn failures_and_empty_commits_are_reported() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 设置中的密钥：输入框不显示明文，确认后写入配置。
+/// The masked field saves a reference. Resolving it requires the original provider URL.
 #[test]
 fn the_api_key_is_masked_in_settings() {
     let mut app = blank_app(false);
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("settings.json");
+    app.store.config_path = Some(config.clone());
     app.settings_start_editing(Setting::AiApiKey);
     let masked = matches!(&app.settings.editing, Some((_, field)) if field.is_masked());
     assert!(masked);
     app.edit_field(|f| f.insert("sk-1234567890abcd"));
     app.settings_commit_field();
-    assert_eq!(app.config.ai_api_key.as_deref(), Some("sk-1234567890abcd"));
+    assert!(app.config.ai_api_key.is_none());
+    let reference = app.config.ai_service_key_reference().unwrap().to_owned();
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("apiKeyRef") && !text.contains("1234567890abcd"));
+    let (reloaded, issues) = winc_config::Config::parse(&text);
+    assert!(issues.is_empty());
+    assert_eq!(
+        reloaded.ai_service_key_reference(),
+        Some(reference.as_str())
+    );
+    let mut endpoint = winc_editor::ai::service_endpoint(&app.config);
+    crate::credentials::unlock_ai_key(&mut endpoint, Some(&reference)).unwrap();
+    assert_eq!(endpoint.api_key.as_deref(), Some("sk-1234567890abcd"));
+    endpoint.base_url = "https://other.example.invalid/v1".into();
+    assert!(crate::credentials::unlock_ai_key(&mut endpoint, Some(&reference)).is_err());
+    app.settings_start_editing(Setting::AiApiKey);
+    app.settings_commit_field();
+    assert_eq!(
+        app.config.ai_service_key_reference(),
+        Some(reference.as_str())
+    );
     assert!(app.settings.editing.is_none());
 }

@@ -358,7 +358,7 @@ struct Tokens {
 }
 
 /// 把 `fg` 按 `t`（0–1）叠在不透明的 `bg` 上，得到不透明的颜色。
-const fn mix(fg: Color, bg: Color, t: f32) -> Color {
+pub(crate) const fn mix(fg: Color, bg: Color, t: f32) -> Color {
     Color {
         r: bg.r + (fg.r - bg.r) * t,
         g: bg.g + (fg.g - bg.g) * t,

@@ -1101,15 +1101,7 @@ fn hit_in(laid: &Laid, x: f32, y: f32) -> Option<Hit> {
             continue;
         }
         // 找离 `x` 最近的字缝。
-        let mut pen = ix;
-        let mut at = span.advances.len();
-        for (k, w) in span.advances.iter().enumerate() {
-            if x < pen + w / 2.0 {
-                at = k;
-                break;
-            }
-            pen += w;
-        }
+        let at = span.offset_at_x(x - ix);
         let hit = Hit {
             offset: start + at,
             block,

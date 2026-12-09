@@ -12,7 +12,9 @@ mod motion;
 use super::*;
 use crate::app::Scrollbars;
 use crate::app::TabHit;
+use crate::app::agent::images::HistoryImages;
 use crate::app::editor::scrollbar::PANE_AREAS;
+use crate::app::hits::AgentHits;
 use crate::app::preview::PanePreview;
 
 /// 分隔线的粗细（逻辑像素）。
@@ -129,6 +131,8 @@ struct ParkedPane {
     id: PaneId,
     bar: TabBar,
     hits: Vec<TabHit>,
+    agent_hits: AgentHits,
+    agent_images: HistoryImages,
     /// 只用其中 [`PANE_AREAS`] 的部分。
     scrollbars: Scrollbars,
     preview: PanePreview,
@@ -146,6 +150,8 @@ impl ParkedPane {
             id,
             bar: TabBar::default(),
             hits: Vec::new(),
+            agent_hits: AgentHits::default(),
+            agent_images: HistoryImages::default(),
             scrollbars: Scrollbars::default(),
             preview: PanePreview::default(),
             log: Default::default(),
@@ -339,6 +345,8 @@ impl App {
     fn exchange_pane_ui(&mut self, parked: &mut ParkedPane) {
         std::mem::swap(&mut self.tabs, &mut parked.bar);
         std::mem::swap(&mut self.hits.tabs, &mut parked.hits);
+        std::mem::swap(&mut self.hits.agent, &mut parked.agent_hits);
+        std::mem::swap(&mut self.agent.images, &mut parked.agent_images);
         (self.scroll.bars).exchange(&mut parked.scrollbars, &PANE_AREAS);
         self.preview.exchange(&mut parked.preview);
         self.git.log.exchange_frame(&mut parked.log);
@@ -368,6 +376,13 @@ impl App {
         self.panes.parked.iter().map(|p| &p.preview)
     }
 
+    pub(in crate::app) fn invalidate_agent_pane_images(&mut self, all: bool, paths: &[PathBuf]) {
+        self.agent.images.invalidate(all, paths);
+        for pane in &mut self.panes.parked {
+            pane.agent_images.invalidate(all, paths);
+        }
+    }
+
     /// 丢掉已经合并掉的窗格保存的标签栏、滚动条和预览。
     pub(in crate::app) fn forget_closed_panes(&mut self) {
         let alive = self.editor.panes.tree.panes();
@@ -377,7 +392,11 @@ impl App {
 
     /// 把前台换成窗格 `pane`（点击、快捷键）：换完重新排版，焦点回到编辑区。
     pub(in crate::app) fn focus_pane(&mut self, pane: PaneId) {
+        let agent_shown = self.agent_editor_shown();
         if self.switch_pane(pane) {
+            if agent_shown {
+                self.agent.menu = None;
+            }
             self.focus = Focus::Editor;
             self.activate_editor_terminal();
             self.relayout();
@@ -449,10 +468,11 @@ impl App {
             self.with_pane(pane, |app| {
                 elsewhere |= inside;
                 app.pointer.hover = if inside {
-                    app.hover_at(x, y)
+                    app.with_pane_agent(|app| app.hover_at(x, y))
                 } else {
                     Hover::None
                 };
+                app.hits.agent.clear();
                 app.advance_previews();
                 app.panes.drawing_background = true;
                 draw(app, false);
@@ -481,7 +501,7 @@ impl App {
             app.hover_at(x, y)
         };
         match pane {
-            Some(pane) => self.with_pane(pane, here),
+            Some(pane) => self.with_pane(pane, |app| app.with_pane_agent(here)),
             None => here(self),
         }
     }
@@ -501,7 +521,7 @@ impl App {
             .hover
             .filter(|p| self.background_pane_at(x, y) == Some(*p))
         {
-            Some(pane) => self.with_pane(pane, f),
+            Some(pane) => self.with_pane(pane, |app| app.with_pane_agent(f)),
             None => f(self),
         }
     }

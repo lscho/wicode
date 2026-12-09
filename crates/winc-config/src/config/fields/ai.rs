@@ -6,6 +6,7 @@ use super::*;
 pub(super) const AI: &[Field] = &[
     string_field!("baseUrl", ai_base_url),
     string_field!("apiKey", ai_api_key),
+    string_field!("apiKeyRef", ai_key_reference),
     bool_field!("verifyCertificate", ai_verify_certificate),
     Field {
         key: "protocol",
@@ -19,6 +20,32 @@ pub(super) const AI: &[Field] = &[
         write: |config| Some(Json::String(config.ai_protocol?.key().into())),
     },
     string_field!("model", ai_model),
+    Field {
+        key: "contextWindows",
+        read: |config, value, name, problems| {
+            config.ai_context_windows = read_windows(value, name, problems)
+        },
+        write: |config| write_windows(&config.ai_context_windows),
+    },
+    Field {
+        key: "thinking",
+        read: |config, value, name, problems| {
+            config.ai_thinking = value.as_str().and_then(|key| {
+                if key == "off" {
+                    Some(ThinkingLevel::Default)
+                } else {
+                    ThinkingLevel::from_key(key)
+                }
+            });
+            if config.ai_thinking.is_none() {
+                problems.push(t!("config-ai-thinking-invalid", name = name));
+            }
+        },
+        write: |config| {
+            let level = config.ai_thinking?;
+            Some(Json::String(level.effort().unwrap_or(level.key()).into()))
+        },
+    },
     Field {
         key: "timeout",
         read: |config, value, name, problems| {
@@ -36,6 +63,235 @@ pub(super) const AI: &[Field] = &[
                 .map(|v| v as u64)
         },
         write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
+    },
+    string_field!("provider", ai_provider),
+    Field {
+        key: "projectProviders",
+        read: |config, value, name, problems| {
+            let Some(projects) = value.as_object() else {
+                problems.push(t!("config-not-object", name = name));
+                return;
+            };
+            for (path, value) in projects {
+                if let Some(provider) = value.as_str().filter(|name| !name.trim().is_empty()) {
+                    config
+                        .ai_project_providers
+                        .insert(path.clone(), provider.trim().to_owned());
+                } else {
+                    let name = format!("{name}.{path}");
+                    problems.push(t!("config-ai-provider-invalid", name = name));
+                }
+            }
+        },
+        write: |config| write_model_map(&config.ai_project_providers, |provider| provider.clone()),
+    },
+    Field {
+        key: "mcpServers",
+        read: |config, value, name, problems| {
+            config.ai_mcp_servers = super::super::mcp::read_servers(value, name, problems);
+        },
+        write: |config| {
+            (!config.ai_mcp_servers.is_empty()).then(|| {
+                Json::object(
+                    config
+                        .ai_mcp_servers
+                        .iter()
+                        .map(|(name, server)| (name, server.to_json())),
+                )
+            })
+        },
+    },
+    Field {
+        key: "providers",
+        read: |config, value, name, problems| {
+            let Some(items) = value.as_array() else {
+                problems.push(t!("config-not-array", name = name));
+                return;
+            };
+            for (index, item) in items.iter().enumerate() {
+                let entry = format!("{name}[{index}]");
+                let Some(provider_name) = item.get("name").and_then(Json::as_str) else {
+                    problems.push(t!("config-ai-provider-invalid", name = entry));
+                    continue;
+                };
+                let provider_name = provider_name.trim();
+                if provider_name.is_empty()
+                    || config.ai_providers.iter().any(|p| p.name == provider_name)
+                {
+                    problems.push(t!("config-ai-provider-invalid", name = entry));
+                    continue;
+                }
+                let protocol = item
+                    .get("protocol")
+                    .and_then(Json::as_str)
+                    .and_then(|key| AiProtocol::ALL.into_iter().find(|p| p.key() == key))
+                    .unwrap_or_default();
+                let base_url = item
+                    .get("baseUrl")
+                    .and_then(Json::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_owned();
+                let api_key = item
+                    .get("apiKey")
+                    .and_then(Json::as_str)
+                    .map(str::trim)
+                    .filter(|key| !key.is_empty())
+                    .map(str::to_owned);
+                let mut models = item
+                    .get("models")
+                    .and_then(Json::as_array)
+                    .map(|models| {
+                        models
+                            .iter()
+                            .filter_map(Json::as_str)
+                            .map(str::trim)
+                            .filter(|model| !model.is_empty())
+                            .fold(Vec::new(), |mut list, model| {
+                                if !list.iter().any(|known| known == model) {
+                                    list.push(model.to_owned());
+                                }
+                                list
+                            })
+                    })
+                    .unwrap_or_default();
+                let model = item
+                    .get("model")
+                    .and_then(Json::as_str)
+                    .map(str::trim)
+                    .filter(|model| !model.is_empty())
+                    .map(str::to_owned);
+                if let Some(model) = &model
+                    && !models.contains(model)
+                {
+                    models.push(model.clone());
+                }
+                let thinking = item
+                    .get("thinking")
+                    .and_then(Json::as_str)
+                    .and_then(ThinkingLevel::from_key);
+                let mut headers = BTreeMap::new();
+                if let Some(values) = item.get("headers").and_then(Json::as_object) {
+                    for (key, value) in values {
+                        if let Some(value) =
+                            value.as_str().filter(|v| Config::ai_header_valid(key, v))
+                        {
+                            headers.insert(key.clone(), value.to_owned());
+                        } else {
+                            let name = format!("{entry}.headers.{key}");
+                            problems.push(t!("config-ai-header-invalid", name = name));
+                        }
+                    }
+                }
+                config.ai_providers.push(AiProvider {
+                    name: provider_name.to_owned(),
+                    protocol,
+                    base_url,
+                    api_key,
+                    key_reference: item
+                        .get("apiKeyRef")
+                        .and_then(Json::as_str)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_owned),
+                    headers,
+                    models,
+                    context_windows: item
+                        .get("contextWindows")
+                        .map(|v| read_windows(v, &format!("{entry}.contextWindows"), problems))
+                        .unwrap_or_default(),
+                    reported_windows: item
+                        .get("reportedContextWindows")
+                        .map(|v| {
+                            read_windows(v, &format!("{entry}.reportedContextWindows"), problems)
+                        })
+                        .unwrap_or_default(),
+                    model_thinking: read_model_map(
+                        item,
+                        "modelThinking",
+                        &entry,
+                        problems,
+                        |value| ModelThinking::parse(value, protocol),
+                    ),
+                    reported_thinking: read_model_map(
+                        item,
+                        "reportedThinking",
+                        &entry,
+                        problems,
+                        |value| ModelThinking::parse(value, protocol),
+                    ),
+                    model_efforts: read_model_map(
+                        item,
+                        "modelEfforts",
+                        &entry,
+                        problems,
+                        ThinkingLevel::from_key,
+                    ),
+                    model,
+                    thinking,
+                });
+            }
+        },
+        write: |config| {
+            (!config.ai_providers.is_empty()).then(|| {
+                let items =
+                    config.ai_providers.iter().map(|provider| {
+                        let mut fields = vec![
+                            ("name", Json::String(provider.name.clone())),
+                            ("protocol", Json::String(provider.protocol.key().into())),
+                        ];
+                        if !provider.base_url.is_empty() {
+                            fields.push(("baseUrl", Json::String(provider.base_url.clone())));
+                        }
+                        if let Some(key) = &provider.api_key {
+                            fields.push(("apiKey", Json::String(key.clone())));
+                        }
+                        if let Some(reference) = &provider.key_reference {
+                            fields.push(("apiKeyRef", Json::String(reference.clone())));
+                        }
+                        if !provider.headers.is_empty() {
+                            fields.push((
+                                "headers",
+                                Json::object(provider.headers.iter().map(|(key, value)| {
+                                    (key.as_str(), Json::String(value.clone()))
+                                })),
+                            ));
+                        }
+                        if !provider.models.is_empty() {
+                            let models = provider.models.iter().map(|m| Json::String(m.clone()));
+                            fields.push(("models", Json::Array(models.collect())));
+                        }
+                        if let Some(value) = write_windows(&provider.context_windows) {
+                            fields.push(("contextWindows", value));
+                        }
+                        if let Some(value) = write_windows(&provider.reported_windows) {
+                            fields.push(("reportedContextWindows", value));
+                        }
+                        if let Some(value) =
+                            write_model_map(&provider.model_thinking, ToString::to_string)
+                        {
+                            fields.push(("modelThinking", value));
+                        }
+                        if let Some(value) =
+                            write_model_map(&provider.reported_thinking, ToString::to_string)
+                        {
+                            fields.push(("reportedThinking", value));
+                        }
+                        if let Some(value) =
+                            write_model_map(&provider.model_efforts, |level| level.key().to_owned())
+                        {
+                            fields.push(("modelEfforts", value));
+                        }
+                        if let Some(model) = &provider.model {
+                            fields.push(("model", Json::String(model.clone())));
+                        }
+                        if let Some(thinking) = provider.thinking {
+                            fields.push(("thinking", Json::String(thinking.key().into())));
+                        }
+                        Json::object(fields)
+                    });
+                Json::Array(items.collect())
+            })
+        },
     },
     Field {
         key: "headers",
@@ -64,6 +320,76 @@ pub(super) const AI: &[Field] = &[
         },
     },
 ];
+
+fn read_model_map<T>(
+    item: &Json,
+    key: &str,
+    entry: &str,
+    problems: &mut Vec<String>,
+    parse: impl Fn(&str) -> Option<T>,
+) -> BTreeMap<String, T> {
+    let Some(value) = item.get(key) else {
+        return BTreeMap::new();
+    };
+    let Some(map) = value.as_object() else {
+        let name = format!("{entry}.{key}");
+        problems.push(t!("config-not-object", name = name));
+        return BTreeMap::new();
+    };
+    map.iter()
+        .filter_map(|(model, value)| match value.as_str().and_then(&parse) {
+            Some(value) => Some((model.clone(), value)),
+            None => {
+                let name = format!("{entry}.{key}.{model}");
+                problems.push(t!("config-ai-thinking-invalid", name = name));
+                None
+            }
+        })
+        .collect()
+}
+
+fn write_model_map<T>(values: &BTreeMap<String, T>, write: impl Fn(&T) -> String) -> Option<Json> {
+    (!values.is_empty()).then(|| {
+        Json::object(
+            values
+                .iter()
+                .map(|(key, value)| (key, Json::String(write(value)))),
+        )
+    })
+}
+
+fn read_windows(value: &Json, name: &str, problems: &mut Vec<String>) -> BTreeMap<String, u32> {
+    let mut windows = BTreeMap::new();
+    let Some(models) = value.as_object() else {
+        problems.push(t!("config-not-object", name = name));
+        return windows;
+    };
+    for (model, v) in models {
+        if !model.trim().is_empty()
+            && let Some(n) = v.as_number()
+            && n.fract() == 0.0
+            && (1.0..=f64::from(u32::MAX)).contains(&n)
+        {
+            windows.insert(model.clone(), n as u32);
+        } else {
+            problems.push(t!(
+                "config-ai-context-window-invalid",
+                name = format!("{name}.{model}")
+            ));
+        }
+    }
+    windows
+}
+
+fn write_windows(windows: &BTreeMap<String, u32>) -> Option<Json> {
+    (!windows.is_empty()).then(|| {
+        Json::object(
+            windows
+                .iter()
+                .map(|(m, n)| (m.as_str(), Json::Number(f64::from(*n)))),
+        )
+    })
+}
 
 impl Config {
     /// 请求头 `name: value` 能否发送：名称只含 HTTP 规定的记号字符（RFC 9110 §5.6.2），值不为

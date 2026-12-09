@@ -24,6 +24,14 @@ impl App {
         if !self.action_available(action) {
             return false;
         }
+        if self.focus == Focus::AgentHistory && action.group() == Group::Edit {
+            match action {
+                Copy | Cut => self.copy_agent_selection(),
+                SelectAll => self.select_agent_history(),
+                _ => {}
+            }
+            return true;
+        }
         // 就地重命名期间，编辑名称的命令由 `run` 限制在名称之内，其余命令先确认重命名。
         if self.lsp_renaming() && !renames_inline(action) {
             self.commit_lsp_rename();
@@ -433,8 +441,18 @@ impl App {
             Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
                 self.open_tree_filter()
             }
+            Find if matches!(self.focus, Focus::AgentInput | Focus::AgentHistory) => {
+                self.prompt_agent_search()
+            }
             Find => self.open_search(false),
             Replace => self.open_search(true),
+            FindNext | FindPrevious
+                if matches!(self.focus, Focus::AgentInput | Focus::AgentHistory) =>
+            {
+                if self.agent.chat.layout.search.is_some() {
+                    self.step_agent_match(action == FindPrevious);
+                }
+            }
             FindNext => self.find_again(false),
             FindPrevious => self.find_again(true),
             HighlightWord => return self.toggle_word_highlight(),
@@ -678,6 +696,7 @@ impl App {
             ShowOutline => self.show_outline(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
+            ToggleAgent => self.toggle_agent_editor(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
@@ -945,6 +964,7 @@ impl App {
             }
             // 模块已经启用时没有要启用的；启用后内置终端的各条命令列出。
             Action::EnableTerminal if self.terminal_enabled() => return false,
+            Action::ToggleAgent if !self.agent_enabled() => return false,
             // Windows 安装包、deb 包已经把 `winc` 放进 `PATH`，没有要安装的。
             Action::InstallShellCommand | Action::UninstallShellCommand
                 if crate::shell_command::placement().is_none() =>

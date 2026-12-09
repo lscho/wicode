@@ -40,6 +40,43 @@ impl App {
                     tooltip: source.map(|s| winc_editor::display_path(&s.dir, None)),
                 }
             }
+            MenuCommand::AiProvider(i) => {
+                let title = self
+                    .config
+                    .ai_providers
+                    .get(i)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
+                MenuLabel {
+                    title,
+                    subtitle: None,
+                    tooltip: None,
+                }
+            }
+            MenuCommand::AiProjectProvider(i) => MenuLabel {
+                title: i.checked_sub(1).map_or_else(
+                    || t!("settings-ai-project-provider-default").to_owned(),
+                    |index| {
+                        self.config
+                            .ai_providers
+                            .get(index)
+                            .map(|p| p.name.clone())
+                            .unwrap_or_default()
+                    },
+                ),
+                subtitle: None,
+                tooltip: None,
+            },
+            MenuCommand::AiModelPick(i) => MenuLabel {
+                title: self
+                    .ai_settings_service()
+                    .models()
+                    .get(i)
+                    .cloned()
+                    .unwrap_or_default(),
+                subtitle: None,
+                tooltip: None,
+            },
             MenuCommand::RunSelect(i) => {
                 let entry = self.run.list.get(i);
                 // 名字就是命令时不重复显示。

@@ -372,6 +372,41 @@ impl App {
         }
     }
 
+    /// 点在选区外时光标先移到点击处；点在选区内时保留选区，菜单作用于该选区。不显示文本的
+    /// 文档没有菜单。
+    pub(in crate::app) fn editor_context_target(&mut self, x: f32, y: f32) -> Option<DocumentId> {
+        let l = self.layout;
+        if !l.editor.contains(x, y) {
+            return None;
+        }
+
+        if self.hex_active() {
+            if let Some(at) = self.hex_byte_at(x, y) {
+                let inside = (self.editor.active().and_then(|d| d.hex.as_deref()))
+                    .is_some_and(|v| v.selection().contains(&at));
+                if !inside {
+                    self.hex_press(x, y);
+                    self.pointer.drag = Drag::None;
+                }
+            }
+            return self.editor.active().map(|d| d.id);
+        }
+        let pos = self.pos_at(x.max(l.text.x), y)?;
+        let doc = self.editor.active_mut()?;
+        if !doc.shows_text() {
+            return None;
+        }
+        if !(doc.selection.from()..=doc.selection.to()).contains(&pos) {
+            doc.selection = Selection::point(pos);
+            doc.goal_cell = None;
+        }
+        let id = doc.id;
+
+        self.focus = Focus::Editor;
+        self.ime.preedit.clear();
+        Some(id)
+    }
+
     /// 返回窗口坐标 (`x`, `y`)（逻辑像素）对应的文档位置（字符偏移）。
     ///
     /// 位置在最后一个显示行之下时返回文档末尾；没有打开文档时返回 `None`。
@@ -518,6 +553,7 @@ impl App {
     ///
     /// `whole_line` 为 `true` 表示复制的是整行，粘贴到编辑区时插入当前行上方。
     pub(in crate::app) fn set_clipboard(&mut self, text: String, whole_line: bool) {
+        self.agent.chat.layout.copy_pending = None;
         if self.clipboard.set_text(text, whole_line) {
             self.forget_remote_copy();
         }

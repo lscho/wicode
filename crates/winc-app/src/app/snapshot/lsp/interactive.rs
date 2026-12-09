@@ -23,6 +23,63 @@ pub(super) fn attach(mut app: App, key: ServerKey) -> App {
     app
 }
 
+#[test]
+fn agent_symbol_requests_use_the_attached_document_without_moving_the_caret() {
+    use crate::app::agent::{
+        AgentEvent,
+        symbols::{Operation, Query},
+    };
+    use winc_lsp::{InteractiveResponse, Response};
+    let (mut app, dir, trace) = ready("lsp-agent-symbols");
+    let (turn, _) = app.agent.chat.begin();
+    let doc = app.editor.active().unwrap();
+    let (id, revision, selection) = (doc.id, doc.revision, doc.selection);
+    let path = doc.path.clone().unwrap();
+    for operation in [
+        Operation::Outline,
+        Operation::Definition,
+        Operation::References,
+    ] {
+        let (reply, received) = std::sync::mpsc::channel();
+        app.agent_update(
+            turn,
+            AgentEvent::SymbolQuery(Query {
+                doc: id,
+                path: path.clone(),
+                revision,
+                operation,
+                offset: 3,
+                reply,
+            }),
+        );
+        let mut result = None;
+        wait_for(&mut app, |_| {
+            result = received.try_recv().ok();
+            result.is_some()
+        });
+        let (encoding, response) = result.unwrap();
+        assert_eq!(encoding, winc_lsp::PositionEncoding::Utf16);
+        match response {
+            Response::Interactive(InteractiveResponse::Symbols(items)) => {
+                assert_eq!(items[0].name, "Server symbol")
+            }
+            Response::Definition(items) | Response::References(items) => assert!(!items.is_empty()),
+            _ => panic!("unexpected result"),
+        }
+        assert_eq!(app.editor.active().unwrap().selection, selection);
+    }
+    let trace = methods(&trace);
+    for method in [
+        "textDocument/documentSymbol",
+        "textDocument/definition",
+        "textDocument/references",
+    ] {
+        assert!(trace.iter().any(|s| s == method));
+    }
+    app.agent_update(turn, AgentEvent::Done);
+    finish_server_fixture(app, dir);
+}
+
 /// 返回解析补全候选时在后台等待 0.5 秒再应答、不阻塞其他请求的服务器脚本。
 ///
 /// 后台的应答可能与主循环的应答同时写出，各条消息加锁整条写出，消息头与正文不会交错。

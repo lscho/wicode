@@ -282,6 +282,16 @@ impl App {
     pub(crate) fn prompt_bar(&self) -> Rect {
         if self.bars.prompt_kind.is_vim() {
             self.layout.status
+        } else if self.bars.prompt_kind.is_agent() {
+            let body = if self.agent_editor_shown() {
+                self.layout.editor
+            } else {
+                let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
+                let card = self.terminal_dock_card(dock);
+                let header = crate::app::terminal::header_height(card);
+                Rect::new(card.x, card.y + header, card.w, (card.h - header).max(0.0))
+            };
+            crate::layout::goto_bar(body, true)
         } else {
             crate::layout::goto_bar(self.overlay_area(), self.bars.prompt_kind.takes_text())
         }

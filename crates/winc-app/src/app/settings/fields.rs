@@ -26,8 +26,30 @@ impl App {
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
+            None if setting == Setting::AiApiKey
+                && self.ai_settings_service().key_reference().is_some() =>
+            {
+                Some(crate::credentials::SAVED_AI_KEY.to_owned())
+            }
             None if setting.is_ai_text() || setting.is_markdown_image() => {
-                plain_text(&mut self.config, setting).clone()
+                if setting.is_ai_text() {
+                    let service = self.ai_settings_service();
+                    match setting {
+                        Setting::AiBaseUrl => service.base_url(),
+                        Setting::AiApiKey => service.key(),
+                        _ => service.model(),
+                    }
+                    .map(str::to_owned)
+                } else {
+                    plain_text(&mut self.config, setting).clone()
+                }
+            }
+            None if matches!(setting, Setting::AiModelAdd | Setting::AiProviderAdd) => None,
+            None if setting == Setting::AiThinkingProfile => {
+                let provider = self.ai_settings_service().provider;
+                provider
+                    .and_then(|p| p.model_thinking.get(p.model.as_ref()?))
+                    .map(ToString::to_string)
             }
             None if setting.is_ai_header() => self.ai_header_value(setting),
             None => self.font_setting(setting).clone(),
@@ -152,15 +174,71 @@ impl App {
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
+            None if matches!(
+                setting,
+                Setting::AiProviderAdd | Setting::AiModelAdd | Setting::AiThinkingProfile
+            ) =>
+            {
+                let result = match setting {
+                    Setting::AiProviderAdd => {
+                        value.map_or(Ok(()), |name| self.add_ai_provider(name))
+                    }
+                    Setting::AiThinkingProfile => self.set_ai_thinking_profile(value),
+                    _ => {
+                        if let Some(model) = value {
+                            self.add_ai_model(model);
+                        }
+                        Ok(())
+                    }
+                };
+                if let Err(error) = result {
+                    self.settings.error = Some((setting, error.to_owned()));
+                    self.request_redraw();
+                } else {
+                    self.settings_cancel_field();
+                }
+            }
             None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
+            None if setting == Setting::AiApiKey => self.save_ai_setting_key(value),
             None if setting.is_ai_text() || setting.is_markdown_image() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;
                 self.settings.error = None;
                 self.focus = Focus::Settings;
+                if setting.is_ai_text()
+                    && let Some(provider) = self.ai_settings_provider_mut()
+                {
+                    match setting {
+                        Setting::AiBaseUrl => {
+                            let url = value.unwrap_or_default();
+                            if url != provider.base_url {
+                                provider.reported_windows.clear();
+                                provider.reported_thinking.clear();
+                            }
+                            provider.base_url = url;
+                        }
+                        _ => {
+                            if let Some(model) = &value
+                                && !provider.models.contains(model)
+                            {
+                                provider.models.push(model.clone());
+                            }
+                            provider.select_model(value);
+                        }
+                    }
+                    self.refresh_ai_settings_rows();
+                    self.refresh_agent_provider_usage();
+                    self.save_config();
+                    self.request_redraw();
+                    return;
+                }
                 let field = plain_text(&mut self.config, setting);
                 if *field != value {
                     *field = value;
+                    if setting.is_ai_text() {
+                        self.refresh_ai_settings_rows();
+                        self.refresh_agent_provider_usage();
+                    }
                     self.save_config();
                 }
                 self.request_redraw();

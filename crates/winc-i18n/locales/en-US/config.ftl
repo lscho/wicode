@@ -93,3 +93,9 @@ config-label-repository-scan-depth = repository scan depth
 config-label-ai-timeout = model response timeout in seconds
 config-label-lines = line count
 config-label-contrast = contrast
+config-ai-provider-invalid = { $name } needs a unique, non-empty name; ignored
+config-mcp-servers-object = { $name } must be an object keyed by server name
+config-mcp-server-invalid = { $name } has invalid server settings. Specify an executable or HTTP URL and check the field types.
+
+config-ai-thinking-invalid = { $name } must be off, low, medium, or high.
+config-ai-context-window-invalid = { $name } must specify a positive whole number of tokens.

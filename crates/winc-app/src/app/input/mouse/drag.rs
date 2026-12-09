@@ -531,6 +531,8 @@ impl App {
             } => {}
             Drag::Minimap { from, scroll } => self.drag_minimap(y, from, scroll),
             Drag::LogText => self.drag_log_text(x, y),
+            Drag::AgentText => self.drag_agent_text(x, y),
+            Drag::AgentTable { key, grab } => self.drag_agent_table(key, x, grab),
             Drag::Hex => self.drag_hex(x, y),
             Drag::MarkdownText => self.drag_markdown(x, y),
             Drag::MarkdownBlock => self.drag_markdown_block(x, y),
@@ -696,6 +698,14 @@ impl App {
     /// 是否需要逐帧自动滚动：正在拖选、列选择或拖动文字，鼠标位于编辑区边缘之外，且该方向仍可
     /// 滚动；拖动预览中的块时见 [`App::markdown_drag_autoscrolling`]。
     pub(in crate::app) fn drag_autoscrolling(&self) -> bool {
+        if self.pointer.drag == Drag::AgentText {
+            let chat = &self.agent.chat;
+            let list = self.hits.agent.list;
+            let y = self.pointer.mouse.1;
+            return self.focus == Focus::AgentHistory
+                && ((y < list.y && chat.scroll < chat.scroll_max)
+                    || (y > list.bottom() && chat.scroll > 0.0));
+        }
         if self.pointer.drag == Drag::MarkdownBlock {
             return self.markdown_drag_autoscrolling();
         }

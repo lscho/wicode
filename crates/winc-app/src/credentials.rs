@@ -57,6 +57,66 @@ mod imp {
 const GIT: &str = "Winc Git";
 /// 远程连接的 SSH 登录密码所属的服务名，与 [`GIT`] 分开：关闭其中一类时只清除这一类。
 const SSH: &str = "Winc SSH";
+const AI: &str = "Winc AI";
+const MCP: &str = "Winc MCP";
+
+pub(crate) fn find_mcp(account: &str) -> Option<String> {
+    imp::get(MCP, account)
+}
+
+pub(crate) fn save_mcp(account: &str, secret: &str) -> bool {
+    imp::set(MCP, account, secret)
+}
+
+pub(crate) fn forget_mcp(account: &str) -> bool {
+    imp::delete(MCP, account);
+    imp::get(MCP, account).is_none()
+}
+
+pub(crate) const SAVED_AI_KEY: &str = "••••••••";
+
+/// Store an immutable version. A failed config write can still use its old reference.
+pub(crate) fn save_ai_key(url: &str, key: &str) -> Result<String, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let id = format!(
+        "{time:x}-{:x}-{:x}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    if key.is_empty()
+        || key.chars().any(char::is_control)
+        || url.chars().any(char::is_control)
+        || !imp::set(AI, &id, &format!("{url}\n{key}"))
+    {
+        return Err(winc_i18n::t!("settings-ai-vault-error").to_owned());
+    }
+    Ok(id)
+}
+
+/// Resolve on the request worker. Bind the saved key to the exact service URL.
+pub(crate) fn unlock_ai_key(
+    endpoint: &mut winc_editor::ai::Endpoint,
+    reference: Option<&str>,
+) -> Result<(), String> {
+    if let Some(id) = reference {
+        endpoint.api_key = None;
+        let saved = read(AI, id)
+            .filter(|c| c.username == endpoint.base_url)
+            .ok_or_else(|| winc_i18n::t!("settings-ai-vault-missing").to_owned())?;
+        endpoint.api_key = Some(saved.password);
+    }
+    Ok(())
+}
+
+pub(crate) fn forget_ai_key(id: String) {
+    winc_editor::background::spawn_blocking(move || imp::delete(AI, &id));
+}
 
 /// 一份已保存的凭据。
 #[derive(Clone, PartialEq, Eq)]

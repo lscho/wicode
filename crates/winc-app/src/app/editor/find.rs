@@ -707,6 +707,27 @@ impl App {
         let input = field.text().to_owned();
         self.focus = Focus::Editor;
         match std::mem::replace(&mut self.bars.prompt_kind, PromptKind::GoTo) {
+            PromptKind::AgentHistory => {
+                self.focus = Focus::AgentInput;
+                self.find_agent_message(&input);
+            }
+            PromptKind::AgentToolOutcome { session, row, .. } => {
+                self.focus = Focus::AgentInput;
+                self.confirm_agent_tool_outcome(&session, row, &input);
+            }
+            PromptKind::AgentReviewNote {
+                session,
+                report,
+                finding,
+                ..
+            } => {
+                self.focus = Focus::AgentHistory;
+                self.save_review_note(&session, &report, finding, &input);
+            }
+            PromptKind::AgentDiffComment { session, anchor } => {
+                self.focus = Focus::AgentInput;
+                self.save_agent_diff_comment(&session, *anchor, &input);
+            }
             PromptKind::GoTo => self.goto_line(&input),
             PromptKind::GoToOffset => self.go_to_offset(&input),
             PromptKind::Stash => self.git_stash(&input),

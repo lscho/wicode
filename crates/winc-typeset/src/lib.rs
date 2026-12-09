@@ -328,6 +328,18 @@ pub struct Span {
 }
 
 impl Span {
+    /// Character boundary nearest a logical horizontal offset from the start of this run.
+    pub fn offset_at_x(&self, x: f32) -> usize {
+        let mut left = 0.0;
+        for (i, width) in self.advances.iter().enumerate() {
+            if x < left + width * 0.5 {
+                return i;
+            }
+            left += width;
+        }
+        self.advances.len()
+    }
+
     /// 第 `k` 个字（`k` 可以等于字数，即末尾）在原文中的位置，`text` 是这一段的文字。
     pub fn source_of(&self, text: &str, k: usize) -> Option<usize> {
         let at = self.source? as usize;
@@ -1032,10 +1044,35 @@ impl Cx<'_, '_> {
             Block::Paragraph(inline) => self.flow(inline, x, y, width, para, &mut out.items),
             Block::Heading(level, inline) => self.heading(*level, inline, x, y, width, env, out),
             Block::Code { lang, text, map } => {
+                let header = out.code_headers.as_mut().map(|headers| {
+                    let folded = headers
+                        .folded
+                        .get(headers.placed.len())
+                        .copied()
+                        .unwrap_or(false);
+                    headers
+                        .placed
+                        .push((Rect::new(x, y, width, headers.height), self.text.len()));
+                    (headers.height, folded)
+                });
+                let (bar, folded) = header.unwrap_or_default();
+                if folded {
+                    return Flow {
+                        height: bar,
+                        first_baseline: Some(y + bar * 0.65),
+                    };
+                }
                 let diagram = (lang == "mermaid")
-                    .then(|| self.diagram(text, x, y, width, env, &mut out.items))
+                    .then(|| self.diagram(text, x, y + bar, width, env, &mut out.items))
                     .flatten();
-                diagram.unwrap_or_else(|| self.code(lang, text, map, x, y, width, &mut out.items))
+                let mut flow = diagram.unwrap_or_else(|| {
+                    self.code(lang, text, map, x, y + bar, width, &mut out.items)
+                });
+                if header.is_some() {
+                    flow.height += bar;
+                    flow.first_baseline = Some(y + bar * 0.65);
+                }
+                flow
             }
             Block::Quote(alert, blocks) => self.quote(*alert, blocks, x, y, width, env, out),
             Block::List(start, items) => self.list(*start, items, x, y, width, env, out),
@@ -1295,8 +1332,20 @@ pub struct Out {
     pub anchors: Vec<(String, f32)>,
     /// 比正文宽、可以横向滚动的表格。
     pub scrolls: Vec<Scroller>,
+    /// Optional space for a reader's controls above each visible code fence.
+    pub code_headers: Option<CodeHeaders>,
     /// 显示原文的块中渲染结果的第一项和上边缘（相对块的左上角）。
     pub preview: Option<(u32, f32)>,
+}
+
+/// Header geometry follows the actual list, quote and disclosure indentation.
+pub struct CodeHeaders {
+    /// Height reserved for each header, in logical pixels.
+    pub height: f32,
+    /// Fold state of the visible fences, in reading order.
+    pub folded: Vec<bool>,
+    /// Header rectangle and starting byte in the selectable block text.
+    pub placed: Vec<(Rect, usize)>,
 }
 
 /// 列表相邻两项之间的间距与正文字号之比。

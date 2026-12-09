@@ -9,16 +9,23 @@ use super::*;
 static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
 impl App {
-    /// 按配置重新列出请求头：打开设置、配置文件改动和提交请求头之后调用。
-    pub(in crate::app) fn refresh_ai_header_rows(&mut self) {
-        let names = self.config.ai_headers.keys().map(|name| kept(name));
-        self.settings.listed.ai_headers = names.collect();
+    /// Update field visibility and request header rows for the provider being edited.
+    pub(in crate::app) fn refresh_ai_settings_rows(&mut self) {
+        let service = self.ai_settings_service();
+        let provider = service.provider.is_some();
+        let model = service.model().is_some();
+        let legacy = !provider && self.has_legacy_ai_service();
+        let names = service.headers().keys().map(|name| kept(name)).collect();
+        self.settings.listed.ai_provider = provider;
+        self.settings.listed.ai_model = model;
+        self.settings.listed.ai_legacy = legacy;
+        self.settings.listed.ai_headers = names;
     }
 
     /// 开始编辑时输入框中的内容：请求头的值；「添加请求头…」为空。
     pub(super) fn ai_header_value(&self, setting: Setting) -> Option<String> {
         match setting {
-            Setting::AiHeader(name) => self.config.ai_headers.get(name).cloned(),
+            Setting::AiHeader(name) => self.ai_settings_service().headers().get(name).cloned(),
             _ => None,
         }
     }
@@ -47,16 +54,20 @@ impl App {
         self.settings_cancel_field();
 
         let index = (self.settings.listed.ai_headers.iter()).position(|&n| n == name);
-        let mut headers = self.config.ai_headers.clone();
+        let mut headers = self.ai_settings_service().headers().clone();
         headers.retain(|n, _| !n.eq_ignore_ascii_case(&name));
         let removed = value.is_none();
         if let Some(value) = value {
             headers.insert(name.clone(), value);
         }
-        if headers != self.config.ai_headers {
-            self.config.ai_headers = headers;
+        if &headers != self.ai_settings_service().headers() {
+            if let Some(provider) = self.ai_settings_provider_mut() {
+                provider.headers = headers;
+            } else {
+                self.config.ai_headers = headers;
+            }
             self.save_config();
-            self.refresh_ai_header_rows();
+            self.refresh_ai_settings_rows();
         }
         // 移除后选中原位置上的下一行，没有了就选中「添加请求头…」。
         let listed = &self.settings.listed.ai_headers;

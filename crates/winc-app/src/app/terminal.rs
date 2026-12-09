@@ -14,6 +14,10 @@ mod editor;
 mod find;
 pub(crate) mod groups;
 mod helper;
+
+pub(in crate::app) fn agent_ssh_args(at: &winc_backend::Location) -> Vec<String> {
+    helper::ssh_args(at, false)
+}
 mod keys;
 pub(crate) mod link;
 pub(crate) mod local_paste;
@@ -684,10 +688,10 @@ impl App {
             (CloseRequest::Tabs(_), _) => t!("terminal-close-confirm", name = busy.join(", ")),
             (CloseRequest::Quit, Some(name)) => t!("terminal-quit-confirm-one", name = name),
             (CloseRequest::Quit, None) => t!("terminal-quit-confirm-many", count = count),
-            (CloseRequest::Switch(_), Some(name)) => {
+            (CloseRequest::Switch(_) | CloseRequest::AgentTask(_), Some(name)) => {
                 t!("terminal-switch-folder-confirm-one", name = name)
             }
-            (CloseRequest::Switch(_), None) => {
+            (CloseRequest::Switch(_) | CloseRequest::AgentTask(_), None) => {
                 t!("terminal-switch-folder-confirm-many", count = count)
             }
             (CloseRequest::CloseFolder, Some(name)) => {
@@ -701,7 +705,7 @@ impl App {
         };
         let (detail, button) = match request {
             CloseRequest::Quit => (t!("terminal-quit-confirm-detail"), t!("cmd-quit")),
-            CloseRequest::Switch(_) => (
+            CloseRequest::Switch(_) | CloseRequest::AgentTask(_) => (
                 t!("terminal-switch-folder-confirm-detail"),
                 t!("terminal-switch-folder-confirm-button"),
             ),

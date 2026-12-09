@@ -198,6 +198,14 @@ impl App {
             return;
         }
 
+        if self.focus == Focus::Editor
+            && m.is_empty()
+            && event.logical_key == Key::Named(NamedKey::F6)
+            && self.focus_agent_history(false, true)
+        {
+            return;
+        }
+
         match self.focus {
             Focus::Editor => self.on_key_editor(&EditorKey::of(event), cmd),
             Focus::Search | Focus::Replace => self.on_key_search(event, &base, cmd),
@@ -229,6 +237,8 @@ impl App {
             Focus::TerminalFind | Focus::TerminalRename if cmd && base == "v" => self.paste(),
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
+            Focus::AgentInput => self.on_key_agent_input(event, &base, cmd),
+            Focus::AgentHistory => self.on_key_agent_history(&event.logical_key),
         }
     }
 
@@ -858,7 +868,16 @@ impl App {
                     self.focus = Focus::Tree;
                 } else {
                     self.close_prompt();
-                    self.focus = Focus::Editor;
+                    self.focus = if matches!(
+                        self.bars.prompt_kind,
+                        crate::app::PromptKind::AgentReviewNote { .. }
+                    ) {
+                        Focus::AgentHistory
+                    } else if self.bars.prompt_kind.is_agent() {
+                        Focus::AgentInput
+                    } else {
+                        Focus::Editor
+                    };
                 }
             }
             Key::Named(NamedKey::Enter) => self.submit_prompt(),

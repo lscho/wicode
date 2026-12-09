@@ -149,6 +149,7 @@ fn draw_side(
     let tab_width = app.editor.tab_width;
     let origin_x = pane.text.x + DIFF_TEXT_PAD - scroll_x;
     let (mut chars, mut tokens, mut number) = (Vec::new(), Vec::new(), String::new());
+    let commented = app.diff_comment_lines(view);
     let hovered =
         |row: &StickyRow| app.pointer.hover == Hover::Diff(DiffTarget::Sticky(side, row.line));
     draw_pinned_rows(
@@ -161,9 +162,25 @@ fn draw_side(
             let line = rows[i].line;
             let row = view.row_of(side, line);
             if let Some(old) = unified_old_line(view, side, row, view.pos_of(side, row as f64)) {
-                draw_line_number(app, frame, &parts.panes[LEFT], old, baseline, &mut number);
+                draw_line_number(
+                    app,
+                    frame,
+                    &parts.panes[LEFT],
+                    old,
+                    baseline,
+                    &mut number,
+                    commented[LEFT].contains(&old),
+                );
             }
-            draw_line_number(app, frame, &pane, line, baseline, &mut number);
+            draw_line_number(
+                app,
+                frame,
+                &pane,
+                line,
+                baseline,
+                &mut number,
+                commented[side].contains(&line),
+            );
             line_chars(source, line, &mut chars);
             source.highlighter.known_tokens(line, &mut tokens);
             draw_glyphs(

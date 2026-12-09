@@ -112,6 +112,36 @@ fn tree_tip(app: &App) -> Option<(Rect, String)> {
 /// 鼠标不在这些按钮上时为 `None`。
 fn button_tip(app: &App) -> Option<(Rect, String)> {
     Some(match app.pointer.hover {
+        Hover::AgentMenuRow(crate::app::agent::AgentMenuKind::Tasks, index) => {
+            let target = app.hits.agent.task_targets.get(index)?;
+            let path = winc_editor::display_path(target.project.as_deref()?, None);
+            (app.hits.agent.menu.get(index)?.0, path)
+        }
+        Hover::AgentPicker(crate::app::agent::AgentMenuKind::ApprovalModes) => {
+            let mode = app.agent_permission().ok()?;
+            let (rect, _) = app
+                .hits
+                .agent
+                .pickers
+                .iter()
+                .find(|(_, kind)| *kind == crate::app::agent::AgentMenuKind::ApprovalModes)?;
+            (*rect, mode.label().to_owned())
+        }
+        Hover::AgentMenuRow(
+            crate::app::agent::AgentMenuKind::Permissions
+            | crate::app::agent::AgentMenuKind::ApprovalModes,
+            index,
+        ) => {
+            let profile = crate::app::agent::AgentPermission::ALL.get(index)?;
+            (
+                app.hits.agent.menu.get(index)?.0,
+                profile.description().to_owned(),
+            )
+        }
+        Hover::AgentHistory(index) => {
+            let (rect, action) = app.hits.agent.history.get(index)?;
+            (*rect, action.tooltip(app)?)
+        }
         Hover::Search(button) => (
             SearchParts::new(app.layout.search).rect(button),
             button.label(),

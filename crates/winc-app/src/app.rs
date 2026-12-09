@@ -4,6 +4,8 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+pub(crate) mod agent;
+pub(crate) mod agent_skills;
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -377,6 +379,20 @@ pub enum UserEvent {
     GitLog,
     /// 终端的辅助进程发来了消息。
     Terminal,
+    /// 当前任务的结构化更新。
+    AgentUpdate(u64, Box<agent::AgentEvent>),
+    AgentWorktreeReady(u64),
+    AgentSearchReady(u64),
+    AgentLogRead(u64),
+    AgentLogSearchReady,
+    AgentModelHistoryReady(u64),
+    AgentChildReady(u64, Result<(String, String), String>),
+    /// Agent 请求用户批准一次调用：对话编号、审批编号和要批准的内容。
+    AgentApproval(u64, u64, Box<agent::ApprovalRequest>),
+    /// A provider's catalog request completed.
+    AiModels(u64, Result<Vec<winc_editor::ai::ModelInfo>, String>),
+    /// System credential storage finished writing a provider API key.
+    AiKeySaved(u64),
     /// 确认框中确认关闭参数所指的终端（其中仍有程序在运行）：为真时关掉它所在的整个标签。
     TerminalClose(u16, bool),
     /// 确认框中确认重新启动参数所指的终端标签（伪终端已断开，其中的程序可能仍在运行）。
@@ -510,6 +526,10 @@ pub enum Focus {
     GitPanel,
     /// 功能对话框（新建工作树）里的输入框。
     Dialog,
+    /// Agent 面板底部的输入框。
+    AgentInput,
+    /// Read-only conversation text, with its own selection and shortcuts.
+    AgentHistory,
 }
 
 impl Focus {
@@ -524,6 +544,7 @@ impl Focus {
                 | Focus::CommitList
                 | Focus::Outline
                 | Focus::Terminal
+                | Focus::AgentHistory
         )
     }
 
@@ -602,6 +623,11 @@ enum Drag {
     },
     /// 在日志详情中拖选文字（`App::drag_log_text`）。
     LogText,
+    AgentText,
+    AgentTable {
+        key: crate::layout::agent::TableKey,
+        grab: f32,
+    },
     /// 在十六进制视图中拖选字节（`App::drag_hex`）。
     Hex,
     /// 在 Markdown 预览中拖选文字（`App::drag_markdown`）。
@@ -798,6 +824,8 @@ pub struct App {
     pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
+    /// Agent 面板：对话记录、输入框和后台任务。
+    pub(crate) agent: agent::AgentState,
     /// 当前目录的运行配置。
     pub(crate) run: terminal::run::RunConfigs,
     /// 当前生效的配置。
@@ -1045,12 +1073,19 @@ impl App {
     /// 事件循环与测试中就地运行的任务都经由此处，事件与结果处理函数的对应关系只在此处定义。
     fn finished(&mut self, done: UserEvent) {
         match done {
+            UserEvent::ImageReady => self.poll_images(),
             UserEvent::GitStatus => self.poll_git(),
             UserEvent::GitContent => self.poll_git_content(),
             UserEvent::GitCombined => self.poll_combined(),
             UserEvent::GitCommit => self.poll_commit(),
             UserEvent::GitBase => self.poll_bases(),
             UserEvent::GitOperated => self.poll_branch_ops(),
+            UserEvent::AgentWorktreeReady(id) => self.agent_worktree_ready(id),
+            UserEvent::AgentSearchReady(id) => self.agent_search_ready(id),
+            UserEvent::AgentLogRead(id) => self.agent_log_read(id),
+            UserEvent::AgentLogSearchReady => self.request_redraw(),
+            UserEvent::AgentModelHistoryReady(id) => self.agent_model_history_ready(id),
+            UserEvent::AiKeySaved(id) => self.ai_key_saved(id),
             UserEvent::RemoteConnected => self.poll_remote(),
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),

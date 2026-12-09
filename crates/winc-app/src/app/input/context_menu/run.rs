@@ -8,6 +8,10 @@ use super::*;
 impl App {
     /// 处理菜单中选中的命令 `command`：作用于弹出菜单时记录的目标。
     pub(in crate::app) fn run_menu_command(&mut self, command: MenuCommand) {
+        if command == MenuCommand::DiffComment {
+            self.run_diff_comment();
+            return;
+        }
         // 「未提交的更改」中的逐行追溯作用于所有文件，同命令「Git：逐行追溯」。
         if command == MenuCommand::ToggleBlame && self.combined_active() {
             self.overlays.context_menu = None;
@@ -120,6 +124,11 @@ impl App {
                 }
             }
             MenuTarget::Editor(id) => self.run_editor_command(command, id),
+            MenuTarget::AgentHistory => match command {
+                MenuCommand::Copy => self.copy_agent_selection(),
+                MenuCommand::SelectAll => self.select_agent_history(),
+                _ => {}
+            },
             MenuTarget::Picture => {
                 if command == MenuCommand::CopyImage {
                     self.copy_shown_picture();
@@ -402,13 +411,11 @@ impl App {
                     self.set_pull_mode(choice);
                 }
             }
-            MenuTarget::AiProtocol => {
-                if let MenuCommand::AiProtocol(i) = command
-                    && let Some(&choice) = winc_config::AiProtocol::ALL.get(i)
-                {
-                    self.set_ai_protocol(choice);
-                }
-            }
+            MenuTarget::AiProvider
+            | MenuTarget::AiProjectProvider
+            | MenuTarget::AiModelPick
+            | MenuTarget::AiThinking
+            | MenuTarget::AiProtocol => self.run_ai_setting(command),
             MenuTarget::VimKey(c) => {
                 if let MenuCommand::VimKeyOwner(vim) = command {
                     self.set_vim_key_owner(c, vim);
@@ -649,6 +656,8 @@ impl App {
             },
             MenuTarget::NewTab => match command {
                 MenuCommand::NewUntitled => self.new_file(),
+                MenuCommand::NewAgentChat => self.new_agent_editor_chat(),
+                MenuCommand::OpenAgentChats => self.open_agent_editor_picker(),
                 MenuCommand::NewEditorTerminal => self.new_editor_terminal(None),
                 MenuCommand::NewEditorTerminalShell(i) => {
                     let shell = self.terminal_shell_list().into_iter().nth(i);

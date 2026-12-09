@@ -44,10 +44,16 @@ fn each_side_of_a_diff_blames_its_own_version() {
     let before = parts(&app);
     assert_eq!(before.panes[LEFT].blame.w, 0.0);
 
-    // 在行号栏上右键：菜单里是「逐行追溯」，打开以后两侧都多一栏，在行号与中间的连接带之间。
+    // 右键菜单可打开逐行追溯或向 Agent 留评论。
     let gutter = before.panes[LEFT].gutter;
     right_click(&mut app, (gutter.x + 4.0, gutter.y + 4.0));
-    assert_eq!(menu_commands(&app), [(MenuCommand::ToggleBlame, true)]);
+    assert_eq!(
+        menu_commands(&app),
+        [
+            (MenuCommand::ToggleBlame, true),
+            (MenuCommand::DiffComment, true)
+        ]
+    );
     assert!(!app.menu_checked(MenuCommand::ToggleBlame));
     app.run_menu_command(MenuCommand::ToggleBlame);
     paint(&mut app);

@@ -15,6 +15,40 @@ pub(in crate::app) struct DragView<'a> {
 }
 
 impl App {
+    pub(in crate::app) fn diff_comment_at(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<crate::app::agent::DiffCommentAnchor> {
+        let doc = self.editor.active()?;
+        let view = doc.diff.as_deref()?;
+        let root = self.agent_root()?;
+        let parts = self.diff_parts(view);
+        if !parts.body.contains(x, y) {
+            return None;
+        }
+        let in_side = |side: usize| {
+            let pane = parts.panes[side];
+            pane.text.contains(x, y) || pane.gutter.contains(x, y) || pane.blame.contains(x, y)
+        };
+        if !in_side(LEFT) && !in_side(RIGHT) {
+            return None;
+        }
+        let offsets = (
+            doc.scroll_line.max(0.0),
+            f64::from((y - parts.body.y) / self.fonts.line_height),
+        );
+        let (side, row) = if view.is_unified() {
+            view.unified_row((offsets.0 + offsets.1).floor() as usize)?
+        } else {
+            let side = if in_side(RIGHT) { RIGHT } else { LEFT };
+            let visible = f64::from(parts.body.h / self.fonts.line_height);
+            (side, view.row_under(side, offsets.0, visible, offsets.1))
+        };
+        let line = view.line_at(side, row)?;
+        crate::app::agent::DiffCommentAnchor::capture(view, root, side, line)
+    }
+
     /// 处理差异文字上的右键点击，返回差异标签以及是否为右侧；不在文字上时返回 `None`。
     ///
     /// 点在选区外时先把光标移到点击处；点在选区内时保留选区，菜单作用于该选区。

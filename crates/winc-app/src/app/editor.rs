@@ -65,6 +65,24 @@ pub(crate) struct InputBars {
 /// 编辑区顶部输入条的当前用途。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptKind {
+    /// 查找当前智能助手对话中的消息。
+    AgentHistory,
+    AgentToolOutcome {
+        session: String,
+        row: usize,
+        detail: String,
+    },
+    AgentReviewNote {
+        session: String,
+        report: String,
+        finding: usize,
+        detail: String,
+    },
+    /// Draft a comment on the snapshot shown in the diff.
+    AgentDiffComment {
+        session: String,
+        anchor: Box<crate::app::agent::DiffCommentAnchor>,
+    },
     /// 跳转到行（`⌃G`）。
     GoTo,
     /// 十六进制视图里转到偏移（`⌃G`）。
@@ -84,6 +102,16 @@ pub enum PromptKind {
 }
 
 impl PromptKind {
+    pub fn is_agent(&self) -> bool {
+        matches!(
+            self,
+            Self::AgentHistory
+                | Self::AgentToolOutcome { .. }
+                | Self::AgentReviewNote { .. }
+                | Self::AgentDiffComment { .. }
+        )
+    }
+
     /// 是否为 Vim 模式的命令行或查找：输入条显示在状态栏所在的一行。
     pub fn is_vim(&self) -> bool {
         matches!(self, Self::VimSearch { .. } | Self::VimCommand)
@@ -93,7 +121,14 @@ impl PromptKind {
     pub fn takes_text(&self) -> bool {
         matches!(
             self,
-            Self::Stash | Self::StashFiles(_) | Self::NewTag { .. } | Self::RenameBranch { .. }
+            Self::AgentHistory
+                | Self::AgentToolOutcome { .. }
+                | Self::AgentReviewNote { .. }
+                | Self::AgentDiffComment { .. }
+                | Self::Stash
+                | Self::StashFiles(_)
+                | Self::NewTag { .. }
+                | Self::RenameBranch { .. }
         )
     }
 }

@@ -916,6 +916,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(FocusTerminal9, Everywhere, &[], &["ctrl+shift+9"]),
     // 焦点在终端里也开关面板；终端应用优先时 Ctrl+J 交给程序（换行）。
     row(ToggleTerminalPanel, Everywhere, &["cmd+j"], &["ctrl+j"]),
+    row(ToggleAgent, Everywhere, &["cmd+shift+a"], &["ctrl+shift+a"]),
     row(StopConfiguration, Global, &["shift+f5"], &["shift+f5"]),
     row(CopyPath, Global, &[], &["shift+alt+c"]),
     row(CopyRelativePath, Global, &[], &["ctrl+k ctrl+shift+c"]),

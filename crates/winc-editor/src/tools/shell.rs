@@ -9,8 +9,10 @@
     reason = "只访问本机：在本机的 PATH 中查找程序"
 )]
 
+mod agent;
 pub(crate) mod environment;
 mod lsp;
+pub use agent::{AgentCommandPolicy, AgentProcess, run_agent_command};
 pub(crate) mod process;
 
 pub use lsp::{
@@ -19,12 +21,58 @@ pub use lsp::{
 };
 pub use process::Cancel;
 
+/// 一条外部命令的输出。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOutput {
+    /// 退出码；被信号终止时为 `None`。
+    pub code: Option<i32>,
+    /// 标准输出。
+    pub stdout: String,
+    /// 标准错误。
+    pub stderr: String,
+}
+
+/// 在 `dir` 中用用户的 shell 运行一行命令 `command`，等它结束后返回输出。
+///
+/// 命令行按平台交给 `sh -c` 或 `cmd /C`；环境取自 [`Shell`]（用户的 `PATH` 等）。
+/// `timeout` 是等待上限，`cancel` 取消时连同子进程一起终止。输出上限与 [`process::run`] 相同。
+///
+/// # Errors
+///
+/// 无法启动、超时、输出过大或被取消时返回说明文字。
+pub fn run_shell(
+    shell: &Shell,
+    dir: &Path,
+    command: &str,
+    timeout: Duration,
+    cancel: &Cancel,
+) -> Result<CommandOutput, String> {
+    #[cfg(windows)]
+    let program = Path::new("cmd.exe");
+    #[cfg(not(windows))]
+    let program = Path::new("sh");
+    let mut line = shell.command(program);
+    #[cfg(windows)]
+    line.args(["/C", command]);
+    #[cfg(not(windows))]
+    line.args(["-c", command]);
+    line.current_dir(dir);
+    let output =
+        process::run(&mut line, Vec::new(), timeout, cancel).map_err(|error| error.to_string())?;
+    Ok(CommandOutput {
+        code: output.status.code(),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
 use std::ffi::{OsStr, OsString};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use environment::Vars;
 

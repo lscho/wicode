@@ -21,6 +21,23 @@ const METHODS: &[&str] = &[
 /// 取自调参：长于一般接口的响应时间，又不至于让无响应的请求长时间占用后台线程。
 pub const TIMEOUT_SECS: u64 = 60;
 
+/// Append a quoted option for a `curl --config -` request. Pass only fixed option names.
+pub fn curl_option(out: &mut String, name: &str, value: &str) {
+    out.push_str(name);
+    out.push_str(" = \"");
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push_str("\"\n");
+}
+
 /// 进程超时比 `curl` 自身的时限多等的时间：`curl` 先按自己的时限退出并给出原因。
 const TIMEOUT_GRACE: Duration = Duration::from_secs(5);
 

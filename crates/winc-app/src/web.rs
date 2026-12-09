@@ -30,7 +30,19 @@ pub(crate) fn command(program: &str) -> Command {
 /// 地址按字面请求（`--globoff`）：`curl` 默认把地址中的 `[1-100]`、`{a,b}` 展开成多个请求，
 /// 来自文档的地址可借此让一次下载发出任意数量的请求。
 pub(crate) fn curl() -> Command {
+    curl_with_config(true)
+}
+
+/// Prepare a request whose options and credentials are supplied by Winc over stdin.
+pub(crate) fn isolated_curl() -> Command {
+    curl_with_config(false)
+}
+
+fn curl_with_config(user_config: bool) -> Command {
     let mut curl = command("curl");
+    if !user_config {
+        curl.arg("--disable");
+    }
     curl.args(["--proxy-anyauth", "--globoff"]);
     #[cfg(windows)]
     if revoke_best_effort() {

@@ -57,6 +57,9 @@ fn request_headers_are_added_replaced_and_removed() {
     let mut app = blank_app(false);
     app.open_settings();
     app.settings_show_page(SettingsPage::Ai);
+    app.settings_start_editing(Setting::AiProviderAdd);
+    app.edit_field(|f| f.insert("Test provider"));
+    app.settings_commit_field();
     paint(&mut app);
 
     // 「添加请求头…」输入时换成输入框，名称不合规时留在输入框中。
@@ -73,7 +76,7 @@ fn request_headers_are_added_replaced_and_removed() {
     });
     app.settings_commit_field();
     let added = BTreeMap::from([("x-opencode-session".to_owned(), "winc".to_owned())]);
-    assert_eq!(app.config.ai_headers, added);
+    assert_eq!(app.ai_settings_service().headers(), &added);
     assert_eq!(
         app.settings.selected,
         Setting::AiHeader("x-opencode-session")
@@ -84,7 +87,7 @@ fn request_headers_are_added_replaced_and_removed() {
     app.edit_field(|f| f.insert("X-OpenCode-Session: s2"));
     app.settings_commit_field();
     let replaced = BTreeMap::from([("X-OpenCode-Session".to_owned(), "s2".to_owned())]);
-    assert_eq!(app.config.ai_headers, replaced);
+    assert_eq!(app.ai_settings_service().headers(), &replaced);
     paint(&mut app);
     app.settings_open_menu(app.settings.selected);
     app.edit_field(|f| {
@@ -92,6 +95,6 @@ fn request_headers_are_added_replaced_and_removed() {
         true
     });
     app.settings_commit_field();
-    assert!(app.config.ai_headers.is_empty());
+    assert!(app.ai_settings_service().headers().is_empty());
     assert_eq!(app.settings.selected, Setting::AddAiHeader);
 }

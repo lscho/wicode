@@ -71,7 +71,6 @@ impl App {
         self.settle_glides();
         self.scroll.fling = None;
         self.dismiss_hint();
-
         // 窗口内的提示框、菜单打开时，这次按下只交给它们：点在菜单外面即关掉菜单。
         if (button == MouseButton::Left && self.alert_mouse_down())
             || self.overlays.alert.is_some()
@@ -84,6 +83,24 @@ impl App {
         let control_click = cfg!(target_os = "macos")
             && button == MouseButton::Left
             && self.pointer.modifiers.control_key();
+        if self.agent.menu.is_some()
+            && (control_click || button != MouseButton::Left)
+            && self.hits.agent.popup.is_some_and(|r| r.contains(x, y))
+        {
+            return;
+        }
+        if self.agent.menu.is_some()
+            && !matches!(
+                self.target_at(x, y),
+                Target::AgentPicker(_) | Target::AgentMenuRow(..)
+            )
+        {
+            self.agent.menu = None;
+            self.request_redraw();
+            if self.hits.agent.popup.is_some_and(|r| r.contains(x, y)) {
+                return;
+            }
+        }
         if self.picker_chooses_form_base() {
             let left = button == MouseButton::Left && !control_click;
             match self.target_at(x, y) {
@@ -395,6 +412,54 @@ impl App {
             Target::Scrollbar(bar, grab) => self.grab_scrollbar(bar, grab),
             Target::Minimap => self.press_minimap(y),
             Target::Crumb(index) => self.open_crumb_menu(index),
+            Target::AgentField => {
+                self.focus = Focus::AgentInput;
+                self.agent.chat.layout.keyboard.reset_focus();
+                let len = self.agent.chat.input.text().len();
+                self.agent.chat.input.set_caret(len, false);
+            }
+            Target::AgentHistory(index) => {
+                self.agent.chat.layout.keyboard.reset_focus();
+                self.activate_agent_history(index);
+            }
+            Target::AgentText => self.press_agent_text(x, y),
+            Target::AgentApprove(allow) => self.answer_agent_approval(allow),
+            Target::AgentSend => {
+                if self.agent_send_stops_turn() {
+                    self.stop_agent();
+                } else {
+                    self.submit_agent();
+                }
+            }
+            Target::AgentPicker(kind) => self.toggle_agent_menu(kind),
+            Target::AgentMenuRow(kind, index) => match kind {
+                crate::app::agent::AgentMenuKind::Model => {
+                    if let Some(model) = self.agent_models().get(index).cloned() {
+                        self.set_agent_model(model);
+                    }
+                }
+                crate::app::agent::AgentMenuKind::Thinking => {
+                    if let Some(level) = self.agent_thinking_choices().get(index).cloned() {
+                        self.set_agent_thinking(level);
+                    }
+                }
+                crate::app::agent::AgentMenuKind::Skill => {
+                    self.choose_agent_skill(index);
+                }
+                // 上下文只有说明，没有可选的项。
+                crate::app::agent::AgentMenuKind::Actions => self.choose_agent_action(index),
+                crate::app::agent::AgentMenuKind::Permissions
+                | crate::app::agent::AgentMenuKind::ApprovalModes => {
+                    self.choose_agent_permission(index)
+                }
+                crate::app::agent::AgentMenuKind::Sessions => self.choose_agent_chat(index),
+                crate::app::agent::AgentMenuKind::DiffComments => {
+                    self.choose_agent_diff_comment(index)
+                }
+                crate::app::agent::AgentMenuKind::Tasks => self.choose_agent_task(index),
+                crate::app::agent::AgentMenuKind::Subagents => self.choose_agent_child(index),
+                crate::app::agent::AgentMenuKind::Context => {}
+            },
             Target::StatusMessage => {}
             Target::Status(item) => self.open_status_menu(item),
             Target::TitleBar => self.click_title_bar(x, y),

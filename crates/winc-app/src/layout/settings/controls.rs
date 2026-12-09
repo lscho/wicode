@@ -12,6 +12,9 @@ impl Setting {
                 | Setting::LatexPath
                 | Setting::EditorRulers
                 | Setting::FilesExclude
+                | Setting::AiModelAdd
+                | Setting::AiProviderAdd
+                | Setting::AiThinkingProfile
                 | Setting::AiHeader(_)
         ) || self.is_ai_text()
             || self.is_markdown_image()
@@ -157,6 +160,9 @@ impl Setting {
             | Setting::AiBaseUrl
             | Setting::AiModel
             | Setting::AiApiKey
+            | Setting::AiModelAdd
+            | Setting::AiProviderAdd
+            | Setting::AiThinkingProfile
             | Setting::AiHeader(_) => SettingControl::Command,
             Setting::SkipOnSave
             | Setting::Language
@@ -187,6 +193,10 @@ impl Setting {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::AiProtocol
+            | Setting::AiProvider
+            | Setting::AiProjectProvider
+            | Setting::AiModelPick
+            | Setting::AiThinking
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage
             | Setting::AddFixLanguage
@@ -206,7 +216,11 @@ impl Setting {
             | Setting::Community
             | Setting::Sponsor
             | Setting::License => SettingControl::Link,
-            Setting::Updates | Setting::KeyMatches => SettingControl::Button,
+            Setting::Updates
+            | Setting::KeyMatches
+            | Setting::AiProviderDelete
+            | Setting::AiFetchModels
+            | Setting::AiModelDelete => SettingControl::Button,
             Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
         }
     }

@@ -490,6 +490,30 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             draw_product(app, frame, row, clip);
             None
         }
+        SettingControl::Button
+            if matches!(
+                row.setting,
+                Setting::AiFetchModels | Setting::AiProviderDelete | Setting::AiModelDelete
+            ) =>
+        {
+            let (label, enabled) = match row.setting {
+                Setting::AiFetchModels if app.ai_settings_loading() => {
+                    (t!("settings-ai-fetch-loading"), false)
+                }
+                Setting::AiFetchModels => (t!("settings-ai-fetch-action"), true),
+                _ => (t!("settings-ai-provider-delete-action"), true),
+            };
+            draw_action_button(
+                app,
+                frame,
+                row.control,
+                label,
+                ButtonRole::Normal,
+                enabled,
+                hovered,
+            );
+            None
+        }
         SettingControl::Button if row.setting == Setting::KeyMatches => {
             let count = crate::keymap::count_matches(app.settings.search.text());
             let label = t!("settings-key-matches-show", count = count);
@@ -849,8 +873,18 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
     let on_menu = font && app.settings.hover == Some(SettingsPart::FontMenu(row.setting));
     let hovered = hovered || on_menu;
     let latex_auto = app.latex_tool_label();
+    let service = app.ai_settings_service();
     let (configured, placeholder) = match row.setting {
         Setting::UiFont => (app.config.ui_font.clone(), t!("settings-font-default")),
+        Setting::AiModelAdd => (None, t!("settings-ai-model-add-placeholder")),
+        Setting::AiProviderAdd => (None, t!("settings-ai-provider-name")),
+        Setting::AiThinkingProfile => (
+            service
+                .provider
+                .and_then(|p| p.model_thinking.get(p.model.as_ref()?))
+                .map(ToString::to_string),
+            t!("settings-ai-thinking-profile-auto"),
+        ),
         Setting::TerminalFont => (
             app.config.terminal_font.clone(),
             t!("settings-terminal-font-default"),
@@ -865,7 +899,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::LspCommand(..) => (None, t!("settings-lsp-command-placeholder")),
         Setting::TerminalShell => (None, t!("settings-terminal-shell-placeholder")),
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
-        Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),
+        Setting::AiHeader(name) => (service.headers().get(name).cloned(), ""),
         Setting::AddAiHeader => (None, t!("settings-ai-header-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
@@ -886,15 +920,21 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             t!("settings-files-exclude-none"),
         ),
         Setting::AiBaseUrl => (
-            app.config.ai_base_url.clone(),
+            service
+                .base_url()
+                .filter(|url| !url.is_empty())
+                .map(str::to_owned),
             t!("settings-ai-base-url-default"),
         ),
-        Setting::AiModel => (app.config.ai_model.clone(), t!("settings-ai-model-unset")),
-        // 密钥不显示明文，只显示末尾几位，用于区分不同的密钥。
-        Setting::AiApiKey => (
-            app.config.ai_api_key.as_deref().map(masked),
-            t!("settings-ai-api-key-unset"),
+        Setting::AiModel => (
+            service.model().map(str::to_owned),
+            t!("settings-ai-model-unset"),
         ),
+        // 密钥不显示明文，只显示末尾几位，用于区分不同的密钥。
+        Setting::AiApiKey if service.key_reference().is_some() => {
+            (Some(t!("settings-ai-vault-saved").to_owned()), "")
+        }
+        Setting::AiApiKey => (service.key().map(masked), t!("settings-ai-api-key-unset")),
         _ => (app.config.editor_font.clone(), t!("settings-font-default")),
     };
     // 字体输入框的文字不进入右端的下拉按钮。

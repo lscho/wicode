@@ -560,12 +560,11 @@ impl App {
         }
     }
 
-    /// 点击标签栏的「+」：编辑区有终端时在按钮下方弹出新建文件、新建终端的菜单，否则直接新建
-    /// 文件。
+    /// 点击标签栏的「+」：会话或编辑区终端可用时弹出新建菜单，仅能新建文件时直接打开。
     pub(in crate::app) fn press_new_tab(&mut self) {
         use crate::app::input::context_menu::{MenuButton, MenuTarget, menu_below};
         let terminals = self.editor.documents.iter().any(|doc| doc.terminal);
-        if !(terminals && self.terminal_enabled()) {
+        if !self.agent_enabled() && !(terminals && self.terminal_enabled()) {
             return self.new_file();
         }
         let button = self.tabs.new_tab;
@@ -815,7 +814,7 @@ impl App {
     }
 
     /// 开启「自动保存」时，在切换离开之前保存当前文档。
-    fn auto_save_active(&mut self) {
+    pub(in crate::app) fn auto_save_active(&mut self) {
         if let Some(id) = self.editor.active().map(|d| d.id) {
             self.auto_save(&[id]);
         }
@@ -1029,6 +1028,10 @@ impl App {
                 }
             }
         }
+        let _writing = to
+            .as_deref()
+            .or(doc.path.as_deref())
+            .and_then(crate::app::agent::WorkspaceWrite::begin);
         let result = match to {
             Some(path) => doc.save_as(path),
             None => doc.save(),

@@ -408,6 +408,7 @@ impl App {
         match self.shown_aux_tab_in(dock) {
             Some(crate::app::AuxTab::Result(_)) => self.focus = Focus::SearchDock,
             Some(crate::app::AuxTab::Outline) => self.focus = Focus::Outline,
+            Some(crate::app::AuxTab::Agent) => self.focus = Focus::AgentInput,
             None => self.focus_terminal_dock(dock),
         }
     }
