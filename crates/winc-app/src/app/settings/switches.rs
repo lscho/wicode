@@ -38,6 +38,7 @@ impl App {
             Setting::RenderLineEndings => self.config.render_line_endings == Some(true),
             Setting::ColorDecorators => self.config.color_decorators != Some(false),
             Setting::InlineDiagnostics => self.config.inline_diagnostics == Some(true),
+            Setting::HoverAbove => self.config.hover_above == Some(true),
             Setting::HighlightActiveBracketPair => self.highlight_active_bracket_pair(),
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
@@ -60,9 +61,11 @@ impl App {
             Setting::AutoReveal => self.auto_reveal(),
             Setting::PreviewOnClick => self.config.preview_on_click == Some(true),
             Setting::RemoteImages => self.config.markdown_remote_images != Some(false),
+            Setting::MarkdownFitTables => self.config.markdown_fit_tables == Some(true),
             Setting::MarkdownLineNumbers => self.config.markdown_line_numbers != Some(false),
             Setting::MarkdownStrictBreaks => self.config.markdown_strict_breaks == Some(true),
             Setting::MarkdownOutline => self.config.markdown_outline != Some(false),
+            Setting::MarkdownNumberHeadings => self.config.markdown_number_headings == Some(true),
             Setting::MarkdownDrag => self.config.markdown_drag == Some(true),
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts != Some(false),
             Setting::MarkdownFocus => self.config.markdown_focus == Some(true),
@@ -177,6 +180,7 @@ impl App {
             Setting::RenderLineEndings => self.config.render_line_endings = Some(on),
             Setting::ColorDecorators => self.config.color_decorators = Some(on),
             Setting::InlineDiagnostics => self.config.inline_diagnostics = Some(on),
+            Setting::HoverAbove => self.config.hover_above = Some(on),
             Setting::HighlightActiveBracketPair => {
                 self.config.highlight_active_bracket_pair = Some(on)
             }
@@ -200,9 +204,11 @@ impl App {
             Setting::AutoReveal => self.config.tree_auto_reveal = Some(on),
             Setting::PreviewOnClick => self.config.preview_on_click = Some(on),
             Setting::RemoteImages => self.config.markdown_remote_images = Some(on),
+            Setting::MarkdownFitTables => self.config.markdown_fit_tables = Some(on),
             Setting::MarkdownLineNumbers => self.config.markdown_line_numbers = Some(on),
             Setting::MarkdownStrictBreaks => self.config.markdown_strict_breaks = Some(on),
             Setting::MarkdownOutline => self.config.markdown_outline = Some(on),
+            Setting::MarkdownNumberHeadings => self.config.markdown_number_headings = Some(on),
             Setting::MarkdownDrag => {
                 self.config.markdown_drag = Some(on);
                 if !on {

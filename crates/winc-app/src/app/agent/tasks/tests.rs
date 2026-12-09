@@ -20,6 +20,29 @@ fn window(project: &Path, state: &Path) -> App {
 }
 
 #[test]
+fn a_remote_task_target_leaves_the_local_project_and_draft_open() {
+    let project = tempdir().unwrap();
+    let state = tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let mut app = window(&root, state.path());
+    app.agent.chat.input.set_text("Keep the local draft");
+    let remote = winc_backend::Target::new("fixture.invalid").unwrap();
+    let task = TaskTarget {
+        turn: 42,
+        project: Some(winc_backend::virtual_path(&remote, b"/project")),
+        session: "old-task".into(),
+    };
+    app.show_agent_task(task.clone());
+    assert_eq!(
+        app.notices.history().front().unwrap().text,
+        t!("agent-local-only")
+    );
+    app.open_agent_task_project(task);
+    assert_eq!(app.editor.root(), Some(root.as_path()));
+    assert_eq!(app.agent.chat.input.text(), "Keep the local draft");
+}
+
+#[test]
 fn task_click_after_origin_closes_routes_approval_write_and_history_to_its_project() {
     let temp = tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();

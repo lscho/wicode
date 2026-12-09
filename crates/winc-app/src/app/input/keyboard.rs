@@ -630,8 +630,8 @@ impl App {
     /// 处理查找条（查找、替换输入框）中的按键。
     ///
     /// - 查找输入框中，`↩` 查找下一个，`⇧↩` 查找上一个；替换输入框中，`↩` 替换当前匹配
-    ///   （全部替换在键位表中定义）。
-    /// - `↑` / `↓`（或 `⌥↑` / `⌥↓`）翻阅历史，翻过最新一条时清空；`⇧↑` / `⇧↓` 选到开头或末尾。
+    ///   （全部替换在键位表中定义）。`⌃↩` 插入换行，`↑` / `↓` 翻阅历史，见
+    ///   [`App::find_field_key`]。
     /// - `Tab` 在两个输入框之间切换。其余按键交给输入框。
     fn on_key_search(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let shift = self.pointer.modifiers.shift_key();
@@ -640,12 +640,13 @@ impl App {
             return;
         }
 
+        if self.find_field_key(&event.logical_key) {
+            return;
+        }
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.close_search(),
             Key::Named(NamedKey::Enter) if replacing => self.replace_current(),
             Key::Named(NamedKey::Enter) => self.find_next(shift),
-            Key::Named(NamedKey::ArrowUp) if !shift => self.edit_field(|f| f.recall(true)),
-            Key::Named(NamedKey::ArrowDown) if !shift => self.edit_field(|f| f.recall(false)),
             Key::Named(NamedKey::Tab) if self.bars.find.replace_open => {
                 self.focus = if replacing {
                     Focus::Search

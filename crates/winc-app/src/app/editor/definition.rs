@@ -47,9 +47,11 @@ pub struct Place {
 pub enum PlacesKind {
     /// 多处定义。
     Definitions,
+    /// 多处实现（语言服务器查找的接口、抽象方法等的实现）。
+    Implementations,
     /// 一个名字的多处用法（在定义上转到定义时）。
     Usages,
-    /// 一个文件中的书签。
+    /// 整个工作区的书签。
     Bookmarks,
     /// 在文件中查找的各处匹配。
     Search,
@@ -60,6 +62,7 @@ impl PlacesKind {
     pub fn title(self) -> &'static str {
         match self {
             PlacesKind::Definitions => t!("editor-places-definitions"),
+            PlacesKind::Implementations => t!("editor-places-implementations"),
             PlacesKind::Usages => t!("editor-places-usages"),
             PlacesKind::Bookmarks => t!("editor-places-bookmarks"),
             PlacesKind::Search => t!("workspace-search-dock-tab"),
@@ -70,6 +73,7 @@ impl PlacesKind {
     pub fn count(self, n: usize) -> String {
         match self {
             PlacesKind::Definitions => t!("editor-places-definitions-count", count = n),
+            PlacesKind::Implementations => t!("editor-places-implementations-count", count = n),
             PlacesKind::Usages => t!("editor-places-usages-count", count = n),
             PlacesKind::Bookmarks => t!("editor-places-bookmarks-count", count = n),
             PlacesKind::Search => t!("editor-places-search-count", count = n),
@@ -108,7 +112,7 @@ impl Places {
         }
     }
 
-    /// 返回还没有条目的书签列表，由调用方按文档的书签填入。
+    /// 返回还没有条目的书签列表，由调用方按工作区的书签填入。
     pub fn bookmarks() -> Places {
         Places {
             kind: PlacesKind::Bookmarks,
@@ -865,12 +869,13 @@ impl App {
             return;
         };
         let place = places.items.swap_remove(i);
+        // 书签列表中排在最前的是打开浮窗时的当前文档。
+        let first = self.overlays.picker.doc;
         // 列表已经取走，关闭面板时不保留淡出的影子：选中一项后就跳转过去，视图已经换了位置，
         // 影子没有意义。
         self.close_picker();
         if places.kind == PlacesKind::Bookmarks {
-            // 书签只跳转到所在行，不选中文字。
-            self.jump_to(place.line, 0, 0);
+            self.open_bookmark(first, &place.path, place.line);
         } else {
             self.open_place(&place, &places.name);
         }

@@ -22,7 +22,7 @@ use crate::app::{
 use crate::field::{FieldView, TextField};
 use crate::icons;
 use crate::keymap::{self, Action};
-use crate::layout::{SearchParts, drawn_scroll, drawn_scroll_line, scrollbar_thumb};
+use crate::layout::{drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
 pub(crate) mod agent;
@@ -32,6 +32,7 @@ mod dialog;
 mod diff;
 mod editor;
 mod fields;
+mod find_bar;
 mod git;
 mod overlays;
 mod popover;
@@ -47,7 +48,8 @@ mod workspace;
 
 pub(crate) use editor::{MinimapCache, RulerCache};
 use fields::*;
-use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker, draw_search};
+use find_bar::draw_search;
+use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};
 use status::draw_status;
 use workspace::sidebar::{
     draw_sidebar, draw_sidebar_button, draw_tree_overflow, draw_tree_overflow_closing,
@@ -62,6 +64,9 @@ use workspace::top_bar::{draw_top_bar, draw_window_controls};
 pub(crate) fn area_line() -> f32 {
     fields::AREA_LINE
 }
+
+/// 新的结果还没有到达时，上一次的结果（搜索对话框的各处匹配、重新读取的日志）的不透明度。
+const STALE_ALPHA: f32 = 0.45;
 
 /// 返回本帧的底色矩形：侧栏、顶栏、编辑区的底色，由 [`draw`] 最先绘制。
 ///

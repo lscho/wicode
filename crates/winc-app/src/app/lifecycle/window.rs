@@ -402,13 +402,9 @@ impl App {
         } else {
             ISLAND_MARGIN
         };
-        let rows = match (
-            self.bars.find.open && self.editor.active.is_some(),
-            self.bars.find.replace_open,
-        ) {
-            (false, _) => 0,
-            (true, false) => 1,
-            (true, true) => 2,
+        let rows = match self.bars.find.open && self.editor.active.is_some() {
+            true => self.bars.find.row_heights(),
+            false => (0.0, 0.0),
         };
         // ⌘P 面板高度随结果数变化：至少一行（显示「正在整理文件…」「没有匹配」），最多
         // `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。

@@ -214,6 +214,7 @@ impl SettingsPage {
                         S::StickyScroll,
                         S::UnsavedChanges,
                         S::InlineDiagnostics,
+                        S::HoverAbove,
                     ],
                 ),
                 group(
@@ -308,10 +309,12 @@ impl SettingsPage {
                     t!("settings-group-preview"),
                     vec![
                         S::TextWidth,
+                        S::MarkdownFitTables,
                         S::SplitPreviewPosition,
                         S::MarkdownLineNumbers,
                         S::MarkdownStrictBreaks,
                         S::MarkdownOutline,
+                        S::MarkdownNumberHeadings,
                         S::MarkdownDrag,
                         S::RemoteImages,
                     ],
@@ -607,6 +610,7 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::UnsavedChanges | S::InlineDiagnostics | S::ColorDecorators => SettingsPage::Editor,
+            S::HoverAbove => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick | S::NewFileOnDoubleClick => {
@@ -631,9 +635,11 @@ impl Setting {
             S::MarkdownFont
             | S::MarkdownSize
             | S::TextWidth
+            | S::MarkdownFitTables
             | S::MarkdownLineNumbers
             | S::MarkdownStrictBreaks
             | S::MarkdownOutline
+            | S::MarkdownNumberHeadings
             | S::MarkdownDrag => SettingsPage::Markdown,
             S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
                 SettingsPage::Markdown

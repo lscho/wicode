@@ -41,6 +41,7 @@ pub(crate) mod laid;
 pub(crate) mod links;
 mod live;
 mod live_caret;
+mod numbers;
 mod paste;
 pub(crate) mod resize;
 mod rule;
@@ -170,6 +171,8 @@ pub(crate) struct MarkdownPreview {
     /// `parsed` 的序号：每次换上新的解析结果或就地重新解析其中的块都加 1，排版据此判断结果
     /// 是否变了（见 [`laid::Laid::source`]）。
     pub(crate) parse_serial: usize,
+    /// 标题编号和它所依据的解析结果的序号，见 [`App::heading_numbers`]。
+    numbers: Option<(usize, Arc<markdown::numbers::HeadingNumbers>)>,
     /// LaTeX 原文各行在转换出的 Markdown 中的位置；Markdown 为 `None`。
     pub lines: Option<Arc<LineMap>>,
     /// 最新解析过的文档版本号（`revision`）。
@@ -417,6 +420,7 @@ impl Default for MarkdownPreview {
             doc: None,
             parsed: None,
             parse_serial: 0,
+            numbers: None,
             lines: None,
             checked: None,
             pending: None,
@@ -547,6 +551,7 @@ impl MarkdownPreview {
         self.doc = doc;
         self.parsed = None;
         self.parse_serial = self.parse_serial.wrapping_add(1);
+        self.numbers = None;
         self.lines = None;
         self.checked = None;
         self.pending = None;

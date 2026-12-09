@@ -323,7 +323,6 @@ pub(crate) struct AgentState {
     turn_review: Option<undo::TurnReview>,
     log_read: Option<logs::ReadRequest>,
     model_loading: Option<model_loading::Loading>,
-    pub(in crate::app) remote_task: Option<TaskTarget>,
 }
 
 impl Default for AgentState {
@@ -342,7 +341,6 @@ impl Default for AgentState {
             turn_review: None,
             log_read: None,
             model_loading: None,
-            remote_task: None,
         }
     }
 }

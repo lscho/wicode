@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod providers;
+
 #[test]
 fn whitespace_modes_round_trip() {
     for (value, mode) in [
@@ -529,6 +531,7 @@ fn round_trips_through_json() {
         editor_rulers: vec![80, 120],
         render_line_endings: Some(true),
         inline_diagnostics: Some(true),
+        hover_above: Some(true),
         color_decorators: Some(false),
         cursor_style: Some(CursorStyle::Underline),
         cursor_blinking: Some(false),
@@ -587,12 +590,14 @@ fn round_trips_through_json() {
         language: Some(LocaleChoice::Fixed(winc_i18n::Locale::EnUs)),
         markdown_remote_images: Some(false),
         markdown_text_width: Some(TextWidth::Wide),
+        markdown_fit_tables: Some(true),
         split_preview_position: Some(SplitPosition::Top),
         markdown_font: Some("LXGW Neo XiHei".to_string()),
         markdown_size: Some(14.0),
         markdown_line_numbers: Some(false),
         markdown_strict_breaks: Some(true),
         markdown_outline: Some(false),
+        markdown_number_headings: Some(true),
         markdown_drag: Some(true),
         markdown_shortcuts: Some(false),
         markdown_focus: Some(true),
@@ -688,6 +693,11 @@ fn round_trips_through_json() {
                     shell: Some("/bin/zsh".to_owned()),
                     env: BTreeMap::from([("PATH".to_owned(), "/opt/x/bin:$PATH".to_owned())]),
                     server_dir: Some("/scratch/winc".to_owned()),
+                    forward_ports: vec![ForwardPort {
+                        host: "db.internal".to_owned(),
+                        port: 5432,
+                        local: Some(15432),
+                    }],
                 },
             ),
             ("devbox".to_owned(), RemoteHost::default()),
@@ -1380,94 +1390,6 @@ fn context_windows_follow_the_selected_service_model_and_manual_override() {
     );
 }
 
-#[test]
-fn providers_and_thinking_round_trip() {
-    let text = r#"{"ai":{
-        "provider":"B",
-        "providers":[
-            {"name":"A","protocol":"messages","baseUrl":"https://a.example/v1","apiKey":"ka",
-             "models":["m1","m2"],"model":"m1","thinking":"high",
-             "importedEfforts":{"m2":"provider-specific"}},
-            {"name":"B","protocol":"chatCompletions","baseUrl":"https://b.example/v1","models":["x"]}
-        ]}}"#;
-    let (config, problems) = Config::parse(text);
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(config.ai_provider.as_deref(), Some("B"));
-    assert_eq!(config.ai_providers.len(), 2);
-    let a = &config.ai_providers[0];
-    assert_eq!(a.name, "A");
-    assert_eq!(a.protocol, AiProtocol::Messages);
-    assert_eq!(a.models, ["m1", "m2"]);
-    assert_eq!(a.thinking, Some(ThinkingLevel::High));
-
-    let written = config.to_json();
-    let (again, problems) = Config::parse(&written);
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(again.ai_providers, config.ai_providers);
-    assert_eq!(again.ai_provider, config.ai_provider);
-    let mut again = again;
-    again.ai_providers[0].select_model(Some("m2".to_owned()));
-    assert_eq!(
-        again.ai_named_service("A").unwrap().imported_effort(),
-        Some("provider-specific")
-    );
-    again.ai_providers[0].select_thinking(ThinkingLevel::Default);
-    assert_eq!(again.ai_named_service("A").unwrap().imported_effort(), None);
-}
-
-#[test]
-fn project_channel_saves_merge_and_keep_manual_model_capabilities() {
-    let dir = std::env::temp_dir().join(format!("winc-config-ai-{}", std::process::id()));
-    let path = dir.join("config.json");
-    let _ = std::fs::remove_dir_all(&dir);
-    let (base, problems) = Config::parse(
-        r#"{
-        "ai": {
-            "provider":"One",
-            "providers":[
-                {"name":"One","model":"gpt-5.4","thinking":"off"},
-                {"name":"Two","protocol":"messages","model":"internal",
-                 "modelThinking":{"internal":"budget: off,high=12288"},
-                 "modelEfforts":{"internal":"high"}}
-            ]
-        }
-    }"#,
-    );
-    assert!(problems.is_empty(), "{problems:?}");
-    base.save_to(&path, &Config::default()).unwrap();
-    let a = dir.join("a");
-    let b = dir.join("b");
-    let mut first = base.clone();
-    first
-        .ai_project_providers
-        .insert(a.to_str().unwrap().to_owned(), "One".into());
-    first.save_to(&path, &base).unwrap();
-    let mut second = base.clone();
-    second
-        .ai_project_providers
-        .insert(b.to_str().unwrap().to_owned(), "Two".into());
-    let saved = second.save_to(&path, &base).unwrap().config;
-    assert_eq!(
-        saved
-            .ai_project_service(Some(&a))
-            .unwrap()
-            .thinking_request(),
-        None
-    );
-    assert_eq!(
-        saved
-            .ai_project_service(Some(&b))
-            .unwrap()
-            .thinking_request(),
-        Some(ThinkingRequest::Budget(Some(12288))),
-    );
-    assert_eq!(saved.ai_project_providers.len(), 2);
-    let mut edited = saved.clone();
-    edited.ai_providers.remove(1);
-    assert!(edited.ai_project_service(Some(&b)).is_none());
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// `remote.hosts` 中写错的主机、重复的主机、不认识的键和不可用的变量名各报告一次，其余仍然读入。
 #[test]
 fn remote_hosts_report_each_mistake_and_keep_the_rest() {
@@ -1483,4 +1405,32 @@ fn remote_hosts_report_each_mistake_and_keep_the_rest() {
     assert_eq!(host.shell.as_deref(), Some("/bin/zsh"));
     assert_eq!(host.env.keys().collect::<Vec<_>>(), ["JAVA_HOME"]);
     assert_eq!(config.remote_hosts.len(), 1);
+}
+
+/// 转发的端口写法：端口、主机加端口、方括号中的 IPv6 地址；不合法的写法认不出，且不能含可以
+/// 改变 `-L` 参数的字符。
+#[test]
+fn forwarded_ports_are_parsed_from_their_remote_side() {
+    let parsed = |text: &str| ForwardPort::parse(text).map(|p| (p.host, p.port));
+    assert_eq!(parsed("5173"), Some(("localhost".into(), 5173)));
+    assert_eq!(
+        parsed(" db.internal:5432 "),
+        Some(("db.internal".into(), 5432))
+    );
+    assert_eq!(parsed("[::1]:80"), Some(("::1".into(), 80)));
+    for bad in [
+        "",
+        "0",
+        "65536",
+        "::1:80",
+        "a b:1",
+        "a/b:1",
+        "me@host:1",
+        "host:",
+        ":80",
+    ] {
+        assert_eq!(parsed(bad), None, "{bad:?}");
+    }
+    assert_eq!(ForwardPort::parse("[::1]:80").unwrap().remote(), "[::1]:80");
+    assert_eq!(ForwardPort::parse("localhost:80").unwrap().remote(), "80");
 }

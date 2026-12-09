@@ -7,9 +7,10 @@
 
 use std::collections::HashSet;
 
+use winc_config::{Json, LspServer};
 use winc_core::Lines;
 use winc_editor::shell::{LspCheck, VersionCheck};
-use winc_lsp::{SERVERS, Server};
+use winc_lsp::{SERVERS, Server, settings_section};
 use winc_syntax::Language;
 
 use crate::app::Focus;
@@ -408,8 +409,11 @@ impl App {
         })
     }
 
-    /// 在配置文件中编辑语言 `id` 第 `slot` 个服务器的设置：还没有这一项时先写入一个空的，再打开
-    /// 配置文件，选中这个服务器的名字。
+    /// 在配置文件中编辑语言 `id` 第 `slot` 个服务器的设置，再打开配置文件。
+    ///
+    /// 已有这一项时选中这个服务器的名字。还没有时先写入只含 `settings` 的一项：内置服务器有
+    /// 设置节（[`Server::section`]）时写成 `{"settings": {"<设置节>": {}}}`，否则写成
+    /// `{"settings": {}}`，光标放在最内层的 `{}` 之间，可以直接填写服务器的选项。
     fn settings_edit_lsp_server(&mut self, id: &'static str, slot: usize) {
         let (Some(name), Some(path)) = (
             self.lsp_server_name(id, slot),
@@ -417,10 +421,19 @@ impl App {
         ) else {
             return;
         };
-        if !self.config.lsp_servers.contains_key(&name) {
-            self.config
-                .lsp_servers
-                .insert(name.clone(), Default::default());
+        let section = settings_section(&name);
+        let created = !self.config.lsp_servers.contains_key(&name);
+        if created {
+            let empty = || Json::Object(Default::default());
+            let settings = match section {
+                Some(section) => Json::object([(section, empty())]),
+                None => empty(),
+            };
+            let server = LspServer {
+                settings: Some(settings),
+                ..Default::default()
+            };
+            self.config.lsp_servers.insert(name.clone(), server);
             self.save_config();
         }
         self.close_settings();
@@ -430,13 +443,25 @@ impl App {
             };
             let text = doc.text().substring(0, doc.text().end_pos());
             let key = format!("\"{name}\"");
-            let found = ["\"lsp\"", "\"servers\"", key.as_str()]
-                .iter()
+            let section = section.map(|section| format!("\"{section}\""));
+            let mut words = vec!["\"lsp\"", "\"servers\"", key.as_str()];
+            if created {
+                words.push("\"settings\"");
+                words.extend(section.as_deref());
+                words.push("{");
+            }
+            let found = (words.iter())
                 .try_fold(0, |from, word| text[from..].find(word).map(|at| from + at));
             if let Some(at) = found {
+                // 新写入的一项把光标放在 `{` 之后，已有的一项选中服务器的名字。
+                let (at, len) = if created {
+                    (at + 1, 0)
+                } else {
+                    (at, key.chars().count())
+                };
                 let start = text[..at].chars().count();
                 let (line, col) = doc.text().pos_to_line_col(start);
-                app.go_to(line, col, key.chars().count());
+                app.go_to(line, col, len);
             }
         });
     }

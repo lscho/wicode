@@ -101,6 +101,7 @@ impl App {
             GoToSymbol => self.open_symbols(),
             GoToLine => self.open_goto(),
             GoToDefinition => self.go_to_definition(),
+            GoToImplementation => self.go_to_implementation(),
             OpenLink => self.open_caret_link(),
             FindReferences => self.find_references(),
             GoBack => self.navigate_history(false),
@@ -127,6 +128,7 @@ impl App {
             OpenProject => self.pick(Pick::OpenProject),
             RemoteConnect => self.open_remote_picker(),
             RemoteDisconnect => self.remote_disconnect(),
+            RemoteForwardPort => self.open_forward_port_dialog(),
             OpenRecent => self.open_recent_folders(),
             ClearRecent => self.ask_clear_recent(),
             OpenRecentFile => self.open_recent_files(),
@@ -326,6 +328,10 @@ impl App {
                     Command::WholeLineEnd { extend }
                 });
             }
+            CursorParagraphUp => self.run_key_command(Command::ParagraphUp { extend: false }),
+            CursorParagraphDown => self.run_key_command(Command::ParagraphDown { extend: false }),
+            SelectParagraphUp => self.run_key_command(Command::ParagraphUp { extend: true }),
+            SelectParagraphDown => self.run_key_command(Command::ParagraphDown { extend: true }),
             DeleteLeft => self.press_editor_key(NamedKey::Backspace),
             DeleteRight => self.press_editor_key(NamedKey::Delete),
             DeleteAllRight => editing(self, Command::DeleteToLineEnd),
@@ -888,6 +894,8 @@ impl App {
             }
             // 没有支持代码操作的服务器时不可用：IDEA 方案中同一个键 `⌥↩` 选中全部匹配。
             Action::LspCodeActions if !self.lsp_code_actions_available() => return false,
+            // 没有支持查找实现的服务器时不可用，命令面板中不列出。
+            Action::GoToImplementation if !self.lsp_implementation_available() => return false,
             // Git 面板中的日志获得焦点时，编辑、查找文字的命令不作用于编辑区的文档；复制和查找
             // 按日志处理（复制提交号、筛选），日志自己的命令照常执行。
             _ if self.focus == Focus::GitPanel
@@ -969,6 +977,8 @@ impl App {
             {
                 return false;
             }
+            // 转发端口要用到打开的目录所在主机的连接。
+            Action::RemoteForwardPort if self.port_host().is_none() => return false,
             // 模块已经启用时没有要启用的；启用后内置终端的各条命令列出。
             Action::EnableTerminal if self.terminal_enabled() => return false,
             Action::ToggleAgent if !self.agent_enabled() => return false,

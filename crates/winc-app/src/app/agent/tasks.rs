@@ -186,25 +186,29 @@ impl App {
     }
 
     pub(crate) fn show_agent_task(&mut self, target: TaskTarget) {
-        if self.session_path() == target.project.as_deref() {
-            self.attach_agent_task(target);
-        } else if target
+        if target
             .project
             .as_deref()
             .is_some_and(winc_backend::is_remote)
         {
-            self.connect_agent_task(target);
+            self.notify(crate::app::NoticeKind::Warning, t!("agent-local-only"));
+        } else if self.session_path() == target.project.as_deref() {
+            self.attach_agent_task(target);
         } else {
             self.switch_to_agent_task(target);
         }
     }
 
-    pub(in crate::app) fn switch_to_agent_task(&mut self, target: TaskTarget) {
+    fn switch_to_agent_task(&mut self, target: TaskTarget) {
         if let Some(project) = target.project.as_deref() {
             let Some((root, _)) = self.folder_target(project) else {
                 return;
             };
-            if !winc_backend::is_remote(&root) && !root.is_dir() {
+            if winc_backend::is_remote(&root) {
+                self.notify(crate::app::NoticeKind::Warning, t!("agent-local-only"));
+                return;
+            }
+            if !root.is_dir() {
                 self.notify(
                     crate::app::NoticeKind::Error,
                     t!(
@@ -224,6 +228,10 @@ impl App {
     /// The caller has just created a window or completed its normal save/close flow.
     pub(crate) fn open_agent_task_project(&mut self, target: TaskTarget) {
         if let Some(project) = &target.project {
+            if winc_backend::is_remote(project) {
+                self.notify(crate::app::NoticeKind::Warning, t!("agent-local-only"));
+                return;
+            }
             self.open_folder_now(project);
         } else if self.editor.workspace.is_some() {
             self.close_folder_now();

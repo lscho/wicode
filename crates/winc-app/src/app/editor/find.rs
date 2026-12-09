@@ -812,7 +812,6 @@ fn usable_seed(
 }
 
 /// 查找条的界面状态：是否打开、输入框、只显示匹配行的筛选，以及等待执行的跳转。
-#[derive(Default)]
 pub struct FindBar {
     pub(in crate::app) open: bool,
     pub(in crate::app) replace_open: bool,
@@ -826,7 +825,26 @@ pub struct FindBar {
     pub(crate) input: TextField,
     /// 查找条中的替换输入；内容变化后同步到 `search.replacement`。
     pub(crate) replace_input: TextField,
+    /// 查找、替换输入框的文字折成的行数，查找条两行的高度按它确定（见 `FindBar::row_heights`）。
+    pub(crate) field_lines: (usize, usize),
     /// 查找条由 Vim 的 `/`、`?` 打开时的查找方向和打开时的大小写选项：回车时把查找内容交给
     /// Vim 查找，`Esc` 时放弃（见 `App::vim_open_find`）。
     pub(in crate::app) vim: Option<crate::app::vim::VimFind>,
+}
+
+impl Default for FindBar {
+    fn default() -> Self {
+        Self {
+            open: false,
+            replace_open: false,
+            filter_lines: false,
+            filter_key: None,
+            pending_jump: None,
+            // 查找、替换文字可以含换行符和制表符：粘贴的多行代码保留换行和缩进，跨行查找和替换。
+            input: TextField::multiline().keeping_tabs(),
+            replace_input: TextField::multiline().keeping_tabs(),
+            field_lines: (1, 1),
+            vim: None,
+        }
+    }
 }

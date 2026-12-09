@@ -7,6 +7,7 @@
 //!
 //! 模块关闭时命令不可用，不启动 `ssh`；关闭模块会断开已有的连接。
 
+mod forwards;
 pub(crate) mod hosts;
 pub(crate) mod mounts;
 pub(crate) mod passwords;
@@ -146,6 +147,9 @@ pub(crate) struct RemoteState {
     files: Option<(PathBuf, Vec<crate::cli::Target>)>,
     /// 连接成功后要打开的项目文件，其第一个目录在远端（见 [`App::open_folder`]）。
     pub(in crate::app) project: Option<PathBuf>,
+    /// 连上主机后没能恢复的、为它记住的转发：留在转发菜单里，由用户重试或不再记住。再次连上
+    /// 同一台主机、转发成功或不再记住时移除。
+    pub(in crate::app) unrestored: Vec<(Target, winc_config::ForwardPort)>,
 }
 
 impl Default for RemoteState {
@@ -167,6 +171,7 @@ impl Default for RemoteState {
             visited: HashMap::new(),
             files: None,
             project: None,
+            unrestored: Vec::new(),
         }
     }
 }
@@ -874,15 +879,6 @@ impl App {
         true
     }
 
-    pub(in crate::app) fn connect_agent_task(&mut self, task: crate::app::agent::TaskTarget) {
-        if let Some(project) = task.project.clone() {
-            if self.remote.connecting.is_none() && self.remote_enabled() {
-                self.agent.remote_task = Some(task);
-            }
-            self.reopen_remote(&project);
-        }
-    }
-
     /// 是否为远端主机的窗口：开着远端主机上的目录，或没有目录、正在连接远端主机。
     pub(crate) fn is_remote_window(&self) -> bool {
         match self.editor.root() {
@@ -1035,7 +1031,6 @@ impl App {
             return;
         };
         let files = self.remote.files.take();
-        let agent_task = self.agent.remote_task.take();
         self.end_remote_questions();
         // 取消与完成同时发生时以取消为准：不打开用户已经放弃的目录。
         let aborted = (self.remote.abort.take()).is_some_and(|abort| abort.is_aborted());
@@ -1044,6 +1039,9 @@ impl App {
             other => other,
         };
         self.settle_remote_password(target.as_str(), outcome.is_ok());
+        if outcome.is_ok() && self.remote_enabled() {
+            self.restore_port_forwards(&target);
+        }
         // 连接的提示到此为止；它的按钮已经没有可取消的对象。
         self.dismiss_notice(NoticeKey::Connect);
         // 经对话框连接：失败的原因写在对话框里（用户取消了询问时不写），改了可以再连。
@@ -1093,11 +1091,7 @@ impl App {
                 self.remote.lost = false;
                 let file = project.file.clone();
                 *self.link.shared.remote_project.borrow_mut() = Some(project);
-                if let Some(task) = agent_task.filter(|t| t.project.as_deref() == Some(&file)) {
-                    self.switch_to_agent_task(task);
-                } else {
-                    self.open_folder(&file);
-                }
+                self.open_folder(&file);
                 if let Some((_, files)) = files {
                     self.open_files(&files);
                 }
@@ -1105,9 +1099,7 @@ impl App {
             Ok(reached) if self.remote_enabled() => {
                 let folder = reached.into_folder();
                 self.remote.lost = false;
-                if let Some(task) = agent_task.filter(|t| t.project.as_deref() == Some(&folder)) {
-                    self.switch_to_agent_task(task);
-                } else if self.editor.root() == Some(folder.as_path()) {
+                if self.editor.root() == Some(folder.as_path()) {
                     // 重新连接到已打开的目录：按窗口重新获得焦点处理，重读文件树和文档。
                     self.check_disk();
                 } else {
