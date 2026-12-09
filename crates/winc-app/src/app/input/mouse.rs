@@ -145,6 +145,10 @@ impl App {
         }
         self.update_cursor_icon();
         self.finish_press(button);
+        #[cfg(any(target_os = "linux", test))]
+        if button == MouseButton::Left {
+            self.share_primary_selection();
+        }
     }
 
     /// (`x`, `y`) 处是否盖着浮在编辑区和面板上面的东西：提示框、菜单、表单对话框、设置和命令

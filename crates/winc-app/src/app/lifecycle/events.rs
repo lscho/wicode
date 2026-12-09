@@ -132,6 +132,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
             crate::macos::expose_selection(&window);
         }
+        if let Some(proxy) = self.link.proxy.clone() {
+            self.window.accessibility.attach(event_loop, &window, proxy);
+        }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
         #[cfg(windows)]
@@ -313,6 +316,9 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let Some(window) = &self.window.handle {
+            self.window.accessibility.window_event(window, &event);
+        }
         if matches!(
             event,
             WindowEvent::KeyboardInput { .. }
@@ -555,6 +561,8 @@ impl App {
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
     pub(crate) fn handle_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::AccessibilityRefresh => self.request_redraw(),
+            UserEvent::AccessibilityAction(request) => self.accessibility_action(request),
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),

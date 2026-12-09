@@ -128,6 +128,16 @@ impl HistoryKeyboard {
         self.position().map(|i| self.visible[i].0)
     }
 
+    pub(crate) fn controls(&self) -> impl Iterator<Item = (usize, Option<usize>)> + '_ {
+        self.visible
+            .iter()
+            .map(|(hit, control)| (*hit, control.row))
+    }
+
+    pub(crate) fn focus(&mut self, row: Option<usize>, action: HistoryAction) {
+        self.selected = Some(Control { row, action });
+    }
+
     pub(super) fn shift_rows(&mut self, at: usize, inserted: bool) {
         self.visible.clear();
         if let Some(control) = &mut self.selected

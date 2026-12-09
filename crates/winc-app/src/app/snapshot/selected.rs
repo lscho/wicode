@@ -76,6 +76,41 @@ fn previews_report_their_selected_text() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn chat_lookup_uses_the_rendered_selection_and_valid_utf16_lengths() {
+    use crate::app::agent::{Message, Role};
+    use crate::layout::agent::{TextPoint, TextSelection};
+
+    let project = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    app.open_folder_now(project.path());
+    app.new_agent_editor_chat();
+    app.agent.chat.messages.push(Message {
+        role: Role::Assistant,
+        text: "查询 **词典** 😀\n\n```rust\nlet word = 7;\n```".into(),
+    });
+    paint(&mut app);
+    app.focus = Focus::AgentHistory;
+    let point = |offset| TextPoint {
+        row: 0,
+        block: 0,
+        offset,
+    };
+    app.agent.chat.layout.selection = Some(TextSelection {
+        anchor: point(3),
+        head: point(7),
+    });
+    let (text, utf16) = selected(&app).unwrap();
+    assert_eq!(text, "词典 😀");
+    assert_eq!(utf16, (0, 5));
+    app.share_primary_selection();
+    assert_eq!(app.clipboard.primary.as_deref(), Some("词典 😀"));
+    app.copy_agent_selection();
+    assert_eq!(app.clipboard.copied.as_deref(), Some("词典 😀"));
+    app.focus = Focus::AgentInput;
+    assert_eq!(selected(&app), None);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_terminal_selection_is_read_as_text() {
@@ -135,7 +170,6 @@ fn settled_selections_go_to_the_primary_selection() {
     app.share_primary_selection();
     assert_eq!(app.clipboard.primary, None);
     app.on_mouse_up(winit::event::MouseButton::Left);
-    app.share_primary_selection();
     assert!(
         app.clipboard
             .primary

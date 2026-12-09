@@ -10,6 +10,7 @@ use cpui_render::{Font, Frame, Rect};
 use super::fields::{AREA_LINE, AreaWrap, draw_area_field, wrap_area_field};
 use super::*;
 use crate::app::agent::{AgentMenuKind, AgentPermission, AgentThinking, ContextUsage, DiffKind};
+mod accessibility;
 mod elicitation;
 mod history;
 mod permissions;
@@ -339,6 +340,7 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
         }
         focus_outline(frame, *rect, body, p);
     }
+    accessibility::capture(app, body, top_tab);
 }
 
 fn focus_outline(frame: &mut Frame<'_>, rect: Rect, clip: Rect, palette: &crate::theme::Palette) {

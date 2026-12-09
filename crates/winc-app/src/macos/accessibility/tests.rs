@@ -11,11 +11,15 @@ use crate::macos::tests::method_encoding;
 fn added_methods_match_appkit_and_are_added_once() {
     let flag = format!("{}@:", Bool::ENCODING);
     let range = format!("{}@:", NSRange::ENCODING);
+    let point = format!("@@:{}", CGPoint::ENCODING);
     for (selector, encoding) in [
         (sel!(isAccessibilityElement), flag.as_str()),
         (sel!(accessibilityRole), "@@:"),
         (sel!(accessibilitySelectedText), "@@:"),
         (sel!(accessibilitySelectedTextRange), range.as_str()),
+        (sel!(accessibilityChildren), "@@:"),
+        (sel!(accessibilityFocusedUIElement), "@@:"),
+        (sel!(accessibilityHitTest:), point.as_str()),
     ] {
         assert_eq!(method_encoding(c"NSView", selector, true), encoding);
     }

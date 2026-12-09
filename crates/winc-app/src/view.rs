@@ -106,6 +106,7 @@ fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
 /// 时是前台以外的窗格：合并的冲突只由前台窗格折叠、展开。
 fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
     draw_top_bar(app, frame);
+    app.capture_accessible_tabs();
     if front {
         app.sync_merge_panes();
         draw_editor(app, frame);
@@ -160,6 +161,7 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 绘制顺序为：先绘制底色（[`base`]）和侧栏、顶栏、编辑区、状态栏，再绘制查找条、跳转条、
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
+    app.begin_accessibility_frame(frame.scale());
     // 设置浮层出现、消失的动画期间，下方的窗口和卡片内容不变，用动画开始时保存的快照绘制。
     if settings::draw_cached(app, frame) || settings::draw_scrolling(app, frame) {
         return;
@@ -339,6 +341,7 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
 /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。
 fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
     popup_menu::draw(app, frame);
+    app.capture_accessible_tab_menu();
     alert::draw(app, frame);
 }
 

@@ -2,7 +2,7 @@
 //! 范围（`AXSelectedText`、`AXSelectedTextRange`）。
 //!
 //! 文字由 Winc 自行绘制，`winit` 的内容视图没有实现辅助功能的方法，系统看到的焦点元素是整个窗口。
-//! 本模块给内容视图的类添加四个只读的方法；各窗口的选中内容按内容视图分别保存，由应用在选区
+//! 本模块给内容视图添加辅助功能方法；各窗口的选中内容按内容视图分别保存，由应用在选区
 //! 变化时更新（见 [`publish_selection`]）。只在主线程访问。
 
 use std::cell::RefCell;
@@ -13,6 +13,8 @@ use objc2::runtime::Bool;
 
 use super::files::ns_string;
 use super::*;
+mod chat;
+pub(crate) use chat::ChatAccessibility;
 
 /// 选中文字的取出方式：在系统询问时调用。
 pub type SelectedText = Box<dyn Fn() -> String>;
@@ -81,6 +83,7 @@ fn add_methods(class: &AnyClass) {
             &range_types,
         );
     }
+    chat::add_methods(class);
 }
 
 /// 公开窗口 `window` 中选中的内容：`selected` 是范围（UTF-16 码元的起点和长度）与取出文字的
@@ -114,9 +117,15 @@ extern "C-unwind" fn is_element(_this: *mut AnyObject, _cmd: Sel) -> Bool {
     Bool::YES
 }
 
-/// 实现 `- (NSAccessibilityRole)accessibilityRole`：文本区。
-extern "C-unwind" fn role(_this: *mut AnyObject, _cmd: Sel) -> *mut AnyObject {
-    ns_string(TEXT_AREA_ROLE).map_or(std::ptr::null_mut(), Retained::autorelease_return)
+/// The content view remains a text area while it owns the editor selection.
+extern "C-unwind" fn role(this: *mut AnyObject, _cmd: Sel) -> *mut AnyObject {
+    let selected = SELECTIONS.with_borrow(|selections| selections.contains_key(&(this as usize)));
+    let role = if !selected && chat::attached(this) {
+        "AXGroup"
+    } else {
+        TEXT_AREA_ROLE
+    };
+    ns_string(role).map_or(std::ptr::null_mut(), Retained::autorelease_return)
 }
 
 /// 实现 `- (NSString *)accessibilitySelectedText`：选中的文字；没有选区时为空字符串。

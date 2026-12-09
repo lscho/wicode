@@ -428,7 +428,7 @@ impl App {
                         ..
                     }) = chat.messages.get_mut(row)
                 {
-                    tool.history.group_open = Some(!group.open);
+                    tool.history.group_open = Some(!tool.history.group_open.unwrap_or(group.open));
                     chat.layout.keep_header(row, chat.scroll, chat.scroll_max);
                     self.save_agent_chat();
                 }

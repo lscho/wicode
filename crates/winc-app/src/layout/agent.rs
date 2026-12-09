@@ -12,7 +12,7 @@ pub(crate) use selection::{SelectionCopy, TextPoint, TextSelection};
 mod tables;
 pub(crate) use tables::{TableBar, TableKey};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum HistoryAction {
     Latest,
     PreviousMatch,

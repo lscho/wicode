@@ -945,6 +945,8 @@ impl App {
             (self.frame.frame_log).record(elapsed, refresh, size, reclaimed);
         }
         self.refresh_hover();
+        let covered = self.accessibility_blocked();
+        self.window.accessibility.publish(covered);
         // 命中测试区域随本帧的布局更新；两帧之间的落指与抬手由 `on_touch` 另行同步。
         #[cfg(windows)]
         self.sync_window_input();
@@ -1108,6 +1110,7 @@ fn focus_window(window: &Window) {
 
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
+    pub(crate) accessibility: crate::app::accessibility::Accessibility,
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
@@ -1160,6 +1163,7 @@ pub struct WindowState {
 impl Default for WindowState {
     fn default() -> Self {
         Self {
+            accessibility: Default::default(),
             handle: None,
             controls: false,
             buttons: WindowControls::default(),

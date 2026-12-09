@@ -2,7 +2,7 @@ use super::{HistoryLayout, Section};
 use cpui_render::Rect;
 use winc_typeset::Scroller;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TableKey {
     pub(crate) row: usize,
     pub(crate) block: usize,

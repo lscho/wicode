@@ -11,7 +11,7 @@ pub(crate) struct TextPoint {
     pub(crate) offset: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TextSelection {
     pub(crate) anchor: TextPoint,
     pub(crate) head: TextPoint,
@@ -44,12 +44,16 @@ pub(crate) struct SelectionCopy {
     text: String,
 }
 
-impl SelectionCopy {
-    fn append(&mut self, index: usize, row: &Row) {
-        for (b, section) in row.sections.iter().enumerate() {
-            let Some(range) = self.selection.chars(index, b) else {
-                continue;
-            };
+fn selected_fragments(
+    index: usize,
+    row: &Row,
+    selection: TextSelection,
+) -> impl Iterator<Item = &str> {
+    row.sections
+        .iter()
+        .enumerate()
+        .filter_map(move |(block, section)| {
+            let range = selection.chars(index, block)?;
             let byte = |offset| match offset {
                 0 => 0,
                 usize::MAX => section.text.len(),
@@ -60,14 +64,15 @@ impl SelectionCopy {
                     .map_or(section.text.len(), |(b, _)| b),
             };
             let (start, end) = (byte(range.start), byte(range.end));
-            if start < end {
-                if !self.text.is_empty() && !self.text.ends_with('\n') {
-                    self.text.push('\n');
-                }
-                self.text.push_str(&section.text[start..end]);
-            }
-        }
+            (start < end).then(|| &section.text[start..end])
+        })
+}
+
+fn append_fragment(text: &mut String, fragment: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
     }
+    text.push_str(fragment);
 }
 
 impl HistoryLayout {
@@ -196,6 +201,30 @@ impl HistoryLayout {
         self.advance_copy(|_, _| None)
     }
 
+    /// A local lookup needs a short, fully laid out selection. Read the same
+    /// text as Copy without loading any offscreen Markdown or command archives.
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    pub(crate) fn selection_excerpt(&self, selection: TextSelection) -> Option<String> {
+        let start = selection.anchor.row.min(selection.head.row);
+        let end = selection.anchor.row.max(selection.head.row);
+        if end - start >= 32 {
+            return None;
+        }
+        let mut text = String::new();
+        for i in start..=end {
+            if self.groups.at(i).is_some_and(|group| !group.open) {
+                continue;
+            }
+            for fragment in selected_fragments(i, self.rows.get(&i)?, selection) {
+                if text.len() + fragment.len() + 1 > 8192 {
+                    return None;
+                }
+                append_fragment(&mut text, fragment);
+            }
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
     /// Visible selections copy immediately. A large selection is typeset in small
     /// batches on subsequent frames. Offscreen drawing items are discarded per row.
     pub(crate) fn advance_copy(
@@ -218,7 +247,9 @@ impl HistoryLayout {
                 temp = missing(i, group)?;
                 &temp
             };
-            job.append(i, row);
+            for fragment in selected_fragments(i, row, job.selection) {
+                append_fragment(&mut job.text, fragment);
+            }
             job.remaining.start += 1;
             if !job.remaining.is_empty() && started.elapsed() >= std::time::Duration::from_millis(5)
             {

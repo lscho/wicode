@@ -59,11 +59,10 @@ fn dragging_between_styled_messages_copies_rendered_unicode_and_code_in_both_dir
         app.on_mouse_move(to.0, to.1);
         app.on_mouse_up(MouseButton::Left);
         assert_eq!(app.focus, Focus::AgentHistory);
+        let text = "选中中文 与 inline。\nfn run() {\n    build();";
+        assert_eq!(app.clipboard.primary.as_deref(), Some(text));
         assert!(app.run_action(Action::Copy));
-        assert_eq!(
-            app.clipboard_text().as_deref(),
-            Some("选中中文 与 inline。\nfn run() {\n    build();")
-        );
+        assert_eq!(app.clipboard_text().as_deref(), Some(text));
         assert_eq!(app.agent.chat.input.text(), "保留输入草稿");
     }
     shoot_if_asked(&mut app, "agent-text-selection");

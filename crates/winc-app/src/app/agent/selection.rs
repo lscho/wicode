@@ -263,17 +263,21 @@ impl App {
         else {
             return;
         };
-        let Some(bar) = self.hits.agent.tables.iter().find(|b| b.key == *key) else {
+        self.scroll_agent_table_key(*key, left);
+    }
+
+    pub(in crate::app) fn scroll_agent_table_key(&mut self, key: TableKey, left: bool) {
+        let Some(bar) = self.hits.agent.tables.iter().find(|b| b.key == key) else {
             return;
         };
         let max = bar.content - bar.track.w;
         let layout = &mut self.agent.chat.layout;
         let step = self.fonts.ui * if left { -3.0 } else { 3.0 };
-        layout.set_table_offset(*key, layout.table_offset(*key, max) + step, max);
+        layout.set_table_offset(key, layout.table_offset(key, max) + step, max);
         self.request_redraw();
     }
 
-    fn scroll_agent_history_key(&mut self, key: NamedKey) {
+    pub(in crate::app) fn scroll_agent_history_key(&mut self, key: NamedKey) {
         let page = (self.hits.agent.list.h * 0.84).max(1.0);
         let line = self.fonts.ui * 1.6;
         let chat = &mut self.agent.chat;

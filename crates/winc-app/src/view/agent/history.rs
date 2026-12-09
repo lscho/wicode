@@ -22,7 +22,7 @@ use crate::layout::agent::{
     ToolGroup, column,
 };
 use crate::theme::{PROSE_FONT, Palette};
-mod groups;
+pub(super) mod groups;
 mod search;
 
 impl HistoryAction {

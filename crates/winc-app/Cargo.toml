@@ -41,6 +41,7 @@ cap-std = "3"
 http = "1"
 base64ct = { version = "1.8", features = ["alloc"] }
 getrandom = "0.4"
+accesskit = "0.25"
 
 # 全局分配器（large_alloc.rs，仅 macOS）的 mmap、munmap，测量（bench.rs）的 getrusage。
 [target.'cfg(unix)'.dependencies]
@@ -48,6 +49,8 @@ libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+accesskit_macos = "0.27"
+accesskit-foundation = { package = "objc2-foundation", version = "0.2", default-features = false, features = ["NSGeometry"] }
 # 打开、保存面板的完成回调是 Objective-C block。
 block2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "objc2"] }
@@ -119,6 +122,7 @@ windows-sys = { workspace = true, features = [
 # 应用内更新（以 AppImage 运行或由安装包安装时，见 updates.rs）：核对更新包的 Ed25519 签名（与
 # macOS 的 Sparkle 同一把密钥），读 appcast。网络请求交给系统的 curl、wget，不带 TLS 实现。
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+accesskit_winit = "0.34"
 arboard = { workspace = true, features = ["image-data"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 

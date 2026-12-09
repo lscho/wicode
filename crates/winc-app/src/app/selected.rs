@@ -1,9 +1,11 @@
-//! 公开给其他程序的选中内容：编辑区（含可编辑的预览）中的主选区，只读的预览与终端中选中的文字，
-//! 供划词、翻译、读屏等工具读取；输入框中的文字不公开。macOS 上经辅助功能接口公开，Linux 上写入
+//! 公开给其他程序的选中内容：编辑区、预览、对话历史与终端中的选区，
+//! 供划词与翻译等工具读取。macOS 上经辅助功能接口公开，Linux 上写入
 //! PRIMARY 选区。
 //!
 //! 每帧比较选区的标识（[`Picked`]），变化时才取出选中的内容；文档中的选区只保存原文的快照，
 //! 文字在需要时取出，长度上限与复制相同（[`COPY_LIMIT`]）。
+
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ropey::Rope;
 use winc_editor::{COPY_LIMIT, DocumentId};
@@ -12,6 +14,7 @@ use winc_editor::{COPY_LIMIT, DocumentId};
 use crate::app::Drag;
 use crate::app::terminal::Point;
 use crate::app::{App, Focus};
+use crate::layout::agent::TextSelection;
 
 /// 大文件中公开的选区最多的字节数（64 KiB）。
 ///
@@ -84,6 +87,8 @@ pub(in crate::app) enum Picked {
     },
     /// 终端标签 `id` 中的选区。
     Terminal { id: u16, from: Point, to: Point },
+    /// A short selection in the rendered Agent transcript, keyed by chat and block content.
+    History { selection: TextSelection, key: u64 },
 }
 
 impl App {
@@ -119,8 +124,33 @@ impl App {
                     None => Picked::Nothing,
                 }
             }
+            Focus::AgentHistory => self.history_selection().unwrap_or(Picked::Nothing),
             _ => Picked::Nothing,
         }
+    }
+
+    fn history_selection(&self) -> Option<Picked> {
+        let chat = &self.agent.chat;
+        let selection = chat.layout.selection?;
+        if !self.agent_tab_shown()
+            || selection.anchor == selection.head
+            || chat.layout.keyboard.hit().is_some()
+        {
+            return None;
+        }
+        let mut key = DefaultHasher::new();
+        chat.session_id().hash(&mut key);
+        let from = selection.anchor.row.min(selection.head.row);
+        let to = selection.anchor.row.max(selection.head.row);
+        chat.layout.rows.get(&from)?;
+        chat.layout.rows.get(&to)?;
+        for (&index, row) in chat.layout.rows.range(from..=to) {
+            (index, row.key).hash(&mut key);
+        }
+        Some(Picked::History {
+            selection,
+            key: key.finish(),
+        })
     }
 
     /// 返回 `picked`（见 [`App::picked_selection`]）所指的选中内容；没有选区或取不到时返回
@@ -155,6 +185,12 @@ impl App {
                 let text = self.terminal.tab()?.selected_text_lossy()?;
                 Some(Selected::copied(text))
             }
+            Picked::History { selection, .. } => self
+                .agent
+                .chat
+                .layout
+                .selection_excerpt(selection)
+                .map(Selected::copied),
         }
     }
 }

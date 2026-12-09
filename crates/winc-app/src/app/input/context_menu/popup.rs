@@ -582,7 +582,7 @@ impl App {
     /// 选中编号为 `tag` 的命令：关掉菜单，执行它。
     ///
     /// 菜单由 [`App::run_menu_command`] 取走，命令接着弹出的菜单（如「查看问题」）留着。
-    fn choose_popup(&mut self, tag: isize) {
+    pub(in crate::app) fn choose_popup(&mut self, tag: isize) {
         let command = self
             .overlays
             .context_menu

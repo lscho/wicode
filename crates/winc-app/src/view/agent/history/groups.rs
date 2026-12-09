@@ -16,7 +16,7 @@ pub(super) fn label(kind: StepKind, count: usize) -> String {
     }
 }
 
-pub(super) fn title(group: ToolGroup) -> String {
+pub(in crate::view::agent) fn title(group: ToolGroup) -> String {
     group
         .steps()
         .map(|(kind, n)| label(kind, n))
