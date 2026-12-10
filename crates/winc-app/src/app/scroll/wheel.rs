@@ -209,8 +209,10 @@ impl App {
             }
             MouseScrollDelta::PixelDelta(p) => (p.x as f32 / scale, p.y as f32 / scale),
         };
+        let origin = self.pointer.mouse;
+        let uncovered = !self.overlay_covers(origin.0, origin.1);
         // 鼠标位于全屏查看的图上时，滚动用于平移或缩放图，不再传给被遮住的预览。
-        if self.diagram_view_wheel(dx, dy) {
+        if uncovered && self.diagram_view_wheel(dx, dy) {
             self.pace_wheel_frame();
             return;
         }
@@ -229,8 +231,8 @@ impl App {
         }
         let (dx, dy) = axis.keep(dx, dy);
 
-        let origin = self.pointer.mouse;
-        if self.agent.menu.is_some()
+        if uncovered
+            && self.agent.menu.is_some()
             && self
                 .hits
                 .agent
@@ -249,9 +251,9 @@ impl App {
             }
             return;
         }
-        if self.agent_tab_shown()
+        if uncovered
+            && self.agent_tab_shown()
             && self.agent_hits_current()
-            && !self.modal_open()
             && self.hits.agent.list.contains(origin.0, origin.1)
         {
             let horizontal = if self.wheel_shift(dx, line) { dy } else { dx };

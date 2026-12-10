@@ -59,6 +59,46 @@ fn settings_is_a_modal_over_the_whole_window() {
 }
 
 #[test]
+fn scrolling_settings_over_an_agent_tab_leaves_the_chat_in_place() {
+    use crate::app::agent::{Message, Role};
+    use crate::keymap::Action;
+    use winit::dpi::PhysicalPosition;
+    use winit::event::{MouseScrollDelta, TouchPhase};
+
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    app.store.state_path = Some(state.path().join("state.json"));
+    app.open_folder_now(project.path());
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent.chat.messages.extend((0..80).map(|i| Message {
+        role: Role::Assistant,
+        text: format!("Saved reply {i}").into(),
+    }));
+    paint(&mut app);
+    app.agent.chat.scroll = app.agent.chat.scroll_max / 2.0;
+
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Editor);
+    paint(&mut app);
+    let layout = app.settings_layout();
+    let common = layout.body.intersect(app.hits.agent.list);
+    assert!(layout.max_scroll() > 90.0 && common.w > 0.0 && common.h > 0.0);
+    app.on_mouse_move(common.x + common.w / 2.0, common.y + common.h / 2.0);
+    let chat_scroll = app.agent.chat.scroll;
+    assert!(chat_scroll > 0.0);
+    app.on_wheel_event(
+        MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -80.0)),
+        TouchPhase::Started,
+    );
+    assert!(app.settings.scroll > 0.0);
+    let scrolled = app.settings.scroll;
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
+    assert!(app.settings.scroll > scrolled);
+    assert_eq!(app.agent.chat.scroll, chat_scroll);
+}
+
+#[test]
 fn settings_keyboard_walks_every_item_and_adjusts() {
     let dir = search_folder("settings-keys");
     let mut app = app_with(&dir, false);

@@ -111,11 +111,6 @@ impl App {
                 ScrollTarget::Dialog
             };
         }
-        let x = if self.in_merge_pane(x, y) {
-            l.text.x
-        } else {
-            x
-        };
         if self.settings.open {
             let layout = self.settings_layout();
             return if layout.nav_body.contains(x, y) {
@@ -126,6 +121,11 @@ impl App {
                 ScrollTarget::Blocked
             };
         }
+        let x = if self.in_merge_pane(x, y) {
+            l.text.x
+        } else {
+            x
+        };
         if !self.overlays.picker.open
             && self
                 .terminal_find_bar()
@@ -245,7 +245,7 @@ impl App {
             });
         }
         // 补全列表浮在编辑区之上，滚轮落在列表上时滚动列表。
-        if self.scroll_suggest(origin, dy) {
+        if !self.overlay_covers(x, y) && self.scroll_suggest(origin, dy) {
             return;
         }
         // 可以横向滚动的区域按住 `Shift` 时改为横向滚动；列表仍按竖直方向滚动。
