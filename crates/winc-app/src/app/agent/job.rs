@@ -48,7 +48,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         cancel,
         steering,
     } = job;
-    delegation.describe_roles(&mut tools);
+    delegation.describe_tools(&mut tools, scope);
     let child = delegation.child();
     let meter = goal.as_ref().map(goals::builtin::Run::meter);
     let mut group =
@@ -410,7 +410,12 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 } else if let Some(r) = receipt {
                     (r.status, r.output.clone())
                 } else if delegation::is_tool(&call.name) {
-                    group.call(&call, files.as_ref().ok().and_then(Option::as_ref), &cancel)
+                    group.call(
+                        &call,
+                        files.as_ref().ok().and_then(Option::as_ref),
+                        &cancel,
+                        &ask,
+                    )
                 } else if mcp::is_tool(&call.name) {
                     external.call(&call, &cancel, &ask, &forward)
                 } else if call.name == "request_user_input" {

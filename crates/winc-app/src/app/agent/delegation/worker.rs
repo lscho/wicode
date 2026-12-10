@@ -187,8 +187,19 @@ pub(super) struct Launch {
 }
 
 impl Launch {
+    pub(super) fn fail(&self, error: &str) {
+        let mut recording = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        recording.fail(error);
+        (self.parent)(AgentEvent::Delegated {
+            call: self.call.clone(),
+            snapshot: recording.state.clone(),
+            control: None,
+        });
+    }
+
     pub(super) fn run(self, job: job::Job) {
         let cancel = job.cancel.clone();
+        let writable = !job.scope.read_only();
         let emit = Arc::new(move |event| {
             if matches!(event, AgentEvent::SymbolQuery(_)) {
                 (self.parent)(event);
@@ -206,6 +217,12 @@ impl Launch {
                 }
             }
         });
-        job::run(job, emit, &|_| Decision::Deny);
+        job::run(job, emit, &|_| {
+            if writable {
+                Decision::Allow
+            } else {
+                Decision::Deny
+            }
+        });
     }
 }

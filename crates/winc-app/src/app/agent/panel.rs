@@ -458,6 +458,11 @@ impl App {
             HistoryAction::ReviewControl(url) => self.apply_review_control(&url),
             HistoryAction::CancelChild(id) => self.cancel_delegated_child(&id),
             HistoryAction::GuideChild(id) => self.guide_delegated_child(&id),
+            HistoryAction::ChildPatch { id, apply } => {
+                if let Err(error) = self.review_child_worktree(&id, apply) {
+                    self.notify(crate::app::NoticeKind::Warning, error);
+                }
+            }
         }
         self.request_redraw();
     }
@@ -916,7 +921,8 @@ impl App {
             .agent
             .chat
             .delegation_context(preserve_turn)
-            .with_roles(child_roles);
+            .with_roles(child_roles)
+            .with_worktrees(self);
         let hooks = if preserve_turn {
             self.agent
                 .chat

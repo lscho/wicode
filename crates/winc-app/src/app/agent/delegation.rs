@@ -1,4 +1,4 @@
-//! Parallel read-only investigations owned by one built-in model run.
+//! Parallel investigations and isolated edits owned by one model run.
 use super::*;
 use crate::app::agent::goals::builtin::Meter;
 use std::collections::VecDeque;
@@ -10,6 +10,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 mod worker;
+mod workspace;
 pub(crate) use snapshot::{Snapshot, Status};
 
 pub(crate) const SPAWN: &str = "spawn_agent";
@@ -20,6 +21,8 @@ pub(crate) const SEND: &str = "send_agent_message";
 pub(crate) const LINK: &str = "winc-delegated:";
 pub(crate) const STOP_LINK: &str = "winc-delegated-stop:";
 pub(crate) const GUIDE_LINK: &str = "winc-delegated-guide:";
+pub(crate) const DIFF_LINK: &str = "winc-delegated-diff:";
+pub(crate) const APPLY_LINK: &str = "winc-delegated-apply:";
 const MAX_ACTIVE: usize = 4;
 const MAX_CHILDREN: usize = 8;
 const MAX_TASK: usize = 8 * 1024;
@@ -35,7 +38,7 @@ pub(in crate::app::agent) fn definitions() -> [ToolDef; 5] {
     [
         (
             SPAWN,
-            "Start an independent read-only investigation in this workspace. Give it a short name and a self-contained task. Up to four children can run at once. Returns the child id immediately.",
+            "Start an independent child task. Give it a short name and a self-contained task. The default is read-only. Up to four children can run at once.",
             r#"{"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"restart":{"type":"boolean","description":"Explicitly start fresh after retrying an interrupted parent turn"}},"required":["task"]}"#,
         ),
         (
@@ -159,6 +162,7 @@ pub(super) struct Saved {
     interrupted_turn: BTreeSet<String>,
     roles: RoleModels,
     memory: String,
+    worktrees: Option<workspace::Settings>,
 }
 
 pub(super) enum Context {
@@ -187,25 +191,39 @@ impl Context {
         self
     }
 
-    pub(super) fn describe_roles(&self, tools: &mut [ToolDef]) {
+    pub(super) fn with_worktrees(mut self, app: &App) -> Self {
+        if let Self::Parent(saved) = &mut self {
+            saved.worktrees = workspace::Settings::from_app(app);
+        }
+        self
+    }
+
+    pub(super) fn describe_tools(&self, tools: &mut [ToolDef], scope: permissions::Scope) {
+        let supports_writes = tools.iter().any(|tool| workspace::mutates(&tool.name));
         if let Self::Parent(saved) = self
-            && !saved.roles.is_empty()
             && let Some(tool) = tools.iter_mut().find(|tool| tool.name == SPAWN)
             && let Json::Object(schema) = &mut tool.schema
             && let Some(Json::Object(properties)) = schema.get_mut("properties")
         {
-            let choices = saved.roles.keys().cloned().map(Json::String).collect();
-            properties.insert(
-                "role".into(),
-                Json::object([
-                    ("type", Json::String("string".into())),
-                    (
-                        "description",
-                        Json::String("Use a configured role model. Omit to use your model.".into()),
-                    ),
-                    ("enum", Json::Array(choices)),
-                ]),
-            );
+            if !saved.roles.is_empty() {
+                let choices = saved.roles.keys().cloned().map(Json::String).collect();
+                properties.insert(
+                    "role".into(),
+                    Json::object([
+                        ("type", Json::String("string".into())),
+                        (
+                            "description",
+                            Json::String(
+                                "Use a configured role model. Omit to use your model.".into(),
+                            ),
+                        ),
+                        ("enum", Json::Array(choices)),
+                    ]),
+                );
+            }
+            if saved.worktrees.is_some() && supports_writes && !scope.read_only() {
+                properties.insert("workspace".into(), workspace::parameter());
+            }
         }
     }
 
@@ -261,6 +279,7 @@ pub(super) struct Group<'a> {
     saved: BTreeMap<String, Arc<Snapshot>>,
     roles: RoleModels,
     memory: String,
+    worktrees: Option<workspace::Settings>,
     interrupted_turn: BTreeSet<String>,
     read: BTreeSet<String>,
     signal: Sender<()>,
@@ -282,12 +301,19 @@ impl<'a> Group<'a> {
             Context::Parent(saved) => saved,
             Context::Child(_) => Saved::default(),
         };
+        let supports_writes = tools.iter().any(|tool| workspace::mutates(&tool.name));
         let tools = tools
             .iter()
             .filter(|tool| {
                 matches!(
                     tool.name.as_ref(),
-                    "read_file" | "list_files" | "search_files" | "inspect_symbol"
+                    "read_file"
+                        | "list_files"
+                        | "search_files"
+                        | "inspect_symbol"
+                        | "write_file"
+                        | "edit_file"
+                        | "run_command"
                 )
             })
             .cloned()
@@ -307,6 +333,7 @@ impl<'a> Group<'a> {
                 .collect(),
             roles: saved.roles,
             memory: saved.memory,
+            worktrees: saved.worktrees.filter(|_| supports_writes),
             interrupted_turn: saved.interrupted_turn,
             read: BTreeSet::new(),
             signal,
@@ -319,10 +346,16 @@ impl<'a> Group<'a> {
         call: &ai::ToolCall,
         files: Option<&Files>,
         cancel: &Cancel,
+        ask: &impl Fn(ApprovalRequest) -> Decision,
     ) -> (ToolStatus, String) {
         let args = ToolArgs::parse(call);
         let result = match call.name.as_str() {
-            SPAWN => self.spawn(call, &args.0, files),
+            SPAWN => {
+                return match self.spawn(call, &args.0, files, cancel, ask) {
+                    Ok(output) => (ToolStatus::Done, output.compact()),
+                    Err(error) => (error.status, error.text),
+                };
+            }
             WAIT => self.wait(&args, cancel),
             CANCEL => self.stop(&text(&args.0, "id"), cancel),
             SEND => self.send(&text(&args.0, "id"), &text(&args.0, "message")),
@@ -356,10 +389,13 @@ impl<'a> Group<'a> {
         call: &ai::ToolCall,
         args: &Json,
         files: Option<&Files>,
-    ) -> Result<Json, String> {
+        cancel: &Cancel,
+        ask: &impl Fn(ApprovalRequest) -> Decision,
+    ) -> Result<Json, workspace::SpawnError> {
+        let worktrees = workspace::requested(args, self.scope, self.worktrees.as_ref())?;
         let task = text(args, "task");
         if task.is_empty() || task.len() > MAX_TASK {
-            return Err(t!("agent-delegation-task").to_owned());
+            return Err(t!("agent-delegation-task").to_owned().into());
         }
         let role = args
             .get("role")
@@ -376,16 +412,20 @@ impl<'a> Group<'a> {
         };
         endpoint.api_key.clone_from(&self.endpoint.api_key);
         if args.get("restart").and_then(Json::as_bool) != Some(true)
-            && let Some(old) = self
-                .interrupted_turn
-                .iter()
-                .rev()
-                .filter_map(|id| self.saved.get(id))
-                .find(|child| {
-                    child.task == task
-                        && child.role.as_deref() == role
-                        && (role.is_none() || child.model.as_deref() == Some(&endpoint.model))
-                })
+            && let Some(old) =
+                self.interrupted_turn
+                    .iter()
+                    .rev()
+                    .filter_map(|id| self.saved.get(id))
+                    .find(|child| {
+                        child.task == task
+                            && child.workspace.is_some() == worktrees.is_some()
+                            && child.workspace.as_ref().is_none_or(|work| {
+                                files.is_some_and(|files| files.root == work.origin)
+                            })
+                            && child.role.as_deref() == role
+                            && (role.is_none() || child.model.as_deref() == Some(&endpoint.model))
+                    })
         {
             let mut reused = (**old).clone();
             reused.reused = true;
@@ -406,7 +446,7 @@ impl<'a> Group<'a> {
                 .count()
                 >= MAX_ACTIVE
         {
-            return Err(t!("agent-delegation-limit").to_owned());
+            return Err(t!("agent-delegation-limit").to_owned().into());
         }
         let requested = text(args, "name");
         let single_line = |s: &str| {
@@ -426,6 +466,11 @@ impl<'a> Group<'a> {
         let mut snapshot = Snapshot::new(id.clone(), name, task);
         snapshot.role = role.map(str::to_owned);
         snapshot.model = Some(endpoint.model.clone());
+        if let Some(worktrees) = worktrees {
+            let workspace = worktrees.plan(&files.root, &id)?;
+            workspace.confirm(call, &snapshot, ask, cancel)?;
+            snapshot.workspace = Some(workspace);
+        }
         let snapshot = Arc::new(snapshot);
         let control = Control::new();
         let current = Arc::new(Mutex::new(worker::Recording::new(snapshot.clone())));
@@ -440,14 +485,30 @@ impl<'a> Group<'a> {
             current: current.clone(),
             signal: self.signal.clone(),
         };
-        let mut instructions = system_prompt(locale(), Some(&files.root), None, &self.tools);
-        memory::append(&mut instructions, &self.memory);
-        instructions.push_str("\nYou are a delegated investigator. Work read-only on this independent task. Return concise findings, evidence and any limits. The parent agent coordinates changes.\n");
-        for (path, guidance) in context::guidance(files, Path::new(".")) {
-            use std::fmt::Write as _;
-            let guidance: String = guidance.chars().take(12000).collect();
-            let _ = writeln!(instructions, "\n{}\n{guidance}", path.display());
-        }
+        let writable = worktrees.zip(snapshot.workspace.as_ref());
+        let prepared = writable
+            .map(|(settings, workspace)| settings.prepare(workspace, self.shell, &control.cancel))
+            .transpose();
+        let isolated = match prepared {
+            Ok(isolated) => isolated,
+            Err(error) => {
+                worker.fail(&error);
+                return Err(error.into());
+            }
+        };
+        let files = isolated.as_ref().map_or(files, |(files, _)| files);
+        let tools = self
+            .tools
+            .iter()
+            .filter(|tool| isolated.is_some() || !workspace::mutates(&tool.name))
+            .cloned()
+            .collect::<Vec<_>>();
+        let instructions = workspace::instructions(files, &tools, &self.memory, isolated.is_some());
+        let scope = if isolated.is_some() {
+            permissions::Scope::new(AgentPermission::WorkspaceWrite, false)
+        } else {
+            self.scope.as_read_only()
+        };
         let (_, steering) = mpsc::channel();
         let job = job::Job {
             endpoint,
@@ -459,9 +520,9 @@ impl<'a> Group<'a> {
             buffers: files.buffers.clone(),
             store: None,
             shell: self.shell.clone(),
-            tools: self.tools.clone(),
+            tools,
             mcp: mcp::Plan::default(),
-            scope: self.scope.as_read_only(),
+            scope,
             receipts: Vec::new(),
             hooks: hooks::Plan::default(),
             goal: None,
@@ -469,9 +530,13 @@ impl<'a> Group<'a> {
             cancel: control.cancel.clone(),
             steering,
         };
+        let reserved = isolated.map(|(_, reservation)| reservation);
         let thread = std::thread::Builder::new()
             .name("winc-agent-child".into())
-            .spawn(move || worker.run(job));
+            .spawn(move || {
+                let _reserved = reserved;
+                worker.run(job);
+            });
         let thread = match thread {
             Ok(thread) => Some(thread),
             Err(error) => {

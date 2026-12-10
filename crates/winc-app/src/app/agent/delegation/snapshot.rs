@@ -66,6 +66,7 @@ pub(crate) struct Snapshot {
     pub(crate) reused: bool,
     pub(crate) activity: String,
     pub(super) answer: String,
+    pub(in crate::app::agent) workspace: Option<workspace::Workspace>,
     entries: Vec<Entry>,
     omitted: bool,
     tokens: usize,
@@ -92,6 +93,7 @@ impl Snapshot {
             reused: false,
             activity: String::new(),
             answer: String::new(),
+            workspace: None,
             entries: Vec::new(),
             omitted: false,
             tokens: 0,
@@ -113,6 +115,10 @@ impl Snapshot {
 
     pub(crate) fn answer(&self) -> &str {
         &self.answer
+    }
+
+    pub(crate) fn has_worktree(&self) -> bool {
+        self.workspace.is_some()
     }
 
     pub(super) fn account(&mut self, count: usize, estimated: bool) {
@@ -173,6 +179,9 @@ impl Snapshot {
         if let Some(model) = &self.model {
             data.push(("model", Json::String(model.clone())));
         }
+        if self.has_worktree() {
+            data.push(("workspace", Json::String("worktree".into())));
+        }
         if self.reused {
             data.push(("reused", Json::Bool(true)));
         }
@@ -187,6 +196,12 @@ impl Snapshot {
             ("summary", self.wire(true)),
             ("task", Json::String(self.task.clone())),
             ("omitted", Json::Bool(self.omitted)),
+            (
+                "workspace",
+                self.workspace
+                    .as_ref()
+                    .map_or(Json::Null, workspace::Workspace::encode),
+            ),
             (
                 "entries",
                 Json::Array(
@@ -221,6 +236,10 @@ impl Snapshot {
             Status::Interrupted
         } else {
             status
+        };
+        state.workspace = match value.get("workspace") {
+            None | Some(Json::Null) => None,
+            Some(value) => Some(workspace::Workspace::decode(value, id)?),
         };
         state.reused = summary.get("reused").and_then(Json::as_bool) == Some(true);
         state.role = summary

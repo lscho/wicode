@@ -8,7 +8,7 @@ mod tests;
 #[derive(Debug)]
 pub(super) enum Outcome {
     Located(ChatWorktree, Option<String>),
-    Patch(ChatWorktree, ChatPatch, Transfer),
+    Patch(PathBuf, ChatWorktree, ChatPatch, Transfer),
     Applied(ChatWorktree, Transfer, Vec<PathBuf>),
     Relocated(PathBuf, bool),
 }
@@ -18,14 +18,39 @@ pub(super) enum Transfer {
     Preview,
     Apply,
     Handoff(ChatCheckout),
+    ChildPreview,
+    ChildApply,
 }
 
 impl Transfer {
     fn destination(self) -> ChatCheckout {
         match self {
             Self::Handoff(to) => to,
-            Self::Apply | Self::Preview => ChatCheckout::Local,
+            Self::Apply | Self::Preview | Self::ChildPreview | Self::ChildApply => {
+                ChatCheckout::Local
+            }
         }
+    }
+
+    fn previews(self) -> bool {
+        matches!(self, Self::Preview | Self::ChildPreview)
+    }
+
+    fn child(self) -> bool {
+        matches!(self, Self::ChildPreview | Self::ChildApply)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ChildPreview {
+    id: String,
+    base: String,
+    tip: String,
+}
+
+impl ChildPreview {
+    fn matches(&self, tree: &ChatWorktree, diff: &ChatPatch) -> bool {
+        self.id == tree.id && self.base == diff.base && self.tip == diff.tip
     }
 }
 
@@ -180,6 +205,17 @@ impl App {
     }
 
     fn chat_checkout_path(&self, project: &Path, id: &str) -> Result<ChatWorktree, String> {
+        let dir = self
+            .agent_checkout_parent(project)?
+            .join(format!("agent-{}", id.replace(['/', '\\'], "-")));
+        let tree = ChatWorktree::at(project, dir, id.to_owned())?;
+        if tree.cwd.to_str().is_none() || tree.checkout.to_str().is_none() {
+            return Err(t!("agent-worktree-path-encoding").to_owned());
+        }
+        Ok(tree)
+    }
+
+    pub(super) fn agent_checkout_parent(&self, project: &Path) -> Result<PathBuf, String> {
         let local =
             git::find_root(project).ok_or_else(|| t!("agent-worktree-needs-git").to_owned())?;
         let main = self
@@ -189,17 +225,11 @@ impl App {
             .map_or(local.as_path(), |w| w.path.as_path());
         // Session IDs already give each checkout a unique name. Retrying after
         // an interrupted creation must locate the very same registration.
-        let dir = git::worktree_parent(
+        Ok(git::worktree_parent(
             &git::worktree_anchor(main),
             self.config.git_worktree_root.as_deref(),
             self.git.home.as_deref(),
-        )
-        .join(format!("agent-{}", id.replace(['/', '\\'], "-")));
-        let tree = ChatWorktree::at(project, dir, id.to_owned())?;
-        if tree.cwd.to_str().is_none() || tree.checkout.to_str().is_none() {
-            return Err(t!("agent-worktree-path-encoding").to_owned());
-        }
-        Ok(tree)
+        ))
     }
 
     pub(super) fn open_agent_worktree(&mut self) -> Result<(), String> {
@@ -275,6 +305,57 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn review_child_worktree(&mut self, id: &str, apply: bool) -> Result<(), String> {
+        if self.agent.chat.running() {
+            return Err(t!("agent-worktree-busy").to_owned());
+        }
+        let workspace = self
+            .agent
+            .chat
+            .messages
+            .iter()
+            .rev()
+            .find_map(|message| {
+                let Role::Tool(tool) = &message.role else {
+                    return None;
+                };
+                let child = tool.history.delegated.as_ref()?;
+                (child.id == id && child.status != delegation::Status::Running)
+                    .then(|| child.workspace.clone())
+                    .flatten()
+            })
+            .ok_or_else(|| t!("agent-delegation-worktree-missing").to_owned())?;
+        let root = self
+            .agent_root()
+            .ok_or_else(|| t!("agent-workspace-needed").to_owned())?;
+        let origin = root.canonicalize().map_err(|error| error.to_string())?;
+        if origin != workspace.origin {
+            return Err(t!(
+                "agent-delegation-worktree-origin",
+                path = workspace.origin.display().to_string()
+            ));
+        }
+        if apply
+            && self
+                .agent
+                .chat
+                .child_preview
+                .as_ref()
+                .is_none_or(|preview| preview.id != id)
+        {
+            return Err(t!("agent-delegation-preview-first").to_owned());
+        }
+        workspace.tree.validate(&origin)?;
+        self.check_saved_agent_files(&workspace.tree.cwd)?;
+        let action = if apply {
+            Transfer::ChildApply
+        } else {
+            Transfer::ChildPreview
+        };
+        self.start_chat_transfer(origin, workspace.tree, action, false);
+        Ok(())
+    }
+
     pub(super) fn handoff_agent_chat(&mut self, destination: ChatCheckout) -> Result<(), String> {
         if self.agent.chat.running() {
             return Err(t!("agent-worktree-busy").to_owned());
@@ -310,12 +391,12 @@ impl App {
         create: bool,
     ) {
         let name = match action {
-            Transfer::Preview => "worktree_diff",
-            Transfer::Apply => "worktree_apply",
+            Transfer::Preview | Transfer::ChildPreview => "worktree_diff",
+            Transfer::Apply | Transfer::ChildApply => "worktree_apply",
             Transfer::Handoff(ChatCheckout::Local) => "handoff_local",
             Transfer::Handoff(ChatCheckout::Worktree) => "handoff_worktree",
         };
-        if action != Transfer::Preview {
+        if !action.previews() {
             let mut guard = HandoffGuard::default();
             guard.observe(&self.editor);
             self.agent.chat.handoff_guard = Some(guard);
@@ -338,7 +419,7 @@ impl App {
                 copy_worktree_files(&git, &project, &tree, None, &globs, cancel)?;
             }
             let diff = git.chat_handoff_patch(&project, &tree, action.destination(), cancel)?;
-            Ok(Outcome::Patch(tree, diff, action))
+            Ok(Outcome::Patch(project, tree, diff, action))
         });
     }
 
@@ -429,12 +510,13 @@ impl App {
 
     pub(in crate::app) fn agent_worktree_ready(&mut self, id: u64) {
         let visible = self.agent.chat.owns_turn(id);
-        let Some((rx, cancel, preview, project)) = self
+        let Some((rx, cancel, preview, child_preview, project)) = self
             .with_agent_turn(id, |chat| {
                 Some((
                     chat.worktree_result.take()?,
                     chat.running.as_ref()?.1.clone(),
                     chat.worktree_preview.clone(),
+                    chat.child_preview.clone(),
                     chat.sessions.root.clone()?,
                 ))
             })
@@ -467,8 +549,16 @@ impl App {
                     t!("agent-worktree-restored", path = path)
                 })
             }
-            Ok(Outcome::Patch(_, diff, action))
-                if action != Transfer::Preview
+            Ok(Outcome::Patch(_, tree, diff, Transfer::ChildApply))
+                if child_preview
+                    .as_ref()
+                    .is_none_or(|preview| !preview.matches(&tree, &diff)) =>
+            {
+                Err(t!("agent-worktree-review-again").to_owned())
+            }
+            Ok(Outcome::Patch(_, _, diff, action))
+                if !action.child()
+                    && !action.previews()
                     && action.destination() == ChatCheckout::Local
                     && preview
                         .as_ref()
@@ -476,15 +566,29 @@ impl App {
             {
                 Err(t!("agent-worktree-review-again").to_owned())
             }
-            Ok(Outcome::Patch(_, diff, Transfer::Apply | Transfer::Preview))
-                if diff.paths.is_empty() =>
+            Ok(Outcome::Patch(_, _, diff, action))
+                if diff.paths.is_empty() && !matches!(action, Transfer::Handoff(_)) =>
             {
-                self.with_agent_turn(id, |chat| chat.worktree_preview = None);
+                self.with_agent_turn(id, |chat| {
+                    if action.child() {
+                        chat.child_preview = None;
+                    } else {
+                        chat.worktree_preview = None;
+                    }
+                });
                 Ok(t!("agent-worktree-clean").to_owned())
             }
-            Ok(Outcome::Patch(_, diff, Transfer::Preview)) => {
+            Ok(Outcome::Patch(_, tree, diff, action)) if action.previews() => {
                 self.with_agent_turn(id, |chat| {
-                    chat.worktree_preview = Some((diff.base.clone(), diff.tip.clone()))
+                    if action.child() {
+                        chat.child_preview = Some(ChildPreview {
+                            id: tree.id,
+                            base: diff.base.clone(),
+                            tip: diff.tip.clone(),
+                        });
+                    } else {
+                        chat.worktree_preview = Some((diff.base.clone(), diff.tip.clone()));
+                    }
                 });
                 if visible {
                     self.show_agent_detail(
@@ -495,7 +599,7 @@ impl App {
                 }
                 Ok(t!("agent-worktree-previewed", count = diff.paths.len()))
             }
-            Ok(Outcome::Patch(tree, diff, action)) => {
+            Ok(Outcome::Patch(project, tree, diff, action)) => {
                 let guard = self
                     .with_agent_turn(id, |chat| chat.handoff_guard.take())
                     .flatten();
@@ -545,7 +649,13 @@ impl App {
                 if let Transfer::Handoff(to) = action {
                     Ok(self.finish_agent_handoff(id, &project, tree, to))
                 } else {
-                    self.with_agent_turn(id, |chat| chat.worktree_preview = None);
+                    self.with_agent_turn(id, |chat| {
+                        if action.child() {
+                            chat.child_preview = None;
+                        } else {
+                            chat.worktree_preview = None;
+                        }
+                    });
                     if self.editor.root() == Some(project.as_path()) {
                         self.git_refresh();
                     }
@@ -598,6 +708,7 @@ impl App {
             chat.worktree = Some(tree);
             chat.checkout = to;
             chat.worktree_preview = None;
+            chat.child_preview = None;
         });
         if self.agent.chat.owns_turn(id) {
             self.refresh_agent_skills();
@@ -609,7 +720,7 @@ impl App {
     }
 }
 
-fn copy_worktree_files(
+pub(super) fn copy_worktree_files(
     git: &Git,
     project: &Path,
     tree: &ChatWorktree,

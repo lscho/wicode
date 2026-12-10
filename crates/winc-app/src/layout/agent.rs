@@ -36,6 +36,10 @@ pub(crate) enum HistoryAction {
     ReviewControl(Arc<str>),
     CancelChild(Arc<str>),
     GuideChild(Arc<str>),
+    ChildPatch {
+        id: Arc<str>,
+        apply: bool,
+    },
     Approval(bool),
     ElicitationCancel,
     FormBack,

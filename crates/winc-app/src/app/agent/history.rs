@@ -259,18 +259,20 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
 
 fn delegated_blocks(child: &delegation::Snapshot, args: &str, result: &str) -> Vec<Block> {
     use winc_i18n::t;
-    let actions = [
-        (t!("agent-child-open"), delegation::LINK),
-        (t!("agent-delegation-guidance"), delegation::GUIDE_LINK),
-        (t!("agent-delegation-stop"), delegation::STOP_LINK),
-    ];
-    let count = if child.status == delegation::Status::Running {
-        3
-    } else {
-        1
-    };
+    let mut actions = vec![(t!("agent-child-open"), delegation::LINK)];
+    if child.status == delegation::Status::Running {
+        actions.extend([
+            (t!("agent-delegation-guidance"), delegation::GUIDE_LINK),
+            (t!("agent-delegation-stop"), delegation::STOP_LINK),
+        ]);
+    } else if child.has_worktree() {
+        actions.extend([
+            (t!("agent-delegation-preview-patch"), delegation::DIFF_LINK),
+            (t!("agent-delegation-apply-patch"), delegation::APPLY_LINK),
+        ]);
+    }
     let mut inline = Inline::default();
-    for (label, prefix) in actions.into_iter().take(count) {
+    for (label, prefix) in actions {
         if !inline.text.is_empty() {
             inline.text.push_str(" · ");
             inline.runs.push(Run {

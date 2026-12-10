@@ -376,6 +376,7 @@ fn interrupted_first_handoff_finds_the_owned_checkout_and_rechecks_the_source() 
     let (turn, _) = app.agent.chat.begin();
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(Ok(Outcome::Patch(
+        project.folder.clone(),
         tree.clone(),
         diff,
         Transfer::Handoff(ChatCheckout::Local),
@@ -498,7 +499,7 @@ fn background_handoff_checks_the_original_window_and_writes_only_the_reviewed_ch
         // The worker has read the patch, but its completion event is still in the queue.
         let (turn, _) = app.agent.chat.begin();
         let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(Ok(Outcome::Patch(tree, diff, Transfer::Apply)))
+        tx.send(Ok(Outcome::Patch(a.clone(), tree, diff, Transfer::Apply)))
             .unwrap();
         app.agent.chat.worktree_result = Some(rx);
         app.agent.chat.handoff_guard = Some(HandoffGuard::default());

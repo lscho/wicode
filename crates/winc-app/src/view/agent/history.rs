@@ -36,6 +36,10 @@ impl HistoryAction {
             Self::GoalDetails => t!("agent-goal-label").to_owned(),
             Self::CancelChild(_) => t!("agent-delegation-stop").to_owned(),
             Self::GuideChild(_) => t!("agent-delegation-guidance").to_owned(),
+            Self::ChildPatch { apply: true, .. } => t!("agent-delegation-apply-patch").to_owned(),
+            Self::ChildPatch { apply: false, .. } => {
+                t!("agent-delegation-preview-patch").to_owned()
+            }
             Self::RetryDetails => app
                 .agent
                 .chat
@@ -604,7 +608,14 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
         tool.history.log.hash(&mut hash);
         tool.history.approved_automatically.hash(&mut hash);
         if let Some(child) = &tool.history.delegated {
-            (child.status, child.reused, &child.activity, child.answer()).hash(&mut hash);
+            (
+                child.status,
+                child.reused,
+                child.has_worktree(),
+                &child.activity,
+                child.answer(),
+            )
+                .hash(&mut hash);
         }
         if !tool.expanded {
             if tool.shows_output_when_collapsed() {
@@ -1095,6 +1106,22 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                                 HistoryAction::CancelChild(Arc::from(id))
                             } else {
                                 HistoryAction::GuideChild(Arc::from(id))
+                            }
+                        } else if let Some((id, apply)) = url
+                            .strip_prefix(delegation::DIFF_LINK)
+                            .map(|id| (id, false))
+                            .or_else(|| {
+                                url.strip_prefix(delegation::APPLY_LINK)
+                                    .map(|id| (id, true))
+                            })
+                        {
+                            if !matches!(&message.role, Role::Tool(tool) if tool.history.delegated.as_ref().is_some_and(|child| child.id == id && child.has_worktree() && child.status != delegation::Status::Running))
+                            {
+                                continue;
+                            }
+                            HistoryAction::ChildPatch {
+                                id: Arc::from(id),
+                                apply,
                             }
                         } else if url.starts_with(crate::app::agent::resources::LINK) {
                             if !crate::app::agent::resources::owns_link(message, url) {

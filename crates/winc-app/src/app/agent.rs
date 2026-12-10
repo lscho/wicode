@@ -365,6 +365,7 @@ pub(crate) struct AgentChat {
     /// An associated worktree can be parked while this same chat runs locally.
     checkout: ChatCheckout,
     worktree_preview: Option<(String, String)>,
+    child_preview: Option<worktree::ChildPreview>,
     worktree_result: Option<std::sync::mpsc::Receiver<Result<worktree::Outcome, String>>>,
     handoff_guard: Option<worktree::HandoffGuard>,
     goal: Option<AgentGoalProgress>,
@@ -473,6 +474,7 @@ impl Default for AgentChat {
             worktree: None,
             checkout: ChatCheckout::Local,
             worktree_preview: None,
+            child_preview: None,
             worktree_result: None,
             handoff_guard: None,
             goal: None,

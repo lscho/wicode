@@ -82,6 +82,274 @@ fn calls(calls: &[(&str, &str, &str)]) -> Json {
     )])
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn writable_child_changes_stay_in_the_worktree_until_a_current_patch_is_applied() {
+    use std::fs;
+    use std::process::Command;
+    let data = tempfile::tempdir().unwrap();
+    let project = data.path().canonicalize().unwrap().join("project");
+    fs::create_dir(&project).unwrap();
+    let path = project.join("code.txt");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    fs::write(&path, "committed\n").unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "commit",
+        "-qm",
+        "start",
+    ]);
+    fs::write(&path, "staged\n").unwrap();
+    git(&["add", "code.txt"]);
+    fs::write(&path, "saved workspace content\n").unwrap();
+    let index = git(&["diff", "--cached", "--binary"]);
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let source = path.clone();
+    let (stop, until) = mpsc::channel();
+    let fixture = std::thread::spawn(move || {
+        let mut workers = 0;
+        crate::app::agent::test_server::serve_requests(server, until, |conn, body| {
+            let data = Json::parse(&body).unwrap();
+            let messages = data.get("messages").unwrap().as_array().unwrap();
+            let system = payload(&messages[0]);
+            let response = if system.contains("delegated worker in an isolated worktree") {
+                assert_eq!(
+                    fs::read_to_string(&source).unwrap(),
+                    "saved workspace content\n"
+                );
+                let delta = match workers {
+                    0 => {
+                        assert!(body.contains("Write code in isolation"));
+                        calls(&[(
+                            "child-write",
+                            "write_file",
+                            r#"{"path":"code.txt","content":"from child\n"}"#,
+                        )])
+                    }
+                    1 => {
+                        assert!(body.contains("Saved to disk."));
+                        calls(&[(
+                            "child-check",
+                            "run_command",
+                            r#"{"command":"grep -qx 'from child' code.txt && printf 'verified\n' > validation.txt"}"#,
+                        )])
+                    }
+                    2 => {
+                        assert!(body.contains("exit 0"), "{body}");
+                        calls(&[(
+                            "try-broader-scope",
+                            "run_command",
+                            r#"{"command":"touch out-of-scope","sandbox_permissions":"require_escalated"}"#,
+                        )])
+                    }
+                    3 => {
+                        assert!(messages.iter().any(|message| {
+                            role(message) == "tool"
+                                && payload(message)
+                                    == permissions::Scope::new(
+                                        AgentPermission::WorkspaceWrite,
+                                        false,
+                                    )
+                                    .blocked_reason()
+                        }));
+                        answer("已更新 code.txt，并已运行本地检查。")
+                    }
+                    _ => panic!("unexpected child request"),
+                };
+                workers += 1;
+                delta
+            } else if messages.len() == 2 {
+                assert!(body.contains("\"workspace\"") && body.contains("\"worktree\""));
+                calls(&[
+                    (
+                        "denied-child",
+                        SPAWN,
+                        r#"{"name":"拒绝的任务","task":"Never start","workspace":"worktree"}"#,
+                    ),
+                    (
+                        "writable-child",
+                        SPAWN,
+                        r#"{"name":"整理示例","task":"Write code in isolation","workspace":"worktree"}"#,
+                    ),
+                ])
+            } else {
+                answer("子任务已完成，可以审阅工作树补丁。")
+            };
+            send(conn, &response, 12, true);
+        });
+        workers
+    });
+    let mut app = open(&project, data.path(), address);
+    let endpoint = Endpoint::from_config(&app.config).unwrap();
+    let tools = app.agent_tools(None);
+    let prompt = "Delegate a local edit";
+    app.agent.chat.messages.push(Message {
+        role: Role::User,
+        text: prompt.into(),
+    });
+    let (turn, cancel) = app.agent.chat.begin();
+    let delegation = app
+        .agent
+        .chat
+        .delegation_context(false)
+        .with_worktrees(&app);
+    let (tx, events) = mpsc::channel();
+    let approvals = std::cell::Cell::new(0);
+    agent_job(
+        job::Job {
+            endpoint,
+            root: Some(project.clone()),
+            history: vec![
+                ChatMessage::new("system", "Use child tasks."),
+                ChatMessage::new("user", prompt),
+            ],
+            buffers: Buffers::new(),
+            tools,
+            scope: permissions::Scope::default(),
+            shell: Shell::default(),
+            store: None,
+            mcp: mcp::Plan::default(),
+            receipts: Vec::new(),
+            hooks: hooks::Plan::default(),
+            goal: None,
+            delegation,
+            cancel,
+            steering: mpsc::channel().1,
+        },
+        move |event| tx.send(event).unwrap(),
+        |approval| {
+            assert_eq!(approval.tool, SPAWN);
+            approvals.set(approvals.get() + 1);
+            if approval.call_id == "denied-child" {
+                Decision::Deny
+            } else {
+                Decision::Allow
+            }
+        },
+    );
+    for event in events {
+        app.agent_update(turn, event);
+    }
+    stop.send(()).unwrap();
+    assert_eq!(fixture.join().unwrap(), 4);
+    assert_eq!(approvals.get(), 2);
+    assert_eq!(
+        git(&["worktree", "list", "--porcelain"])
+            .matches("worktree ")
+            .count(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "saved workspace content\n"
+    );
+    assert!(!project.join("validation.txt").exists());
+    let (row, child) = app
+        .agent
+        .chat
+        .messages
+        .iter()
+        .enumerate()
+        .find_map(|(row, message)| {
+            let Role::Tool(tool) = &message.role else {
+                return None;
+            };
+            Some((row, tool.history.delegated.clone()?))
+        })
+        .unwrap();
+    assert_eq!(child.status, Status::Completed);
+    let worktree = &child.workspace.as_ref().unwrap().tree.cwd;
+    assert!(!worktree.join("out-of-scope").exists());
+    assert_eq!(
+        fs::read_to_string(worktree.join("validation.txt")).unwrap(),
+        "verified\n"
+    );
+    app.save_agent_chat();
+    drop(app);
+
+    let mut app = open(&project, data.path(), address);
+    assert_eq!(
+        app.review_child_worktree(&child.id, true),
+        Err(t!("agent-delegation-preview-first").to_owned())
+    );
+    paint(&mut app);
+    if let Some(group) = app.agent.chat.layout.groups.at(row) {
+        activity::toggle_group(&mut app, group.start);
+    }
+    let toggle = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find(|(_, action)| *action == HistoryAction::Toggle(row))
+        .unwrap()
+        .0;
+    click(
+        &mut app,
+        (toggle.x + toggle.w / 2.0, toggle.y + toggle.h / 2.0),
+    );
+    paint(&mut app);
+    shoot_if_asked(&mut app, "agent-child-worktree");
+    let review = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find(|(_, action)| {
+            matches!(action,
+        HistoryAction::ChildPatch { id, apply: false } if id.as_ref() == child.id)
+        })
+        .unwrap()
+        .0;
+    click(
+        &mut app,
+        (review.x + review.w / 2.0, review.y + review.h / 2.0),
+    );
+    assert!(app.editor.active().unwrap().readonly_reason().is_some());
+    assert!(app.agent.chat.child_preview.is_some());
+    fs::write(worktree.join("code.txt"), "later child edit\n").unwrap();
+    app.review_child_worktree(&child.id, true).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "saved workspace content\n"
+    );
+    assert!(!project.join("validation.txt").exists());
+    app.review_child_worktree(&child.id, false).unwrap();
+    fs::write(&path, "local conflict\n").unwrap();
+    app.review_child_worktree(&child.id, true).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "local conflict\n");
+    assert!(!project.join("validation.txt").exists());
+    fs::write(&path, "saved workspace content\n").unwrap();
+    app.review_child_worktree(&child.id, true).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "later child edit\n");
+    assert_eq!(
+        fs::read_to_string(project.join("validation.txt")).unwrap(),
+        "verified\n"
+    );
+    assert_eq!(git(&["diff", "--cached", "--binary"]), index);
+    assert_eq!(app.agent_root(), Some(project.as_path()));
+}
+
 #[test]
 fn configured_models_and_guidance_reach_the_child_from_a_narrow_history_card() {
     let project = tempfile::tempdir().unwrap();

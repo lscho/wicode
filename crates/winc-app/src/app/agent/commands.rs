@@ -265,6 +265,9 @@ impl App {
                 let target = action["send".len()..].trim_start();
                 self.send_child_guidance(id, &target[id.len()..])
             }
+            ("/subagents", [action @ ("diff" | "apply"), id]) => {
+                self.review_child_worktree(id, *action == "apply")
+            }
             ("/context", []) => {
                 self.toggle_agent_menu(AgentMenuKind::Context);
                 Ok(())
