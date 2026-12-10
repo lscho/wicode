@@ -106,6 +106,20 @@ impl App {
         }
     }
 
+    pub(crate) fn ai_thinking_profile_value(&self) -> String {
+        if let Some(value) = self.ai_catalog_model_value(Setting::AiThinkingProfile) {
+            return value;
+        }
+        let count = self
+            .ai_catalog_model()
+            .map_or(0, |model| model.thinking_profile().levels().skip(1).count());
+        if count == 0 {
+            t!("settings-ai-thinking-profile-unavailable").to_owned()
+        } else {
+            t!("settings-ai-thinking-profile-detected", count = count)
+        }
+    }
+
     pub(in crate::app) fn ai_settings_levels(&self) -> Vec<ThinkingLevel> {
         self.ai_catalog_model()
             .unwrap_or_else(|| self.ai_settings_service())

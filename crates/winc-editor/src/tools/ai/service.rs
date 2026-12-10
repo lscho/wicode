@@ -270,7 +270,7 @@ fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinkin
                 let key = level
                     .as_str()
                     .or_else(|| level.get("reasoningEffort")?.as_str())?;
-                ThinkingLevel::from_key(key)
+                ThinkingLevel::from_key(key.trim())
             })
     }
     let find_array = |fields: &[&str]| {
@@ -278,10 +278,25 @@ fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinkin
             .iter()
             .find_map(|key| item.get(key).filter(|v| v.as_array().is_some()))
     };
+    let deepseek = |kind| {
+        let levels = item.get("effort")?.get("supported_levels")?;
+        if levels.as_array()?.is_empty() {
+            return Some(ModelThinking::default());
+        }
+        // This catalog lists enabled efforts. The API also accepts turning thinking off.
+        Some(ModelThinking::named(
+            kind,
+            options(levels).chain([ThinkingLevel::Off]),
+        ))
+    };
     match protocol {
         AiProtocol::Messages => {
-            let capabilities = item.get("capabilities")?;
-            let thinking = capabilities.get("thinking")?;
+            let Some(capabilities) = item.get("capabilities") else {
+                return deepseek(ThinkingKind::Adaptive);
+            };
+            let Some(thinking) = capabilities.get("thinking") else {
+                return deepseek(ThinkingKind::Adaptive);
+            };
             let types = thinking.get("types");
             let has = |name| supported(types.and_then(|v| v.get(name))) == Some(true);
             if has("adaptive") {
@@ -300,15 +315,15 @@ fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinkin
             if has("enabled") {
                 return Some(ModelThinking::manual_budget(has("disabled")));
             }
-            (supported(Some(thinking)) == Some(false)).then(ModelThinking::default)
+            (supported(Some(thinking)) == Some(false))
+                .then(ModelThinking::default)
+                .or_else(|| deepseek(ThinkingKind::Adaptive))
         }
-        AiProtocol::ChatCompletions | AiProtocol::Responses => Some(ModelThinking::named(
-            ThinkingKind::Effort,
-            options(find_array(&[
-                "supportedReasoningEfforts",
-                "supported_reasoning_efforts",
-            ])?),
-        )),
+        AiProtocol::ChatCompletions | AiProtocol::Responses => {
+            find_array(&["supportedReasoningEfforts", "supported_reasoning_efforts"])
+                .map(|levels| ModelThinking::named(ThinkingKind::Effort, options(levels)))
+                .or_else(|| deepseek(ThinkingKind::Effort))
+        }
         AiProtocol::Interactions => Some(ModelThinking::named(
             ThinkingKind::Level,
             options(find_array(&[
@@ -336,4 +351,68 @@ fn model_listings_keep_limits_per_id_and_accept_names_without_metadata() {
             ("c", Some(65536))
         ]
     );
+}
+
+#[cfg(test)]
+#[test]
+fn advertised_deepseek_effort_survives_reload_and_uses_the_selected_protocol() {
+    use AiProtocol::{ChatCompletions, Messages, Responses};
+    use ThinkingLevel::{Default, High, Max, Off, Ultra};
+    use winc_config::AiProvider;
+
+    let reply = Json::parse(
+        r#"{"data":[
+            {"id":"deepseek-flash","effort":{"supported_levels":["high","max"],"default_level":"high"}},
+            {"id":"workbuddy/deepseek-v4.1-flash","supported_reasoning_efforts":["none","ultra"],
+                "effort":{"supported_levels":["low","high"]}}
+        ]}"#,
+    )
+    .unwrap();
+    for (protocol, field, value) in [
+        (ChatCompletions, "reasoning_effort", r#""max""#),
+        (Responses, "reasoning", r#"{"effort":"max"}"#),
+        (Messages, "output_config", r#"{"effort":"max"}"#),
+    ] {
+        let catalog = catalog(protocol, &reply);
+        let mut provider = AiProvider::new("Gateway".into(), protocol, "http://localhost".into());
+        for model in catalog {
+            provider.models.push(model.id.clone());
+            provider
+                .reported_thinking
+                .insert(model.id, model.thinking.unwrap());
+        }
+        provider.select_model(Some("deepseek-flash".into()));
+        let mut config = Config {
+            ai_providers: vec![provider],
+            ..Config::default()
+        };
+        let service = config.ai_default_service();
+        assert_eq!(
+            service.thinking_profile().levels().collect::<Vec<_>>(),
+            [Default, Off, High, Max]
+        );
+        let implicit = Endpoint::from_service(service).unwrap();
+        assert!(request(&implicit, "", "Hi").1.get(field).is_none());
+        config.ai_providers[0].select_thinking(Max);
+        let (saved, problems) = Config::parse(&config.to_json());
+        assert!(problems.is_empty(), "{problems:?}");
+        let service = saved.ai_default_service();
+        let endpoint = Endpoint::from_service(service).unwrap();
+        let (_, body) = chat_request_with(&endpoint, &[ChatMessage::new("user", "Hi")], &[], true);
+        assert_eq!(body.get(field), Json::parse(value).as_ref());
+
+        if protocol == ChatCompletions {
+            let model = "workbuddy/deepseek-v4.1-flash";
+            config.ai_providers[0].set_model_thinking(model, Ultra);
+            let service = config.ai_default_service().for_model(model).unwrap();
+            assert_eq!(
+                service.thinking_profile().levels().collect::<Vec<_>>(),
+                [Default, Off, Ultra]
+            );
+            let endpoint = Endpoint::from_service(service).unwrap();
+            let (_, body) = request(&endpoint, "", "Hi");
+            assert_eq!(body.get("model").and_then(Json::as_str), Some(model));
+            assert_eq!(body.get(field).and_then(Json::as_str), Some("ultra"));
+        }
+    }
 }

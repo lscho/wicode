@@ -201,9 +201,8 @@ impl App {
             Setting::AiModel => service.model().map(str::to_owned),
             Setting::AiReasoningEffort => self.config.ai_reasoning_effort.clone(),
             Setting::AiProviderName => service.provider.map(|p| p.name.clone()),
-            Setting::AiThinkingProfile | Setting::AiModelContext => {
-                self.ai_catalog_model_value(setting)
-            }
+            Setting::AiThinkingProfile => Some(self.ai_thinking_profile_value()),
+            Setting::AiModelContext => self.ai_catalog_model_value(setting),
             Setting::AiWebSearch => self.config.ai_web_search.clone(),
             _ => None,
         }

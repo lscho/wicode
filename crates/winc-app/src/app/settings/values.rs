@@ -75,7 +75,12 @@ impl App {
                 .ai_catalog_model()
                 .map(|model| model.thinking_level())
                 .unwrap_or_default();
-            (crate::layout::thinking_label(level).to_owned(), false)
+            let label = if level == winc_config::ThinkingLevel::Default {
+                t!("settings-ai-thinking-service-default")
+            } else {
+                crate::layout::thinking_label(level)
+            };
+            (label.to_owned(), false)
         } else if setting == Setting::GitOpenWorktree {
             let choice = self.config.git_open_worktree.unwrap_or_default();
             (crate::layout::open_worktree_label(choice).to_owned(), false)

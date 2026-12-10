@@ -1067,5 +1067,6 @@ pub fn thinking_label(level: winc_config::ThinkingLevel) -> &'static str {
         winc_config::ThinkingLevel::High => t!("agent-thinking-high"),
         winc_config::ThinkingLevel::XHigh => t!("agent-thinking-xhigh"),
         winc_config::ThinkingLevel::Max => t!("agent-thinking-max"),
+        winc_config::ThinkingLevel::Ultra => t!("agent-thinking-ultra"),
     }
 }

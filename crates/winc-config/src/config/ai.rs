@@ -407,8 +407,17 @@ impl<'a> AiService<'a> {
             .or_else(|| ModelThinking::known(protocol, model))
             .unwrap_or_else(|| {
                 let migrated = self.provider.map_or_else(
-                    || self.config.ai_thinking.is_some(),
-                    |p| self.legacy_thinking().is_some() || p.model_efforts.contains_key(model),
+                    || {
+                        self.config
+                            .ai_thinking
+                            .is_some_and(|level| level != ThinkingLevel::Default)
+                    },
+                    |p| {
+                        self.legacy_thinking().is_some()
+                            || p.model_efforts
+                                .get(model)
+                                .is_some_and(|&level| level != ThinkingLevel::Default)
+                    },
                 );
                 if migrated {
                     ModelThinking::legacy(protocol)

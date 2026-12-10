@@ -992,7 +992,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             t!("settings-ai-web-search-placeholder"),
         ),
         Setting::AiThinkingProfile => (
-            app.ai_catalog_model_value(row.setting),
+            Some(app.ai_thinking_profile_value()),
             t!("settings-ai-thinking-profile-auto"),
         ),
         Setting::AiModelContext => (

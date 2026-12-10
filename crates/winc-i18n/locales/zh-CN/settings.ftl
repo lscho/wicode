@@ -703,8 +703,11 @@ settings-ai-model-context-invalid = 请输入大于零的 token 数。
 settings-ai-model-delete = 移除此模型
 settings-ai-thinking = 默认思考档位
 settings-ai-thinking-desc = 使用此模型时的思考档位。
+settings-ai-thinking-service-default = 服务商默认
 settings-ai-thinking-profile = 思考能力
 settings-ai-thinking-profile-auto = 自动识别
+settings-ai-thinking-profile-detected = 自动 · { $count } 档
+settings-ai-thinking-profile-unavailable = 无可调档位
 settings-ai-thinking-profile-desc = 留空自动识别。支持按协议填写 effort: low,high 或 budget: low=2048,high=8192 等。
 settings-ai-thinking-profile-invalid = 请填写当前接口协议支持的思考类型和档位。
 settings-ai-model-add-placeholder = 输入模型名

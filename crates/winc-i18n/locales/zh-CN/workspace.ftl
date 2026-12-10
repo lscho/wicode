@@ -593,6 +593,7 @@ agent-thinking-medium = 中
 agent-thinking-high = 高
 agent-thinking-xhigh = 超高
 agent-thinking-max = 最高
+agent-thinking-ultra = 极限
 
 agent-context = 上下文
 agent-context-messages = 消息

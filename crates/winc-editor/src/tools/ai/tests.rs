@@ -310,7 +310,7 @@ fn a_request_is_sent_with_curl() {
 
 #[test]
 fn model_catalog_reads_pages_with_one_service_identity() {
-    use ThinkingLevel::{Default, Max, Off, On};
+    use ThinkingLevel::{Default, High, Low, Max, Off, On};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
@@ -330,7 +330,9 @@ fn model_catalog_reads_pages_with_one_service_identity() {
             ),
             (
                 "/v1/models?after_id=alpha%2b+%26%3d%3f",
-                r#"{"data":[{"id":"alpha"},{"id":"beta"}],"has_more":false}"#,
+                r#"{"data":[{"id":"alpha"},{"id":"beta"},{"id":"deepseek-flash",
+                    "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}],
+                    "has_more":false}"#,
             ),
         ] {
             let (mut stream, _) = listener.accept().unwrap();
@@ -369,7 +371,7 @@ fn model_catalog_reads_pages_with_one_service_identity() {
             .iter()
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
-        ["alpha", "beta"]
+        ["alpha", "beta", "deepseek-flash"]
     );
     assert_eq!(models[0].context_window, Some(42000));
     assert_eq!(
@@ -382,6 +384,15 @@ fn model_catalog_reads_pages_with_one_service_identity() {
         [Default, Off, On, Max]
     );
     assert!(models[1].thinking.is_none());
+    assert_eq!(
+        models[2]
+            .thinking
+            .as_ref()
+            .unwrap()
+            .levels()
+            .collect::<Vec<_>>(),
+        [Default, Off, Low, High, Max]
+    );
 }
 
 /// 服务器返回错误时，结果包含状态码和说明。没有 `curl` 时跳过。

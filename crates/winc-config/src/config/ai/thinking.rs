@@ -27,11 +27,13 @@ pub enum ThinkingLevel {
     XHigh,
     /// Maximum effort.
     Max,
+    /// An ultra effort explicitly advertised by a compatible service.
+    Ultra,
 }
 
 impl ThinkingLevel {
     /// Canonical display order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Default,
         Self::Off,
         Self::BetweenTools,
@@ -42,6 +44,7 @@ impl ThinkingLevel {
         Self::High,
         Self::XHigh,
         Self::Max,
+        Self::Ultra,
     ];
 
     /// Name used in preferences and capability settings.
@@ -57,6 +60,7 @@ impl ThinkingLevel {
             Self::High => "high",
             Self::XHigh => "xhigh",
             Self::Max => "max",
+            Self::Ultra => "ultra",
         }
     }
 
@@ -130,13 +134,16 @@ impl ThinkingKind {
     }
 
     fn accepts(self, level: ThinkingLevel) -> bool {
-        use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, On, XHigh};
+        use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, On, Ultra, XHigh};
         match self {
             Self::None => false,
-            Self::Effort => matches!(level, Off | Minimal | Low | Medium | High | XHigh | Max),
+            Self::Effort => matches!(
+                level,
+                Off | Minimal | Low | Medium | High | XHigh | Max | Ultra
+            ),
             Self::Adaptive => matches!(
                 level,
-                Off | BetweenTools | On | Low | Medium | High | XHigh | Max
+                Off | BetweenTools | On | Low | Medium | High | XHigh | Max | Ultra
             ),
             Self::Budget => matches!(level, Off | Minimal | Low | Medium | High | XHigh | Max),
             Self::Level => matches!(level, Minimal | Low | Medium | High | XHigh),
@@ -278,8 +285,11 @@ impl ModelThinking {
     /// Defaults for recognizable IDs on compatible services whose catalog only lists IDs.
     pub fn known(protocol: AiProtocol, model: &str) -> Option<Self> {
         use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, XHigh};
+        // Gateways may prefix the ID with a namespace. This lookup never changes the wire ID.
+        let model = model.rsplit_once('/').map_or(model, |(_, name)| name);
+        let model = model.trim().to_ascii_lowercase();
+        let model = model.as_str();
         // Ignore dated snapshots without accidentally matching chat or audio variants.
-        let model = model.strip_prefix("models/").unwrap_or(model);
         let date = model.len().saturating_sub(11);
         let model = if is_date_suffix(model.as_bytes().get(date..).unwrap_or_default()) {
             &model[..date]
@@ -293,6 +303,22 @@ impl ModelThinking {
                 })
                 .map_or(model, |(name, _)| name)
         };
+        if matches!(
+            model,
+            "deepseek-flash"
+                | "deepseek-v4-flash"
+                | "deepseek-v4-flash-vision-exp"
+                | "deepseek-v4.1-flash"
+                | "deepseek-v4.1-flash-1017"
+                | "deepseek-v4-pro"
+        ) {
+            let kind = match protocol {
+                AiProtocol::ChatCompletions | AiProtocol::Responses => ThinkingKind::Effort,
+                AiProtocol::Messages => ThinkingKind::Adaptive,
+                AiProtocol::Interactions => return None,
+            };
+            return Some(Self::named(kind, [Off, Low, High, Max]));
+        }
         let basic = [Low, Medium, High];
         let levels: &[ThinkingLevel] = match protocol {
             AiProtocol::ChatCompletions | AiProtocol::Responses => match model {
@@ -309,7 +335,6 @@ impl ModelThinking {
                 "o1" | "o3" | "o3-mini" | "o4-mini" => &basic,
                 "gpt-4.1" | "gpt-4.1-mini" | "gpt-4.1-nano" | "gpt-4o" | "gpt-4o-mini"
                 | "gpt-3.5-turbo" => &[],
-                "deepseek-flash" | "deepseek-v4-pro" => &[Off, Low, High, Max],
                 _ => return None,
             },
             AiProtocol::Messages => {

@@ -696,6 +696,7 @@ agent-thinking-medium = Medium
 agent-thinking-high = High
 agent-thinking-xhigh = Extra high
 agent-thinking-max = Maximum
+agent-thinking-ultra = Ultra
 
 agent-context = Context
 agent-context-messages = Messages

@@ -103,6 +103,9 @@ fn request_headers_are_added_replaced_and_removed() {
 #[test]
 fn a_provider_draft_owns_its_catalog_and_model_edits() {
     use winc_config::{AiProtocol, AiProvider, ThinkingLevel};
+    use winc_i18n::t;
+
+    const FLASH: &str = "workbuddy/deepseek-v4.1-flash";
 
     fn activate(app: &mut App, setting: Setting) {
         app.settings.selected = setting;
@@ -154,7 +157,37 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     fill(&mut app, Setting::AiProviderName, "Gateway");
     fill(&mut app, Setting::AiBaseUrl, "https://gateway.example/v1");
     fill(&mut app, Setting::AiModelAdd, "small");
-    fill(&mut app, Setting::AiModelAdd, "large");
+    assert_eq!(
+        app.ai_thinking_profile_value(),
+        t!("settings-ai-thinking-profile-unavailable")
+    );
+    activate(&mut app, Setting::AiThinking);
+    app.run_menu_command(MenuCommand::AiThinking(ThinkingLevel::Default));
+    assert_eq!(app.ai_settings_levels(), [ThinkingLevel::Default]);
+    fill(&mut app, Setting::AiModelAdd, FLASH);
+    assert_eq!(app.ai_catalog_model_value(Setting::AiThinkingProfile), None);
+    assert_eq!(
+        app.ai_thinking_profile_value(),
+        t!("settings-ai-thinking-profile-detected", count = 4)
+    );
+    assert_eq!(
+        app.choice_text(Setting::AiThinking).0,
+        t!("settings-ai-thinking-service-default")
+    );
+    assert_eq!(
+        app.ai_settings_levels(),
+        [
+            ThinkingLevel::Default,
+            ThinkingLevel::Off,
+            ThinkingLevel::Low,
+            ThinkingLevel::High,
+            ThinkingLevel::Max,
+        ]
+    );
+    activate(&mut app, Setting::AiThinkingProfile);
+    assert_eq!(app.settings.editing.as_ref().unwrap().1.text(), "");
+    app.settings_cancel_field();
+    shoot_if_asked(&mut app, "ai-thinking-auto");
     fill(&mut app, Setting::AiModelContext, "131072");
     fill(
         &mut app,
@@ -167,7 +200,7 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     let parent = layout.row(Setting::AiModelItem(1)).unwrap().row;
     let details = layout.row(Setting::AiModelContext).unwrap().row;
     assert!(details.x > parent.x && details.y >= parent.bottom());
-    assert_eq!(app.ai_catalog_model().unwrap().model(), Some("large"));
+    assert_eq!(app.ai_catalog_model().unwrap().model(), Some(FLASH));
     assert_eq!(app.ai_settings_service().model(), Some("small"));
     assert_eq!(app.agent_model(), Some("stable"));
     assert_eq!(app.config.ai_providers.len(), 1);
@@ -178,14 +211,14 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     assert!(problems.is_empty(), "{problems:?}");
     let saved = saved.ai_named_service("Gateway").unwrap();
     assert_eq!(saved.base_url(), Some("https://gateway.example/v1"));
-    assert_eq!(saved.models(), ["small", "large"]);
+    assert_eq!(saved.models(), ["small", FLASH]);
     assert_eq!(saved.model(), Some("small"));
     assert_eq!(saved.thinking_level(), ThinkingLevel::Default);
-    let large = saved.for_model("large").unwrap();
-    assert_eq!(large.context_window(), Some(131072));
-    assert_eq!(large.thinking_level(), ThinkingLevel::XHigh);
+    let flash = saved.for_model(FLASH).unwrap();
+    assert_eq!(flash.context_window(), Some(131072));
+    assert_eq!(flash.thinking_level(), ThinkingLevel::XHigh);
     assert_eq!(
-        large.thinking_profile().levels().collect::<Vec<_>>(),
+        flash.thinking_profile().levels().collect::<Vec<_>>(),
         [
             ThinkingLevel::Default,
             ThinkingLevel::Off,

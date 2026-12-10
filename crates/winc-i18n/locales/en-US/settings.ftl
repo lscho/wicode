@@ -706,8 +706,14 @@ settings-ai-model-context-invalid = Enter a token count greater than zero.
 settings-ai-model-delete = Remove This Model
 settings-ai-thinking = Default Thinking Level
 settings-ai-thinking-desc = Thinking level used with this model.
+settings-ai-thinking-service-default = Provider default
 settings-ai-thinking-profile = Thinking Capabilities
 settings-ai-thinking-profile-auto = Detect automatically
+settings-ai-thinking-profile-detected = Auto · { $count ->
+    [one] 1 level
+   *[other] { $count } levels
+}
+settings-ai-thinking-profile-unavailable = No adjustable levels
 settings-ai-thinking-profile-desc = Leave blank to detect. For example, effort: low,high or budget: low=2048,high=8192.
 settings-ai-thinking-profile-invalid = Use a supported profile and levels for this API protocol.
 settings-ai-model-add-placeholder = Type a model name
