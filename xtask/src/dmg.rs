@@ -1,4 +1,4 @@
-//! 打包（`cargo xtask dmg`）：macOS 的 winc.app 和安装用的 dmg，含应用图标、dmg 窗口的背景和布局。
+//! 打包（`cargo xtask dmg`）：macOS 的 WiCode.app 和安装用的 dmg，含应用图标、dmg 窗口的背景和布局。
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -11,20 +11,14 @@ use crate::{build_release, root, run, sparkle};
 #[cfg(unix)]
 mod finder;
 
-/// 应用的标识。
-///
-/// 系统按这个标识区分应用（权限、默认打开方式、Launch Services）。
-const BUNDLE_ID: &str = "com.deeix.winc";
+use winc_version::{COMMAND_NAME, MACOS_BUNDLE_ID as BUNDLE_ID, PRODUCT_NAME as APP_NAME};
 
-/// 应用的显示名：菜单栏、访达、程序坞、「打开方式」和更新窗口里写的名字，也是 dmg 的卷名。
-///
-/// 应用包（`winc.app`）、可执行文件和命令行命令仍是小写的 `winc`；访达按 `CFBundleDisplayName`
-/// 显示应用的名字，不显示包名。
-const APP_NAME: &str = "Winc";
+const APP_BUNDLE: &str = "WiCode.app";
+const TERMINAL_HELPER: &str = "wicode-pty";
 
-/// 构建 release，组成临时签名（ad-hoc）的 `target/release/bundle/winc.app`，返回路径和版本号。
+/// 构建 release，组成临时签名（ad-hoc）的 `target/release/bundle/WiCode.app`，返回路径和版本号。
 ///
-/// 应用包里有主程序、终端的辅助进程 `winc-pty`、`Sparkle.framework` 和图标。`target` 是 Rust 的
+/// 应用包里有主程序、终端的辅助进程 `wicode-pty`、图标及启用自动更新时的 `Sparkle.framework`。`target` 是 Rust 的
 /// 目标（`aarch64-apple-darwin` 或 `x86_64-apple-darwin`，在 Apple 芯片上交叉编译 Intel 版），
 /// 为 `None` 时构建本机架构。两种架构各出一个安装包、各有自己的 appcast（`SUFeedURL` 由
 /// `sparkle::UpdateConfig::plist_entries` 按架构生成）；分发前由发布者用 Developer ID 重新签名。
@@ -58,18 +52,25 @@ pub fn app(target: Option<&str>, prebuilt: bool) -> Result<(PathBuf, String), St
     );
     let bundle = built.join("bundle");
     let version = winc_version::VERSION;
-    let app = bundle.join("winc.app");
-    let _ = std::fs::remove_dir_all(&bundle);
+    let app = bundle.join(APP_BUNDLE);
+    if app.exists() {
+        std::fs::remove_dir_all(&app).map_err(io)?;
+    }
     let contents = app.join("Contents");
     std::fs::create_dir_all(contents.join("MacOS")).map_err(io)?;
     std::fs::create_dir_all(contents.join("Resources")).map_err(io)?;
     // 终端模块的辅助进程和主程序放在一起，主程序按自身旁边的位置查找辅助进程。
-    let helper = contents.join("MacOS/winc-pty");
-    std::fs::copy(built.join("winc"), contents.join("MacOS/winc")).map_err(io)?;
+    let helper = contents.join("MacOS").join(TERMINAL_HELPER);
+    std::fs::copy(
+        built.join(COMMAND_NAME),
+        contents.join("MacOS").join(COMMAND_NAME),
+    )
+    .map_err(io)?;
     std::fs::copy(built.join("winc-pty"), &helper).map_err(io)?;
-    // 主程序不链接 Sparkle，运行时从 `Contents/Frameworks` 加载；没有更新配置时也带着。
-    sparkle::embed(&contents)?;
     let updates = sparkle::UpdateConfig::load();
+    if updates.enabled() {
+        sparkle::embed(&contents)?;
+    }
     std::fs::write(
         contents.join("Info.plist"),
         info_plist(version, &updates, arch),
@@ -141,7 +142,7 @@ fn mac_arch(arch: &str) -> &str {
 pub fn app_arch(app: &Path) -> Result<String, String> {
     let output = Command::new("lipo")
         .arg("-archs")
-        .arg(app.join("Contents/MacOS/winc"))
+        .arg(app.join("Contents/MacOS").join(COMMAND_NAME))
         .output()
         .map_err(|e| format!("无法运行 lipo：{e}"))?;
     if !output.status.success() {
@@ -182,16 +183,16 @@ const ICON_SIZE: f64 = 128.0;
 /// 图标下面名字的字号（点）。
 #[cfg(unix)]
 const TEXT_SIZE: f64 = 12.0;
-/// winc.app 的图标中心（内容区坐标，点）。
+/// 应用图标的中心（内容区坐标，点）。
 ///
 /// 比内容区的正中稍高，连同下面的名字整体在视觉上居中。
 const APP_AT: (u32, u32) = (160, 186);
 /// 「应用程序」替身的图标中心；背景上的箭头画在两个图标正中间。
 const APPLICATIONS_AT: (u32, u32) = (480, 186);
-/// 构建 release 版 `winc.app` 和 `.dmg`，只在 macOS 上可用。
+/// 构建 release 版 `WiCode.app` 和 `.dmg`，只在 macOS 上可用。
 ///
 /// 签名是本机临时签名（ad-hoc），没有公证，从网上下载的副本首次打开需要用户放行。`signed` 是
-/// 已经用 Developer ID 签好名的 winc.app：给出时不构建、不重新签名，校验后原样装进 dmg。
+/// 已经用 Developer ID 签好名的 WiCode.app：给出时不构建、不重新签名，校验后原样装进 dmg。
 ///
 /// # Errors
 ///
@@ -267,7 +268,7 @@ pub fn dmg(signed: Option<&Path>, output: Option<&Path>) -> Result<(), String> {
         .arg(&writable))?;
 
     let image = output.map_or_else(
-        || release.join(format!("winc-{version}-{arch}.dmg")),
+        || release.join(format!("{COMMAND_NAME}-{version}-{arch}.dmg")),
         Path::to_path_buf,
     );
     if let Some(parent) = image.parent() {
@@ -320,7 +321,7 @@ fn fill_volume(volume: &Path, app: &Path, background: &Path, icon: &Path) -> Res
 
     let io = |e: std::io::Error| e.to_string();
     // `ditto` 原样保留签名和扩展属性。
-    run(Command::new("ditto").arg(app).arg(volume.join("winc.app")))?;
+    run(Command::new("ditto").arg(app).arg(volume.join(APP_BUNDLE)))?;
     std::os::unix::fs::symlink("/Applications", volume.join("Applications")).map_err(io)?;
     let hidden = volume.join(".background");
     std::fs::create_dir(&hidden).map_err(io)?;
@@ -392,7 +393,7 @@ fn fill_volume(volume: &Path, app: &Path, background: &Path, icon: &Path) -> Res
         // 用图标视图打开。
         root(b"vstl", Value::Type(*b"icnv")),
         root(b"vSrn", Value::Long(1)),
-        Record::icon_at("winc.app", APP_AT),
+        Record::icon_at(APP_BUNDLE, APP_AT),
         Record::icon_at("Applications", APPLICATIONS_AT),
     ])?;
     std::fs::write(volume.join(".DS_Store"), store).map_err(io)?;
@@ -533,7 +534,7 @@ const PROJECT_ICON_SOURCES: [&str; 2] = [
 ];
 
 /// 项目文件文档图标（`.icns`）的文件名（不含扩展名），即 `Info.plist` 中该类型的图标名。
-const PROJECT_ICON: &str = "winc-project";
+const PROJECT_ICON: &str = "wicode-project";
 
 /// `ICON_SOURCE` 中图标底板的宽度（像素），以 1024 × 1024 的画布计，即底板 `<rect>` 的 `width`。
 ///
@@ -548,7 +549,7 @@ pub(crate) const ICON_TILE: f32 = 920.0;
 pub(crate) const MACOS_ICON_TILE: f32 = 824.0;
 
 /// `.icns` 的文件名（不含扩展名），也是 `Info.plist` 中 `CFBundleIconFile` 的值。
-const ICON_NAME: &str = "winc";
+const ICON_NAME: &str = COMMAND_NAME;
 
 /// `iconutil` 要求的图标尺寸：（文件名中的尺寸，倍率）。
 ///
@@ -668,11 +669,11 @@ fn write_png(path: &Path, pixels: &winc_preview::image::Pixels) -> Result<(), St
 }
 
 /// 访达「服务」菜单中的服务名，也是 `ServicesMenu.strings` 中各语言译文的键。
-const SERVICE_TITLE: &str = "Open in Winc";
+const SERVICE_TITLE: &str = "Open in WiCode";
 
 /// 写入各语言的服务名（`<语言>.lproj/ServicesMenu.strings`），系统按用户的首选语言显示。
 fn write_services_menu(resources: &Path) -> Result<(), String> {
-    for (language, title) in [("en", SERVICE_TITLE), ("zh-Hans", "在 Winc 中打开")] {
+    for (language, title) in [("en", SERVICE_TITLE), ("zh-Hans", "在 WiCode 中打开")] {
         let dir = resources.join(format!("{language}.lproj"));
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}：{e}", dir.display()))?;
         let file = dir.join("ServicesMenu.strings");
@@ -934,21 +935,21 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "zsh",
 ];
 
-/// Winc 的项目文件（`.winc-project`）的系统类型，由本应用声明（见 [`exported_types`]）。
-const PROJECT_TYPE: &str = "com.deeix.winc.project";
+/// 项目文件（`.wicode-project`）的系统类型，由本应用声明（见 [`exported_types`]）。
+const PROJECT_TYPE: &str = "io.github.lscho.wicode.project";
 
-/// 生成 `UTExportedTypeDeclarations` 的各项：Winc 的项目文件，遵从 `public.json`。
+/// 生成项目文件的 `UTExportedTypeDeclarations`，遵从 `public.json`。
 fn exported_types() -> String {
     format!(
         "\t\t<dict>\n\
          \t\t\t<key>UTTypeIdentifier</key>\n\t\t\t<string>{PROJECT_TYPE}</string>\n\
-         \t\t\t<key>UTTypeDescription</key>\n\t\t\t<string>Winc Project</string>\n\
+         \t\t\t<key>UTTypeDescription</key>\n\t\t\t<string>WiCode Project</string>\n\
          \t\t\t<key>UTTypeIconFile</key>\n\t\t\t<string>{PROJECT_ICON}</string>\n\
          \t\t\t<key>UTTypeConformsTo</key>\n\t\t\t<array>\n\
          \t\t\t\t<string>public.json</string>\n\t\t\t</array>\n\
          \t\t\t<key>UTTypeTagSpecification</key>\n\t\t\t<dict>\n\
          \t\t\t\t<key>public.filename-extension</key>\n\t\t\t\t<array>\n\
-         \t\t\t\t\t<string>winc-project</string>\n\t\t\t\t</array>\n\
+         \t\t\t\t\t<string>wicode-project</string>\n\t\t\t\t</array>\n\
          \t\t\t</dict>\n\
          \t\t</dict>\n"
     )
@@ -995,7 +996,8 @@ fn document_types() -> String {
         document_type("Document", "Viewer", "Alternate", types, &documents),
         document_type("Document", "Editor", "Alternate", types, &["public.data"]),
         document_type("Folder", "Editor", "Alternate", types, &["public.folder"]),
-        document_type("Winc Project", "Editor", "Owner", types, &[PROJECT_TYPE]).icon(PROJECT_ICON),
+        document_type("WiCode Project", "Editor", "Owner", types, &[PROJECT_TYPE])
+            .icon(PROJECT_ICON),
     ]
     .iter()
     .map(DocumentType::plist)
@@ -1062,7 +1064,7 @@ fn document_type<'a>(
 /// 生成 `Info.plist`；`arch` 是应用的架构（`arm64` 或 `x86_64`），决定请求哪一份 appcast。
 ///
 /// `CFBundleDocumentTypes` 见 [`document_types`]；`CFBundleURLTypes` 声明 `winc://` 链接。
-/// `NSServices` 声明一项服务「在 Winc 中打开」（见 [`SERVICE_TITLE`]），只针对文本文件
+/// `NSServices` 声明一项服务「在 `WiCode` 中打开」（见 [`SERVICE_TITLE`]），只针对文本文件
 /// （`public.text`）和文件夹，由应用委托处理，声明了 `NSRequiredContext`，安装后即启用；不安装
 /// 扩展，也不修改任何文件类型的默认打开方式。
 fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> String {
@@ -1087,7 +1089,7 @@ fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> Str
 			<string>{BUNDLE_ID}</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>winc</string>
+				<string>{COMMAND_NAME}</string>
 			</array>
 		</dict>
 	</array>
@@ -1100,7 +1102,7 @@ fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> Str
 				<string>{SERVICE_TITLE}</string>
 			</dict>
 			<key>NSMessage</key>
-			<string>openInWinc</string>
+			<string>openInWiCode</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -1115,7 +1117,7 @@ fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> Str
 	<key>CFBundleDisplayName</key>
 	<string>{APP_NAME}</string>
 	<key>CFBundleExecutable</key>
-	<string>winc</string>
+	<string>{COMMAND_NAME}</string>
 	<key>CFBundleIconFile</key>
 	<string>{ICON_NAME}</string>
 	<key>CFBundleIdentifier</key>

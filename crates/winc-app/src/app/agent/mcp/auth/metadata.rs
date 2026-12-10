@@ -250,7 +250,7 @@ impl Metadata {
         }
         let registration = self.registration.as_ref().ok_or_else(unsupported)?;
         let body = Json::object([
-            ("client_name", text("Winc")),
+            ("client_name", text(winc_version::PRODUCT_NAME)),
             ("redirect_uris", Json::Array(vec![text(redirect)])),
             (
                 "grant_types",

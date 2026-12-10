@@ -127,7 +127,7 @@ impl App {
             return;
         }
         let Some(path) = helper_path() else {
-            eprintln!("winc: 未找到 winc-pty（开发环境下请先运行 cargo build -p winc-pty）");
+            eprintln!("wicode: 未找到 winc-pty（开发环境下请先运行 cargo build -p winc-pty）");
             self.terminal.error = Some(winc_i18n::t!("terminal-helper-missing").into());
             return;
         };
@@ -1031,10 +1031,11 @@ fn helper_path() -> Option<PathBuf> {
         return Some(path.into());
     }
     let exe = std::env::current_exe().ok()?;
-    let path = exe
-        .parent()?
-        .join(format!("winc-pty{}", std::env::consts::EXE_SUFFIX));
-    path.exists().then_some(path)
+    let dir = exe.parent()?;
+    ["wicode-pty", "winc-pty"]
+        .into_iter()
+        .map(|helper| dir.join(format!("{helper}{}", std::env::consts::EXE_SUFFIX)))
+        .find(|path| path.is_file())
 }
 
 /// 设置中的默认 shell 是否用于在目录 `dir` 新建的终端：目录在远端主机上，或在 Windows 上位于

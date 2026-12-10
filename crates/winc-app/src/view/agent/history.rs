@@ -868,7 +868,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 );
                 Some((t!("agent-role-user"), p.accent))
             }
-            Role::Assistant => Some(("Winc Agent", p.text_muted)),
+            Role::Assistant => Some(("WiCode Agent", p.text_muted)),
             Role::Review(_) => Some((t!("agent-review-label"), p.text_muted)),
             Role::Partial => Some((t!("agent-partial-reply"), p.text_muted)),
             Role::Notice if retry_row == Some(index) => {

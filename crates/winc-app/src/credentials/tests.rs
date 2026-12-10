@@ -26,6 +26,22 @@ fn a_saved_credential_is_found_by_origin_and_by_username() {
     assert!(find(origin, Some("bob")).is_none());
 }
 
+#[test]
+fn ai_keys_stored_under_the_old_name_can_still_be_unlocked() {
+    let url = "https://legacy-ai.credentials.test/v1";
+    let id = "branding-legacy-key-fixture";
+    let key = "test-key-for-legacy-service";
+    assert!(imp::set(LEGACY_AI, id, &format!("{url}\n{key}")));
+    let config = winc_config::Config {
+        ai_base_url: Some(url.into()),
+        ..Default::default()
+    };
+    let mut endpoint = winc_editor::ai::service_endpoint_for(config.ai_default_service());
+    unlock_ai_key(&mut endpoint, Some(id)).unwrap();
+    assert_eq!(endpoint.api_key.as_deref(), Some(key));
+    imp::delete(LEGACY_AI, id);
+}
+
 /// 同一地址的第二个用户名不影响第一个；不指定用户名时取最近保存的。
 #[test]
 fn two_usernames_on_one_host_are_kept_apart() {

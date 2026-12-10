@@ -184,7 +184,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
         // 系统打开 `winc://` 链接时把整个链接作为参数传进来（Windows、Linux）。
         let text = arg.to_string_lossy();
         let scheme = text.split_once("://").map(|(scheme, _)| scheme);
-        if scheme.is_some_and(|s| s.eq_ignore_ascii_case(LINK_SCHEME)) {
+        if scheme.is_some_and(is_link_scheme) {
             let Some(target) = link(&text) else {
                 return Err(t!("cmd-cli-bad-link", link = text.as_ref()).to_owned());
             };
@@ -293,8 +293,12 @@ pub(crate) fn names_folder(path: &std::path::Path) -> bool {
     text.ends_with('/') || (cfg!(windows) && text.ends_with('\\'))
 }
 
-/// 打开文件或目录的链接的前缀，链接为 `winc://file/<绝对路径>[:行[:列]]`。
-pub const LINK_SCHEME: &str = "winc";
+/// Scheme for a `wicode://file/<absolute-path>[:line[:column]]` link.
+pub const LINK_SCHEME: &str = winc_version::COMMAND_NAME;
+
+fn is_link_scheme(scheme: &str) -> bool {
+    scheme.eq_ignore_ascii_case(LINK_SCHEME) || scheme.eq_ignore_ascii_case("winc")
+}
 
 /// 把 `winc://file/<绝对路径>[:位置]` 链接解析为要打开的 [`Target`]，位置的写法见 [`goto`]。
 ///
@@ -304,7 +308,7 @@ pub const LINK_SCHEME: &str = "winc";
 pub fn link(url: &str) -> Option<Target> {
     let (scheme, rest) = url.split_once("://")?;
     let rest = rest.strip_prefix("file")?;
-    if !scheme.eq_ignore_ascii_case(LINK_SCHEME) || !rest.starts_with('/') {
+    if !is_link_scheme(scheme) || !rest.starts_with('/') {
         return None;
     }
     let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));

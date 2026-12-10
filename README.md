@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="WiCode" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">WiCode</h1>
 
 <p align="center">
   A lighter, faster, more comfortable desktop editor.
@@ -13,25 +13,17 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://winc.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
-</p>
-
-<p align="center">
-  <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/Verified%20on-macOS-555" />
 </p>
 
 ## Overview
 
-winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
+WiCode is a desktop editor with a local coding agent, based on [Winc](https://github.com/DEEIX-AI/Winc) and built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui).
 
-Winc is pronounced /wɪŋk/, like *wink*. 
-
-A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
+The benchmark figures below are upstream Winc measurements on macOS.
 
 | Measure | Result |
 | --- | --- |
@@ -73,7 +65,7 @@ Use **+ → New chat** or **+ → Chat history** in the top editor tabs. Split t
 
 API keys entered in Settings are bound to the service URL and saved in macOS Keychain, Windows Credential Manager, or Linux Secret Service. The config stores a reference. Existing `apiKey` entries still work. Confirm an existing key in Settings to migrate it.
 
-Thinking preferences are saved per provider and model. **Default** follows the server’s behavior. Winc reads available capability metadata and recognizes common model IDs. For compatible gateways, set the selected model’s **Thinking Capabilities** to a profile such as `effort: off,low,high,xhigh` for OpenAI, `adaptive: low,medium,high,max` for Claude adaptive thinking, `budget: off,low=2048,high=8192` for Claude manual budgets, `level: minimal,low,medium,high` for Gemini, or `toggle: off,on` for compatible endpoints with a boolean switch.
+Thinking preferences are saved per provider and model. **Default** follows the server’s behavior. WiCode reads available capability metadata and recognizes common model IDs. For compatible gateways, set the selected model’s **Thinking Capabilities** to a profile such as `effort: off,low,high,xhigh` for OpenAI, `adaptive: low,medium,high,max` for Claude adaptive thinking, `budget: off,low=2048,high=8192` for Claude manual budgets, `level: minimal,low,medium,high` for Gemini, or `toggle: off,on` for compatible endpoints with a boolean switch.
 
 | Task | In the agent panel |
 | --- | --- |
@@ -93,11 +85,11 @@ Thinking preferences are saved per provider and model. **Default** follows the s
 | Find in a chat | Press `Cmd+F` or `Ctrl+F` in the agent input, or type `/find text`. The search bar shows the current match and the total. Use the arrows or `F3` and `Shift+F3` to visit each occurrence in prose, code and logs. The matching group and code block open at the selected text |
 | Continue a chat | Use the chat menu to start, reopen, or fork. Search titles, messages, and tool calls with `/sessions text`. Select a match to jump to it. Use `/rename title` to rename, `/archive` to archive, and `/archived text` to find and restore |
 | Edit an earlier prompt | Click the branch icon on a user message or type `/fork 2` to select the second prompt. The new chat opens with that prompt ready to edit and send. It uses the current files. A worktree chat gets its own checkout. The source chat stays available in the chat menu |
-| Run tasks in parallel | Tasks continue across project switches and window closures while Winc is running. Use `/tasks` in any window to return to the original chat, or filter by title or project. Pending approvals appear first. Quitting Winc interrupts active turns and saves their project histories |
+| Run tasks in parallel | Tasks continue across project switches and window closures while WiCode is running. Use `/tasks` in any window to return to the original chat, or filter by title or project. Pending approvals appear first. Quitting WiCode interrupts active turns and saves their project histories |
 | Guide delegated tasks | Use `/subagents` to find child tasks. Expand a running card to add guidance or stop the child. The child reads guidance on its next model request. Its saved history opens in a read-only tab. Up to four children can run at a time. Read-only children can inspect unsaved buffers |
 | Review a child’s edits | In a desktop chat in a local Git project, ask the agent to delegate an edit in its own worktree. Approval lets that child edit the isolated checkout and run network-disabled workspace commands. Expand the finished card to **Review patch**, then return to the chat to **Apply patch**. WiCode checks that the reviewed patch still matches and preserves the destination’s Git index |
 | Isolate file changes | In a local Git project, `/worktree` starts a chat in a detached checkout with the project's saved working files and non-ignored new files. Use `/worktree HEAD` or a branch name to start at a commit. Forking a worktree chat gives the fork its own checkout |
-| Bring changes back | Use `/worktree diff` to preview and `/worktree apply` to update the local working files. Winc preserves staged changes and reports conflicts on the affected paths. Use `/worktree open` to open the checkout in a separate window |
+| Bring changes back | Use `/worktree diff` to preview and `/worktree apply` to update the local working files. WiCode preserves staged changes and reports conflicts on the affected paths. Use `/worktree open` to open the checkout in a separate window |
 | Manage a worktree | Use `/worktree new BRANCH [REVISION]` to create a branch. New worktrees copy ignored files matching `git.worktreeCopy` within the project folder. `/worktree archive` moves the checkout to a hidden sibling directory with its branch, index and files. `/worktree restore` returns it to its original path |
 | Move the current chat | Choose **Continue this chat in a worktree** or enter `/handoff worktree`. Use `/handoff local` to return. WiCode reuses the associated checkout and transfers saved project files. Each checkout keeps its branch and index. On first creation WiCode copies the project’s staged state |
 | Review code | Use `/review` for uncommitted changes, `/review branch main` for a base branch, `/review commit SHA` for a commit, or `/review custom instructions` for specific criteria. Findings can cite related tracked source from the reviewed version. Open a cited line or saved excerpt, mark a finding addressed, or leave a note. Choose **Review again** for the same scope or **Recheck finding** for a single finding |
@@ -117,17 +109,17 @@ Set `"agentRoles": {"review": "review-model"}` in an entry under `ai.providers` 
 
 The project saves the approval mode for the next turn. **Ask for approval** prompts before edits and commands, and labels requests for broader access. **Approve for me** allows routine workspace file edits and prompts for sensitive edits and commands. **Full access** runs commands with the current user’s file and network permissions. The read-only and workspace write presets in `/permissions` block requests for broader access.
 
-Run a read-only agent with `winc --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to review edits and commands allowed by the project preset.
+Run a read-only agent with `wicode --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to review edits and commands allowed by the project preset.
 
 The CLI shares project notes and hook settings with the desktop app. Pass a quoted command such as `'/memory'` or `'/hooks'` as the prompt to inspect them.
 
 Use `--save` to keep a CLI chat. With `--json`, the `session` event provides the ID. List the project's chats, append a new prompt, or omit the prompt to retry an interrupted turn.
 
 ```sh
-winc --agent --cwd . --save --json "Inspect the error handling"
-winc --agent --cwd . --sessions
-winc --agent --cwd . --resume SESSION_ID "Check the callers too"
-winc --agent --cwd . --resume SESSION_ID --interactive
+wicode --agent --cwd . --save --json "Inspect the error handling"
+wicode --agent --cwd . --sessions
+wicode --agent --cwd . --resume SESSION_ID "Check the callers too"
+wicode --agent --cwd . --resume SESSION_ID --interactive
 ```
 
 Saved chats belong to a project and its workspace. Retrying a turn reuses its recorded tool results and applies the current project permissions. If an approved operation has no recorded result, verify its effect and use `--resume SESSION_ID --outcome 'observed result'`. Enter `/unapplied` if the operation never ran.
@@ -136,15 +128,15 @@ The agent sums reported token usage and marks estimates with `≈`. At the next 
 
 ### MCP configuration
 
-Add `mcpServers` to the `ai` object in Winc’s user configuration. `/mcp reload` rereads the available tools. Each call shows its service, tool name, and arguments before you approve it. Expand a completed call to view and copy its arguments or output. Plan and review turns, read-only projects, and unattended CLI turns exclude MCP calls.
+Add `mcpServers` to the `ai` object in WiCode’s user configuration. `/mcp reload` rereads the available tools. Each call shows its service, tool name, and arguments before you approve it. Expand a completed call to view and copy its arguments or output. Plan and review turns, read-only projects, and unattended CLI turns exclude MCP calls.
 
 For `/web`, the optional `ai.webSearch` setting names a tool in the form `server/tool`. The tool accepts a string `query` and can return `structuredContent.results` with `url`, `title`, and `snippet`, equivalent JSON text, or HTTP resource links. The CLI uses `--interactive` to approve the search.
 
-In a built-in chat, `/mcp resources [server]` lists resources and URI templates. Expand the list and select a resource to read it. Fill in a template and run `/mcp read SERVER URI` to read the resulting address. A text result can be opened in a read-only editor tab or attached from the tool card to your next message. The attachment uses the saved snapshot, including after reopening the chat. Both commands also work as explicit `winc --agent` requests.
+In a built-in chat, `/mcp resources [server]` lists resources and URI templates. Expand the list and select a resource to read it. Fill in a template and run `/mcp read SERVER URI` to read the resulting address. A text result can be opened in a read-only editor tab or attached from the tool card to your next message. The attachment uses the saved snapshot, including after reopening the chat. Both commands also work as explicit `wicode --agent` requests.
 
-When a service advertises resource subscriptions, choose **Wait for update** next to a resource or enter `/mcp watch SERVER URI`. Winc waits for the first matching change, then saves a fresh snapshot in the chat. Use Stop to end the subscription early.
+When a service advertises resource subscriptions, choose **Wait for update** next to a resource or enter `/mcp watch SERVER URI`. WiCode waits for the first matching change, then saves a fresh snapshot in the chat. Use Stop to end the subscription early.
 
-When a tool or resource requests an MCP form, fill in the fields and review the values before submitting. Use **Decline** to refuse the request or **Cancel** to dismiss the form. For a browser step, the card shows the requesting server and destination, and you can inspect the full address before opening it. Expand the history card to see the original request and outcome. With `winc --agent --interactive`, enter the completed form as a JSON object on one line.
+When a tool or resource requests an MCP form, fill in the fields and review the values before submitting. Use **Decline** to refuse the request or **Cancel** to dismiss the form. For a browser step, the card shows the requesting server and destination, and you can inspect the full address before opening it. Expand the history card to see the original request and outcome. With `wicode --agent --interactive`, enter the completed form as a JSON object on one line.
 
 Expand an MCP tool or resource card to see image previews and audio attachments. Open an image at full size in the editor or play audio in the system’s default app. The saved media stays available when you reopen or fork the chat.
 
@@ -161,67 +153,41 @@ Expand an MCP tool or resource card to see image previews and audio attachments.
 
 Use `projects` with absolute project paths to restrict a service, or set `enabled` to `false` to disable it. A stdio service starts in the workspace with normal OS permissions. `envVars` adds named environment variables to its process. For Streamable HTTP, `bearerTokenEnvVar` and `envHttpHeaders` read credentials from named environment variables. OAuth uses the system credential store and supports dynamic registration or a configured public `oauthClientId`. Set `oauthScopes` when your service requires specific scopes. [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
-## Platforms
+## macOS Installation
 
-| Platform | Requirements | Package |
-| --- | --- | --- |
-| macOS | macOS 11 or later, Apple silicon or Intel | Disk image, Homebrew |
-| Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
-| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
-
-Download winc from [winc.si](https://winc.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases). winc is developed and tested mainly on macOS.
-
-On macOS, winc is also available through Homebrew, and Homebrew installs update in the app.
-
-```sh
-brew install --cask winc
-```
-
-On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
-
-```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
-```
-
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install winc from the official repository; it then updates with `sudo pacman -Syu`.
+Build the app or disk image from the `wicode-agent` branch.
 
 ```bash
-sudo pacman -S winc
+cargo xtask app   # target/release/bundle/WiCode.app
+cargo xtask dmg   # WiCode disk image in target/release/
 ```
 
-To use the signed winc repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates winc from it; running it again reorders an earlier setup.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
-
-The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
+New user data lives in `~/Library/Application Support/wicode`. An existing `winc` data folder remains readable with its configuration, window state, and chats. New workspace project files use `.wicode-project`, and existing `.winc-project` files still open.
 
 ## Command Line
 
 ```bash
-winc .                  # open the current folder
-winc -a .               # add the current folder to the current window
-winc file.rs:12:5       # open a file at a line and column
-winc --wait file        # wait until the tab closes, for example as the Git editor
-cargo build 2>&1 | winc -   # read standard input
+wicode .                  # open the current folder
+wicode -a .               # add the current folder to the current window
+wicode file.rs:12:5       # open a file at a line and column
+wicode --wait file        # wait until the tab closes, for example as the Git editor
+cargo build 2>&1 | wicode -   # read standard input
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `winc` on `PATH`; the portable ZIP does not. On macOS, choose **Winc → Install winc Command…** in the menu bar or run **Shell Command: Install winc Command** from the command palette; for the AppImage, use the command palette.
+On macOS, choose **WiCode → Install wicode Command…** in the menu bar or run **Shell Command: Install wicode Command** from the command palette.
 
-On macOS the app is launched by the system and does not inherit the environment of your shell. Run `winc --new-instance` to keep it.
+On macOS the app is launched by the system and does not inherit the environment of your shell. Run `wicode --new-instance` to keep it.
 
 ## Building from Source
 
-winc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
+WiCode builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
 cargo run --release                 # build and run
 cargo run --release -- <path>       # open a file or folder
 ```
 
-For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
+For versioning, signing configuration and release workflows, see [Release tooling](release/README.md).
 
 ## Development
 
@@ -275,14 +241,14 @@ The workspace is split into crates by responsibility:
 | `winc-i18n` | Interface strings (Fluent bundles) |
 | `winc-version` | The product version, read from the `VERSION` file |
 | `winc-app` | The application: windows, events, and views |
-| `winc` | The executable's entry point, which only calls into `winc-app` |
+| `winc` | The `wicode` executable, which calls into `winc-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
 ## Contributing
 
 Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
 
-## Sponsorship
+## Sponsor upstream
 
 Winc is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Winc.
 
@@ -306,7 +272,7 @@ For company or infrastructure sponsorship, write to [support@deeix.com](mailto:s
 
 Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.com) your name, and a message if you like.
 
-## Contact
+## Upstream contact
 
 - Website: [winc.si](https://winc.si)
 - Email: [support@deeix.com](mailto:support@deeix.com)
@@ -325,4 +291,4 @@ Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.c
 
 ## License
 
-winc is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+WiCode is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).

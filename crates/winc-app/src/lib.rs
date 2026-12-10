@@ -117,7 +117,7 @@ pub fn run() {
             return;
         }
         Ok(args) if args.version => {
-            println!("winc {}", winc_version::VERSION);
+            println!("{} {}", winc_version::COMMAND_NAME, winc_version::VERSION);
             return;
         }
         Ok(args) => args,
@@ -146,7 +146,7 @@ pub fn run() {
     app::install_extension_languages(&config);
     app::remote::hosts::install(&config);
     for problem in &problems {
-        eprintln!("winc: {problem}");
+        eprintln!("wicode: {problem}");
     }
 
     // 非 UTF-8 文件按内容推测编码；内容很短、特征不足时参考用户的语言（简体中文倾向 GBK）。
@@ -179,7 +179,7 @@ pub fn run() {
     // 错误不再回到这个终端。
     let mut args = args;
     if let Err(message) = cli::check_inputs(&args) {
-        eprintln!("winc: {message}");
+        eprintln!("wicode: {message}");
         std::process::exit(1);
     }
     let failed = shell_command::report_unreadable(&mut args);
@@ -237,13 +237,13 @@ pub fn run() {
 
     let opened = open_targets(&mut editor, &args);
     for problem in &opened.problems {
-        eprintln!("winc: {problem}");
+        eprintln!("wicode: {problem}");
     }
     // `--wait` 给的全是打不开的目标（例如目录）时没有标签可等，窗口在命令行目标处理完之后
     // 不会自行退出，调用 winc 的程序（如 `git`）会一直等待。此时直接以失败状态退出。
     if args.wait && !args.stdin && args.diffs.is_empty() && editor.documents.is_empty() {
         eprintln!(
-            "winc: {}",
+            "wicode: {}",
             winc_i18n::t!("cmd-cli-wait-needs-openable-file")
         );
         std::process::exit(1);
@@ -305,7 +305,7 @@ pub fn run() {
         Ok(event_loop) => event_loop,
         Err(e) => {
             eprintln!(
-                "winc: {}",
+                "wicode: {}",
                 winc_i18n::t!("cmd-cli-event-loop-failed", error = e.to_string())
             );
             std::process::exit(1);
@@ -361,7 +361,7 @@ pub fn run() {
     };
     let themes = Arc::new(themes);
     for problem in &theme_problems {
-        eprintln!("winc: {problem}");
+        eprintln!("wicode: {problem}");
     }
 
     // 设置页的改动写回该路径；无法计算路径（没有 HOME）时只修改内存中的配置。
@@ -380,7 +380,7 @@ pub fn run() {
     let fonts = match cpui_render::FontSystem::new(&app::font_set(&config)) {
         Ok(fonts) => fonts,
         Err(e) => {
-            eprintln!("winc: 无法初始化渲染：{e}");
+            eprintln!("wicode: 无法初始化渲染：{e}");
             std::process::exit(1);
         }
     };
@@ -451,7 +451,7 @@ pub fn run() {
     // 运行着的 winc。
     winc.listen_for_launches(!args.new_instance, app_lock);
     if let Err(e) = event_loop.run_app(&mut winc) {
-        eprintln!("winc: {e}");
+        eprintln!("wicode: {e}");
         std::process::exit(1);
     }
     if winc.fails_on_exit() {

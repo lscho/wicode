@@ -71,7 +71,7 @@ impl ThemeWatcher {
                             break;
                         }
                         if let Err(error) = update_watches(&mut watcher, &dir, &mut watched) {
-                            eprintln!("winc: {error}");
+                            eprintln!("wicode: {error}");
                         }
                         let started = Instant::now();
                         let loaded = Box::new(Themes::load(Some(&dir)));
@@ -86,7 +86,7 @@ impl ThemeWatcher {
                     Ok(())
                 };
                 if let Err(error) = watch() {
-                    eprintln!("winc: {error}");
+                    eprintln!("wicode: {error}");
                 }
             })?;
         Ok(Self {
@@ -167,7 +167,7 @@ impl Winc {
         {
             match ThemeWatcher::start(dir, proxy) {
                 Ok(watcher) => self.theme_watcher = Some(watcher),
-                Err(error) => eprintln!("winc: {error}"),
+                Err(error) => eprintln!("wicode: {error}"),
             }
         }
     }
@@ -207,7 +207,7 @@ impl Winc {
         problems.dedup();
         if self.theme_problems != problems {
             for problem in &problems {
-                eprintln!("winc: {problem}");
+                eprintln!("wicode: {problem}");
             }
             if !problems.is_empty() && !self.windows.is_empty() {
                 let target = self

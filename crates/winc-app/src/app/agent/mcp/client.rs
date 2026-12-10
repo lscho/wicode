@@ -266,7 +266,7 @@ impl Client {
                 (
                     "clientInfo",
                     Json::object([
-                        ("name", text("winc")),
+                        ("name", text(winc_version::COMMAND_NAME)),
                         ("version", text(winc_version::VERSION)),
                     ]),
                 ),

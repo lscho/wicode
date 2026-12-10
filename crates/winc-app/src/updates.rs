@@ -285,7 +285,7 @@ pub fn install() {
         match result {
             Ok(_) => report(UpdateState::Ready(item.version)),
             Err(e) => {
-                eprintln!("winc: 无法安装更新 {}：{e}", item.version);
+                eprintln!("wicode: 无法安装更新 {}：{e}", item.version);
                 report(UpdateState::InstallFailed(e));
             }
         }

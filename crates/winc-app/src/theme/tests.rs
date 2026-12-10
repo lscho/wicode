@@ -32,6 +32,8 @@ fn file_kinds_follow_whole_names_then_extensions() {
     assert_eq!(glyph("README.zh-CN.md"), Info);
     assert_eq!(glyph("NOTES.md"), Markdown);
     assert_eq!(glyph("turbo.json"), Json);
+    assert_eq!(glyph("team.wicode-project"), Project);
+    assert_eq!(glyph("team.winc-project"), Project);
     assert_eq!(glyph("config.yaml"), Config);
     assert_eq!(glyph("ruff.toml"), Config);
     assert_eq!(glyph(".editorconfig"), Config);

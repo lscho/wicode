@@ -79,7 +79,7 @@ fn remote_folders_are_added_and_saved_as_a_project() {
 
     let local = sample_folder("remote-project-file").canonicalize().unwrap();
     app.save_project_as(local.join("ops"));
-    let file = local.join("ops.winc-project");
+    let file = local.join("ops.wicode-project");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(
         text.contains("{ \"host\": \"app-remote-project\", \"path\": "),

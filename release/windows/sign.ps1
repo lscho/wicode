@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:WINDOWS_CERTIFICATE_THUMBPRINT) { return }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 if (-not $FilePath.Count) {
-    $FilePath = @("$root/target/$Target/release/winc.exe", "$root/target/$Target/release/winc-pty.exe")
+    $FilePath = @("$root/target/$Target/release/wicode.exe", "$root/target/$Target/release/winc-pty.exe")
 }
 $arches = if ($Target -eq 'aarch64-pc-windows-msvc') { @('arm64', 'x64') } else { @('x64', 'arm64') }
 $signtool = foreach ($arch in $arches) {

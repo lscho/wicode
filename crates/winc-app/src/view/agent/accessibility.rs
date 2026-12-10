@@ -265,7 +265,7 @@ fn transcript(
         let message = &current.messages[i];
         let role = match &message.role {
             MessageRole::User | MessageRole::UserWithImages(_) => t!("agent-role-user"),
-            MessageRole::Assistant => "Winc Agent",
+            MessageRole::Assistant => "WiCode Agent",
             MessageRole::Review(_) => t!("agent-review-label"),
             MessageRole::Partial => t!("agent-partial-reply"),
             MessageRole::Notice => t!("agent-event-notice"),

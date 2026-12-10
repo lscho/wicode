@@ -118,7 +118,7 @@ impl ApplicationHandler<UserEvent> for App {
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(e) => {
-                eprintln!("winc: 无法创建窗口：{e}");
+                eprintln!("wicode: 无法创建窗口：{e}");
                 self.give_up_window(event_loop);
                 return;
             }
@@ -196,7 +196,7 @@ impl ApplicationHandler<UserEvent> for App {
             match Renderer::with_font_system(window.clone(), self.palette.frame_bg, fonts) {
                 Ok(renderer) => renderer,
                 Err(e) => {
-                    eprintln!("winc: 无法初始化渲染：{e}");
+                    eprintln!("wicode: 无法初始化渲染：{e}");
                     self.give_up_window(event_loop);
                     return;
                 }
@@ -264,7 +264,7 @@ impl ApplicationHandler<UserEvent> for App {
                 Some(key) => winc_i18n::t!("workspace-font-missing-key", fonts = fonts, key = key),
                 None => winc_i18n::t!("workspace-font-missing", fonts = fonts),
             };
-            eprintln!("winc: {message}");
+            eprintln!("wicode: {message}");
             self.notify(NoticeKind::Warning, message);
         }
 

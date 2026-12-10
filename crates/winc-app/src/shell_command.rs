@@ -76,7 +76,7 @@ pub(crate) fn placement() -> Option<Placement> {
 fn macos_placement(exe: &std::path::Path) -> Option<Placement> {
     bundle_of(exe)?;
     Some(Placement {
-        link: "/usr/local/bin/winc".into(),
+        link: std::path::Path::new("/usr/local/bin").join(winc_version::COMMAND_NAME),
         target: exe.to_path_buf(),
     })
 }
@@ -115,7 +115,7 @@ pub(crate) fn current_appimage() -> Option<std::path::PathBuf> {
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn appimage_placement(appimage: &std::path::Path, home: &std::path::Path) -> Option<Placement> {
     (appimage.is_absolute() && home.is_absolute()).then(|| Placement {
-        link: home.join(".local/bin/winc"),
+        link: home.join(".local/bin").join(winc_version::COMMAND_NAME),
         target: appimage.to_path_buf(),
     })
 }
@@ -126,7 +126,7 @@ fn appimage_placement(appimage: &std::path::Path, home: &std::path::Path) -> Opt
 /// 视为可替换，这类链接是应用移动后的遗留。
 #[cfg(unix)]
 fn is_ours(placement: &Placement, found: &std::path::Path) -> bool {
-    let bundled = found.ends_with("Contents/MacOS/winc");
+    let bundled = found.ends_with("Contents/MacOS/wicode");
     let appimage = found.extension().is_some_and(|e| e == "AppImage");
     found.is_absolute() && (found == placement.target || bundled || appimage || !found.exists())
 }
@@ -143,7 +143,7 @@ pub(crate) fn install(placement: &Placement) -> Outcome {
         Ok(_) => return Outcome::Occupied,
         Err(_) => {}
     }
-    let temporary = link.with_file_name(".winc.tmp");
+    let temporary = link.with_file_name(".wicode.tmp");
     let create = || {
         if let Some(dir) = link.parent() {
             std::fs::create_dir_all(dir)?;
@@ -288,7 +288,7 @@ pub(crate) fn report_unreadable(args: &mut Args) -> bool {
             Some(error) => {
                 let path = target.path.display().to_string();
                 let message = winc_i18n::t!("cmd-cli-open-failed", path = path, error = error);
-                eprintln!("winc: {message}");
+                eprintln!("wicode: {message}");
                 false
             }
             None => true,

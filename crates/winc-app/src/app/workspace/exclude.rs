@@ -44,7 +44,7 @@ impl App {
             self.spawn_blocking_then(UserEvent::ProjectConfigRead, move || {
                 let config = Config::load_project(&root).map(|(config, problems)| {
                     for problem in problems {
-                        eprintln!("winc: .winc/config.json：{problem}");
+                        eprintln!("wicode: .winc/config.json：{problem}");
                     }
                     config
                 });

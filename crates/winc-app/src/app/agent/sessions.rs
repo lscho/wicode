@@ -257,7 +257,7 @@ fn read_change(c: &Json) -> Option<Change> {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "Invalid Winc chat file")
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid WiCode chat file")
 }
 
 fn matches_message(row: &Message, query: &str) -> bool {

@@ -19,7 +19,8 @@ $bundle = "$release/bundle"
 $stage = "$bundle/stage"
 $stem = "Winc-$version-$($targetInfo.Platform)"
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($name in @('winc.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
+Copy-Item "$release/wicode.exe" "$stage/winc.exe" -Force -ErrorAction Stop
+foreach ($name in @('winc-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
     if (-not (Test-Path "$release/$name")) { throw "missing $name" }
     Copy-Item "$release/$name" "$stage/$name" -Force
 }

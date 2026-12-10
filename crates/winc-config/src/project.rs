@@ -21,7 +21,8 @@ use crate::Json;
 use crate::files::write_atomic;
 
 /// 项目文件的扩展名，不含点。
-pub const PROJECT_EXTENSION: &str = "winc-project";
+pub const PROJECT_EXTENSION: &str = "wicode-project";
+const LEGACY_PROJECT_EXTENSION: &str = "winc-project";
 
 /// 项目文件中的一个目录。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +58,7 @@ pub enum ProjectKind {
 /// 能打开的项目文件的扩展名（不含点），Winc 的在前。
 pub const PROJECT_EXTENSIONS: &[&str] = &[
     PROJECT_EXTENSION,
+    LEGACY_PROJECT_EXTENSION,
     "code-workspace",
     "sublime-project",
     "ipr",
@@ -66,7 +68,7 @@ pub const PROJECT_EXTENSIONS: &[&str] = &[
 pub fn project_kind(path: &Path) -> Option<ProjectKind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        PROJECT_EXTENSION => Some(ProjectKind::Winc),
+        PROJECT_EXTENSION | LEGACY_PROJECT_EXTENSION => Some(ProjectKind::Winc),
         "code-workspace" => Some(ProjectKind::VsCode),
         "sublime-project" => Some(ProjectKind::Sublime),
         "ipr" => Some(ProjectKind::Idea),

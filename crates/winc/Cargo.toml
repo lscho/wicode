@@ -1,12 +1,16 @@
 [package]
 name = "winc"
-description = "winc 可执行文件的入口，程序的实现在 winc-app 中。"
+description = "WiCode desktop and command-line entry point"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+
+[[bin]]
+name = "wicode"
+path = "src/main.rs"
 
 [dependencies]
 winc-app.workspace = true

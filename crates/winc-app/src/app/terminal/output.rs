@@ -104,7 +104,7 @@ pub(crate) fn prune_in_background(dir: PathBuf, keep: HashSet<String>) {
         .name("winc-terminal-outputs".to_owned())
         .spawn(prune);
     if let Err(error) = spawned {
-        eprintln!("winc: 无法清理终端输出：{error}");
+        eprintln!("wicode: 无法清理终端输出：{error}");
     }
 }
 

@@ -124,9 +124,9 @@ pub fn write(
 
 /// 由文件名得出（版本，架构）；格式不符时返回 `None`。
 fn parse_name(name: &str, suffix: &str) -> Option<(String, String)> {
-    let rest = name
-        .strip_prefix("winc-")
-        .or_else(|| name.strip_prefix("Winc-"))?
+    let rest = ["wicode-", "WiCode-", "winc-", "Winc-"]
+        .into_iter()
+        .find_map(|prefix| name.strip_prefix(prefix))?
         .strip_suffix(suffix)?;
     let (version, arch) = if let Some(version) = rest
         .strip_suffix("-linux-x64")

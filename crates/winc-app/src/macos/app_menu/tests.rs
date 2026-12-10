@@ -147,7 +147,7 @@ fn opened_urls_reach_the_handler_as_targets() {
 fn open_service_is_added_once_and_reads_only_file_urls() {
     // 测试中没有 `winit` 的委托：用公开的 `NSObject` 子类代替。
     let class = AnyClass::get(c"NSNumberFormatter").unwrap();
-    let selector = sel!(openInWinc:userData:error:);
+    let selector = sel!(openInWiCode:userData:error:);
     assert!(class.instance_method(selector).is_none());
     assert!(add_open_service(class, open_service));
     assert!(!add_open_service(class, open_service));

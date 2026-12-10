@@ -1,4 +1,6 @@
-# Releasing winc
+# Release tooling
+
+For a local WiCode macOS build, run `cargo xtask app` or `cargo xtask dmg`. The build uses an ad-hoc signature. The CI release workflow below comes from upstream Winc.
 
 Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
 dispatches the Release workflow on that tag, builds six native targets, and assembles one
@@ -76,14 +78,16 @@ version (see below). Neither needs a repository Variable.
 
 ## Artifacts and updates
 
-| Platform | Release filenames, prefixed with `Winc-<version>-` |
+| Platform | Release filenames |
 | --- | --- |
-| macOS Apple silicon | `macos-arm64.dmg` |
-| macOS Intel | `macos-x64.dmg` |
+| macOS Apple silicon | `WiCode-<version>-macos-arm64.dmg` |
+| macOS Intel | `WiCode-<version>-macos-x64.dmg` |
 | Linux x86_64 | `linux-x64.AppImage`, `linux-x64.deb`, `linux-x64.rpm` |
 | Linux ARM64 | `linux-arm64.AppImage`, `linux-arm64.deb`, `linux-arm64.rpm` |
 | Windows x86_64 | `windows-x64-setup.exe`, `windows-x64.msi`, `windows-x64-portable.zip` |
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
+
+The Linux and Windows filenames in this table use the upstream `Winc-<version>-` prefix.
 
 All packages include the terminal helper. They do not include the remote servers, the programs
 Winc uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each

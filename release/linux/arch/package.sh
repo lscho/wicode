@@ -14,7 +14,8 @@ release_dir="target/$target/release"
 workdir=$(mktemp -d)
 rootfs=
 trap 'rm -rf -- "$workdir" ${rootfs:+"$rootfs"}' EXIT
-install -m755 "$release_dir/winc" "$release_dir/winc-pty" -t "$workdir"
+install -m755 "$release_dir/wicode" "$workdir/winc"
+install -m755 "$release_dir/winc-pty" -t "$workdir"
 install -m644 release/linux/arch/PKGBUILD release/linux/winc.desktop release/linux/winc-url-handler.desktop \
   release/linux/winc.xml crates/winc-app/assets/file-icons/project.svg \
   "$release_dir/bundle/icons/winc.png" LICENSE NOTICE -t "$workdir"
@@ -64,7 +65,7 @@ docker run --rm --volume "$workdir:/work:ro" "$image" bash -euc '
   pacman -Syu --noconfirm
   pacman -U --noconfirm "/work/$1"
   test "$(pacman -Q winc)" = "winc $2-1"
-  test "$(winc --version)" = "winc $2"
+  test "$(winc --version)" = "wicode $2"
   test -x /usr/bin/winc-pty
   test -f /usr/share/kio/servicemenus/winc-open-folder.desktop
   grep -qx "MimeType=x-scheme-handler/winc;" /usr/share/applications/winc-url-handler.desktop

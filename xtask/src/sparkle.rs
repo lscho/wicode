@@ -2,7 +2,7 @@
 //!
 //! 发布包按 [`VERSION`] 和 `SHA256` 固定，下载到 `target/sparkle/<版本>/`，校验不通过时不解压。
 //! 更新通道和公钥取自环境变量 `WINC_UPDATE_CHANNELS`、`WINC_UPDATE_PUBLIC_KEY`；两者缺一时
-//! 应用不检查更新，应用包中仍然包含框架。
+//! 应用不检查更新，打包时也不下载框架。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -1,4 +1,4 @@
-//! 构建脚本：把应用图标嵌入 Windows 的 `winc.exe`，文件管理器、文件关联和任务栏都从这里取图标。
+//! 构建脚本：把应用图标嵌入 `wicode.exe`，文件管理器、文件关联和任务栏都从这里取图标。
 
 #[path = "build_icon.rs"]
 mod build_icon;
@@ -25,5 +25,5 @@ fn main() {
     let res = build_icon::icon_resources(&ico, ICON_GROUP).expect("解析应用图标");
     let out = Path::new(&var("OUT_DIR").expect("Cargo 总是设置 OUT_DIR")).join("winc.res");
     std::fs::write(&out, res).expect("写入资源文件");
-    println!("cargo:rustc-link-arg-bin=winc={}", out.display());
+    println!("cargo:rustc-link-arg-bin=wicode={}", out.display());
 }

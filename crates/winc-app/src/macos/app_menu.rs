@@ -149,9 +149,9 @@ type OpenHandler = Box<dyn Fn(Vec<Target>) + Send + Sync>;
 
 static OPEN_HANDLER: OnceLock<OpenHandler> = OnceLock::new();
 
-/// 文件或目录拖到程序坞的图标上、在文件管理器里用「打开方式 → winc」或「服务 → 在 Winc 中
-/// 打开」打开，或打开 `winc://file/…` 链接时，以要打开的目标调用 `open`
-/// （`application:openURLs:`、`openInWinc:userData:error:`）；winc 还没运行时，系统先启动它再交来。
+/// 文件或目录拖到程序坞的图标上、在访达里用「打开方式 → `WiCode`」或「服务 → 在 `WiCode` 中
+/// 打开」打开，或打开 `wicode://file/…` 链接时，以要打开的目标调用 `open`
+/// （`application:openURLs:`、`openInWiCode:userData:error:`）；应用还没运行时，系统先启动它再交来。
 ///
 /// 必须在 `winit` 建好事件循环（已设置应用委托）之后、开始运行之前调用：启动时交来的那一批在
 /// `applicationDidFinishLaunching:` 之前就到了。只有第一次调用生效。
@@ -242,8 +242,8 @@ unsafe fn file_paths(urls: &AnyObject) -> Vec<PathBuf> {
     }
 }
 
-/// 实现 `- (void)openInWinc:(NSPasteboard *)pasteboard userData:(NSString *)userData
-/// error:(NSString **)error`：访达「服务」菜单中的「在 Winc 中打开」（声明见 `Info.plist` 的
+/// 实现 `- (void)openInWiCode:(NSPasteboard *)pasteboard userData:(NSString *)userData
+/// error:(NSString **)error`：访达「服务」菜单中的「在 `WiCode` 中打开」（声明见 `Info.plist` 的
 /// `NSServices`）。
 ///
 /// 只读取剪贴板中的文件 URL；没有文件时不做任何事，也不报告错误。
@@ -298,7 +298,7 @@ unsafe fn service_paths(pasteboard: &AnyObject) -> Vec<PathBuf> {
 type OpenService =
     extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut *mut AnyObject);
 
-/// 给 `class` 添加 `openInWinc:userData:error:` 方法，返回是否添加成功；类已有该方法时不做
+/// 给 `class` 添加 `openInWiCode:userData:error:` 方法，返回是否添加成功；类已有该方法时不做
 /// 任何事并返回 `false`。
 fn add_open_service(class: &AnyClass, imp: OpenService) -> bool {
     // SAFETY: `OpenService` 与 `Imp` 都是函数指针，大小相同，`transmute` 成立。类型编码
@@ -307,7 +307,7 @@ fn add_open_service(class: &AnyClass, imp: OpenService) -> bool {
     // 不会读错参数。
     unsafe {
         let imp = std::mem::transmute::<OpenService, Imp>(imp);
-        add_raw_method(class, sel!(openInWinc:userData:error:), imp, c"v@:@@^@")
+        add_raw_method(class, sel!(openInWiCode:userData:error:), imp, c"v@:@@^@")
     }
 }
 

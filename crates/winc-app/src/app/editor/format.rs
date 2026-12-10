@@ -393,7 +393,7 @@ impl App {
         }
         let (config, problems) = Config::load_project(root)?;
         for problem in problems {
-            eprintln!("winc: .winc/config.json：{problem}");
+            eprintln!("wicode: .winc/config.json：{problem}");
         }
         Some(config)
     }

@@ -43,9 +43,11 @@ pub fn bench(runs: usize) -> Result<bool, String> {
 
     samples().map_err(|e| e.to_string())?;
 
-    let exe = root()
-        .join("target/release")
-        .join(if cfg!(windows) { "winc.exe" } else { "winc" });
+    let exe = root().join("target/release").join(format!(
+        "{}{}",
+        winc_version::COMMAND_NAME,
+        std::env::consts::EXE_SUFFIX
+    ));
     let dir = samples_dir();
     let large = dir.join("large.rs");
     let mut ok = true;

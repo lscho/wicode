@@ -22,7 +22,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 使用项目工具 | `/mcp` 浏览服务、工具、资源与 URI 模板。可在目录卡片填写模板参数，再读取生成的地址。`/mcp watch` 等待一次更新，`/mcp follow` 持续保存有变化的快照。连接失效时可重连，退出后可从历史卡片重新订阅。支持 stdio 和 Streamable HTTP、项目范围、逐次工具审批、OAuth、表单、图片和音频。[服务与订阅](../crates/winc-app/src/app/agent/mcp/tests.rs) · [资源](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) |
 | 检索网页并引用来源 | `/web 检索词` 可使用「设置 → AI → 网页检索工具」指定的 MCP 工具。审批通过后将来源交给当前通道的模型。回答附来源链接，检索步骤默认折叠，续跑会复用保存的结果。未配置工具时可使用兼容服务商的托管检索。[来源回归](../crates/winc-app/src/app/agent/web_search/tests.rs) |
 | 隔离并交接文件 | `/worktree` 从工作区改动或选定版本创建独立对话。`/worktree new 分支 [版本]` 创建命名分支，沿用项目内的 `git.worktreeCopy` 清单。`/worktree diff` 审阅，`/worktree apply` 带回本地。`/handoff worktree` 和 `/handoff local` 在同一对话内往返。可归档工作树并在重开后恢复到原路径，保留分支、暂存区和文件。[交接回归](../crates/winc-app/src/app/agent/worktree/tests.rs) |
-| 脚本调用与续跑 | `winc --agent --cwd . --json` 输出结构化事件，默认只读。用 `--save` 保存命令行会话，`--sessions` 列出本项目会话，`--resume` 接着提问或恢复中断的一轮。重试沿用已完成的工具回执。已批准但结果不明的操作须先记录核对结果。长期目标也可跨进程查看、调预算和继续。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [恢复回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs) |
+| 脚本调用与续跑 | `wicode --agent --cwd . --json` 输出结构化事件，默认只读。用 `--save` 保存命令行会话，`--sessions` 列出本项目会话，`--resume` 接着提问或恢复中断的一轮。重试沿用已完成的工具回执。已批准但结果不明的操作须先记录核对结果。长期目标也可跨进程查看、调预算和继续。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [恢复回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs) |
 
 ## 对话历史
 
@@ -62,7 +62,8 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,586 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 Winc 构建通过。
+- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,588 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
+- 挂载 Apple Silicon 安装映像后，核验了 `WiCode.app` 的临时签名、`io.github.lscho.wicode`、应用与项目图标、`wicode://`、访达服务和终端辅助进程。包内命令行成功读取并续跑旧版保存的会话，全新用户目录使用 `wicode`。[macOS 打包](../xtask/src/dmg.rs)
 - 服务商管理回归覆盖新建与取消草稿、目录结果归属、模型上下文与思考设置，以及项目通道选择。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [弹窗滚动回归](../crates/winc-app/src/app/snapshot/settings.rs)
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)

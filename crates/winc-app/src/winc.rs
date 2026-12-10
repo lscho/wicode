@@ -1186,7 +1186,7 @@ impl Winc {
         let fonts = match fonts.map_or_else(|| FontSystem::new(&font_set(&config)), Ok) {
             Ok(fonts) => fonts,
             Err(e) => {
-                eprintln!("winc: 无法初始化渲染：{e}");
+                eprintln!("wicode: 无法初始化渲染：{e}");
                 return None;
             }
         };

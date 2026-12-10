@@ -86,7 +86,7 @@ pub fn cache_dir() -> Option<PathBuf> {
     // XDG 规范要求绝对路径，相对路径的设置按未设置处理。
     let absolute = |dir: PathBuf| dir.is_absolute().then_some(dir);
     if cfg!(target_os = "macos") {
-        home().map(|home| home.join("Library").join("Caches").join("winc"))
+        home().map(|home| home.join("Library").join("Caches").join("wicode"))
     } else if cfg!(target_os = "windows") {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
@@ -106,11 +106,7 @@ pub(crate) fn user_config_dir() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
 
     if cfg!(target_os = "macos") {
-        home().map(|home| {
-            home.join("Library")
-                .join("Application Support")
-                .join("winc")
-        })
+        home().map(|home| macos_data_dir(&home.join("Library/Application Support")))
     } else if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -121,6 +117,16 @@ pub(crate) fn user_config_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home().map(|home| home.join(".config")))
             .map(|dir| dir.join("winc"))
+    }
+}
+
+fn macos_data_dir(root: &Path) -> PathBuf {
+    let current = root.join("wicode");
+    let legacy = root.join("winc");
+    if !current.exists() && legacy.is_dir() {
+        legacy
+    } else {
+        current
     }
 }
 

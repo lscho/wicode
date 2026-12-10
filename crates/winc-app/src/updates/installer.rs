@@ -168,7 +168,7 @@ pub fn after_exit(setup: &Path, relaunch: bool) {
         Ok(())
     })();
     if let Err(e) = result {
-        eprintln!("winc: 无法运行安装包：{e}");
+        eprintln!("wicode: 无法运行安装包：{e}");
     }
 }
 

@@ -42,6 +42,8 @@ fn folders_are_read_relative_to_the_file() {
 
 #[test]
 fn project_files_are_told_by_their_extension() {
+    assert!(is_project_file(Path::new("/a/app.wicode-project")));
+    assert!(is_project_file(Path::new("/a/APP.WICODE-PROJECT")));
     assert!(is_project_file(Path::new("/a/app.winc-project")));
     assert!(is_project_file(Path::new("/a/APP.WINC-PROJECT")));
     assert!(!is_project_file(Path::new("/a/app.code-workspace")));

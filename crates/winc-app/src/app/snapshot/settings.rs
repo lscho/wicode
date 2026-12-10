@@ -465,7 +465,12 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
 
     // 回车等同于「继续」「完成」；启动动画期间各项尚未显示，回车不结束首次设置，点击也不响应。
     use crate::app::animation::Clock;
+    use crate::app::setup::logo_frame;
     use winit::keyboard::{Key, NamedKey};
+    let mark_green = (28 * 64 + 32) * 4 + 1;
+    assert!(logo_frame(64, 0.0).iter().all(|&channel| channel == 0));
+    assert!(logo_frame(64, 0.26)[mark_green] < 100);
+    assert!(logo_frame(64, 1.0)[mark_green] > 200);
     let (enter, total) = (Key::Named(NamedKey::Enter), crate::app::setup::INTRO);
     app.state.setup_pending = true;
     app.motion.setup_intro = Some(Clock::stopped(total, total.mul_f32(0.3)));

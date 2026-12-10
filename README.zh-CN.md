@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="WiCode" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">WiCode</h1>
 
 <p align="center">
   更轻、更快、更顺手的桌面编辑器。
@@ -13,25 +13,17 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://winc.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
-</p>
-
-<p align="center">
-  <a href="https://winc.si/zh-cn/downloads"><img alt="下载 Winc" src="./.github/assets/download-zh.svg" /></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/Verified%20on-macOS-555" />
 </p>
 
 ## 概述
 
-winc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器：约 0.1 秒启动，打开大文件也保持轻量，每一次输入和滚动都即时响应。
+WiCode 基于 [Winc](https://github.com/DEEIX-AI/Winc)，使用 Rust 和 [CPUI](https://github.com/DEEIX-AI/cpui) 构建，并集成本地项目智能助手。
 
-Winc 读作 /wɪŋk/，同 wink（眨眼）。
-
-一次眨眼约 100–400 毫秒，Winc 从冷启动到首帧显示只需 95 毫秒：眨眼之间，工作区已经就绪。
+以下性能数据来自上游 Winc 的 macOS 测量。
 
 | 指标 | 结果 |
 | --- | --- |
@@ -73,7 +65,7 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 
 在设置中输入的供应商 API 密钥保存在 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service 中，配置文件记录引用。原有 `apiKey` 配置仍可使用，在设置中重新确认密钥即可迁移。密钥绑定到保存时的服务地址。
 
-思考档位按服务商和模型保存。「默认」让服务端决定。Winc 优先使用服务商返回的能力，并识别常见模型的档位。兼容网关可在所选模型的「思考能力」里填写覆盖项，例如 `effort: off,low,high,xhigh`（OpenAI）、`adaptive: low,medium,high,max`（Claude 自适应）、`budget: off,low=2048,high=8192`（Claude 手动预算）、`level: minimal,low,medium,high`（Gemini）或 `toggle: off,on`（兼容接口的开关）。
+思考档位按服务商和模型保存。「默认」让服务端决定。WiCode 优先使用服务商返回的能力，并识别常见模型的档位。兼容网关可在所选模型的「思考能力」里填写覆盖项，例如 `effort: off,low,high,xhigh`（OpenAI）、`adaptive: low,medium,high,max`（Claude 自适应）、`budget: off,low=2048,high=8192`（Claude 手动预算）、`level: minimal,low,medium,high`（Gemini）或 `toggle: off,on`（兼容接口的开关）。
 
 | 想做的事 | 在面板中的操作 |
 | --- | --- |
@@ -93,7 +85,7 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 | 查找对话内容 | 在助手输入框按 `⌘F` 或 `Ctrl+F`，也可输入 `/find 关键词`。搜索栏显示当前匹配与总数。使用箭头或 `F3`、`Shift+F3` 在正文、代码和日志中逐处跳转。命中位置所在的分组和代码块会展开 |
 | 继续以前的工作 | 会话菜单可新建、恢复或分叉。`/sessions 关键词` 搜索标题、消息和工具调用，选中结果可跳到命中位置。`/rename 标题` 重命名，`/archive` 归档，`/archived 关键词` 查找并恢复 |
 | 修改旧提问 | 点击旧提问右上角的分支图标，或用 `/fork 2` 选中第二条提问。新对话把该提问放回输入框，编辑后按 Enter 发送。分支沿用当前文件版本，工作树对话会复制到独立工作树。原对话可从会话菜单恢复 |
-| 并行处理任务 | Winc 运行期间，切换项目或关闭原窗口后任务会继续。从任一窗口输入 `/tasks` 可按标题或项目筛选，待审批的任务排在前面。选择任务会回到原项目的对话。退出 Winc 时会中断正在执行的回合，并保存各项目的历史 |
+| 并行处理任务 | WiCode 运行期间，切换项目或关闭原窗口后任务会继续。从任一窗口输入 `/tasks` 可按标题或项目筛选，待审批的任务排在前面。选择任务会回到原项目的对话。退出 WiCode 时会中断正在执行的回合，并保存各项目的历史 |
 | 隔离文件改动 | 在本地 Git 项目输入 `/worktree`，从当前已保存的文件（含未忽略的新文件）创建独立工作树对话。`/worktree HEAD` 或 `/worktree 分支名` 从已提交的版本开始。`/fork` 为工作树对话创建独立副本 |
 | 将工作树改动带回项目 | `/worktree diff` 预览，`/worktree apply` 将改动写回本地文件，保留本地暂存区。受影响的文件有冲突时会给出提示。`/worktree open` 在新窗口打开工作树 |
 | 管理工作树 | `/worktree new 分支 [版本]` 创建命名分支。新建工作树复制项目文件夹内符合 `git.worktreeCopy` 的忽略文件。`/worktree archive` 将工作树移入同级隐藏目录并保留分支、暂存区和文件。`/worktree restore` 恢复到原路径 |
@@ -124,17 +116,17 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 命令行与桌面共享项目记忆及钩子配置。把 `'/memory'` 或 `'/hooks'` 作为提问参数传入即可查看。
 
 ```sh
-winc --agent --cwd . --json "说明项目的入口"
-winc --agent --interactive --cwd . "修复选定模块并运行测试"
+wicode --agent --cwd . --json "说明项目的入口"
+wicode --agent --interactive --cwd . "修复选定模块并运行测试"
 ```
 
 用 `--save` 保存命令行会话。`--json` 会先输出包含会话 ID 的 `session` 事件。可以按项目列出会话、接着提问，或省略新提问以恢复中断的一轮。
 
 ```sh
-winc --agent --cwd . --save --json "检查错误处理"
-winc --agent --cwd . --sessions
-winc --agent --cwd . --resume SESSION_ID "继续检查调用方"
-winc --agent --cwd . --resume SESSION_ID --interactive
+wicode --agent --cwd . --save --json "检查错误处理"
+wicode --agent --cwd . --sessions
+wicode --agent --cwd . --resume SESSION_ID "继续检查调用方"
+wicode --agent --cwd . --resume SESSION_ID --interactive
 ```
 
 会话按项目和工作区保存。续跑会复用该轮已记录的工具结果，并应用当前项目审批权限。如果操作已经批准但缺少结果，核对实际影响后用 `--resume SESSION_ID --outcome '核对结果'` 继续。确认操作从未执行时可以填 `/unapplied`。
@@ -143,15 +135,15 @@ winc --agent --cwd . --resume SESSION_ID --interactive
 
 ### MCP 配置
 
-把 `mcpServers` 加入 Winc 用户配置的 `ai` 对象，用 `/mcp reload` 重新发现工具。每次调用前都可以查看服务、工具名和参数，再选择是否允许。展开已完成的卡片可查看和复制参数及输出。计划、审查、只读项目和无人值守命令行不开放 MCP 调用。
+把 `mcpServers` 加入 WiCode 用户配置的 `ai` 对象，用 `/mcp reload` 重新发现工具。每次调用前都可以查看服务、工具名和参数，再选择是否允许。展开已完成的卡片可查看和复制参数及输出。计划、审查、只读项目和无人值守命令行不开放 MCP 调用。
 
 `/web` 的 `ai.webSearch` 可填写 `服务名/工具名`。工具接收字符串 `query`，可返回包含 `url`、`title`、`snippet` 的 `structuredContent.results`、等效的 JSON 文本或 HTTP 资源链接。命令行用 `--interactive` 批准检索。
 
-在内置对话中用 `/mcp resources [服务名]` 浏览资源和 URI 模板。展开列表后可以点击资源名称读取，也可以填好模板参数，再用 `/mcp read 服务名 URI` 读取完整地址。文本结果可在只读标签中打开，也可从卡片附到下条消息。附件使用保存的快照，重开对话后仍可发送。这两个命令也可通过 `winc --agent` 单独运行。
+在内置对话中用 `/mcp resources [服务名]` 浏览资源和 URI 模板。展开列表后可以点击资源名称读取，也可以填好模板参数，再用 `/mcp read 服务名 URI` 读取完整地址。文本结果可在只读标签中打开，也可从卡片附到下条消息。附件使用保存的快照，重开对话后仍可发送。这两个命令也可通过 `wicode --agent` 单独运行。
 
-服务支持资源订阅时，可点资源旁边的「等待更新」，或输入 `/mcp watch 服务名 URI`。Winc 收到第一次匹配的更新后会读取并保存新快照。等待期间可点击停止。
+服务支持资源订阅时，可点资源旁边的「等待更新」，或输入 `/mcp watch 服务名 URI`。WiCode 收到第一次匹配的更新后会读取并保存新快照。等待期间可点击停止。
 
-工具或资源请求 MCP 表单时，可逐项填写并在提交前核对。点「拒绝」可拒绝请求，点「取消」可退出填写。需要浏览器操作时，卡片会显示请求服务和目标站点，打开前可查看完整地址。展开历史卡片可回看请求和处理结果。用 `winc --agent --interactive` 时，在一行输入填写后的 JSON 对象即可提交。
+工具或资源请求 MCP 表单时，可逐项填写并在提交前核对。点「拒绝」可拒绝请求，点「取消」可退出填写。需要浏览器操作时，卡片会显示请求服务和目标站点，打开前可查看完整地址。展开历史卡片可回看请求和处理结果。用 `wicode --agent --interactive` 时，在一行输入填写后的 JSON 对象即可提交。
 
 展开 MCP 工具或资源卡片可预览图片和音频附件。点击图片可在编辑器中查看原图，音频用系统默认应用播放。重开或分叉后可继续查看已保存的附件。
 
@@ -168,56 +160,30 @@ winc --agent --cwd . --resume SESSION_ID --interactive
 
 `projects` 接受绝对目录，用于限定可用项目。`enabled` 设为 `false` 可停用服务。stdio 服务以当前用户的系统权限从工作目录启动，可用 `envVars` 指定额外继承的环境变量。Streamable HTTP 服务用 `bearerTokenEnvVar` 或 `envHttpHeaders` 引用环境变量中的凭据。OAuth 通过系统凭据库存取令牌，支持动态注册或用户提供的公共 `oauthClientId`。服务有特殊权限要求时可设置 `oauthScopes`。[MCP 授权规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
-## 平台
+## macOS 安装
 
-| 平台 | 要求 | 安装包 |
-| --- | --- | --- |
-| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像、Homebrew |
-| Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
-| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
-
-可从 [winc.si](https://winc.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases)。winc 主要在 macOS 上开发和测试。
-
-macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
-
-```sh
-brew install --cask winc
-```
-
-Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update winc` 更新。
-
-```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
-```
-
-在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 winc，之后随 `sudo pacman -Syu` 更新。
+在 `wicode-agent` 分支构建应用包或安装映像。
 
 ```bash
-sudo pacman -S winc
+cargo xtask app   # target/release/bundle/WiCode.app
+cargo xtask dmg   # target/release/ 中的 WiCode 安装映像
 ```
 
-也可以改用 winc 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 winc；已添加过的再运行一次即可调整顺序。
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
-
-便携 ZIP 把设置和状态保存在 `winc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
+新用户数据保存在 `~/Library/Application Support/wicode`。已有 `winc` 数据目录时，应用会继续读取其中的配置、窗口状态和会话。新建工作区项目文件使用 `.wicode-project`，旧的 `.winc-project` 也可以打开。
 
 ## 命令行
 
 ```bash
-winc .                  # 打开当前目录
-winc -a .               # 将当前目录添加到当前窗口
-winc file.rs:12:5       # 打开文件并跳到指定的行和列
-winc --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
-cargo build 2>&1 | winc -   # 读取标准输入
+wicode .                  # 打开当前目录
+wicode -a .               # 将当前目录添加到当前窗口
+wicode file.rs:12:5       # 打开文件并跳到指定的行和列
+wicode --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
+cargo build 2>&1 | wicode -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `winc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Winc → 安装 winc 命令…」，或在命令面板中运行「Shell 命令：安装 winc 命令」；AppImage 请使用命令面板。
+macOS 上在菜单栏选择「WiCode → 安装 wicode 命令…」，或在命令面板中运行「Shell 命令：安装 wicode 命令」。
 
-macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
+macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `wicode --new-instance`。
 
 ## 从源代码构建
 
@@ -282,14 +248,14 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 | `winc-i18n` | 界面文案（Fluent 语言包） |
 | `winc-version` | 产品版本号，取自 `VERSION` 文件 |
 | `winc-app` | 应用本体：窗口、事件、各个界面 |
-| `winc` | 可执行文件的入口，只调用 `winc-app` |
+| `winc` | `wicode` 可执行文件的入口，只调用 `winc-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
 ## 参与贡献
 
 欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
 
-## 赞助
+## 赞助上游
 
 Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 的开发与维护。
 
@@ -313,7 +279,7 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 
 希望列入赞助者名单？请发邮件至 [support@deeix.com](mailto:support@deeix.com)，注明昵称，可附想说的话。
 
-## 联系我们
+## 上游联系方式
 
 - 网站：[winc.si](https://winc.si)
 - 邮箱：[support@deeix.com](mailto:support@deeix.com)
@@ -332,4 +298,4 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 
 ## 许可证
 
-winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+WiCode 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。

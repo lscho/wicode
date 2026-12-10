@@ -31,9 +31,10 @@ export const releasePlatforms = Object.keys(specifications);
 export function releaseAssets(platform, version) {
   msiVersion(version);
   if (!specifications[platform]) throw new Error(`unsupported release platform: ${platform}`);
+  const product = platform.startsWith("macos-") ? "WiCode" : "Winc";
   const assets = specifications[platform].map(([directory, suffix, role]) => ({
     directory, extension: suffix, update: role === "update", feed: role === "feed",
-    name: role === "feed" ? suffix : `Winc-${version}-${platform}${suffix}`,
+    name: role === "feed" ? suffix : `${product}-${version}-${platform}${suffix}`,
   }));
   const archMachine = { "linux-x64": "x86_64", "linux-arm64": "aarch64" }[platform];
   if (archMachine && /^\d+\.\d+\.\d+$/.test(version)) {

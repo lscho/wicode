@@ -90,7 +90,7 @@ fn a_window_is_saved_as_a_project_and_reopened_from_it() {
     let mut app = app_with(&main.join("short.rs"), false);
     app.add_folder(&other);
     app.save_project_as(main.join("mine"));
-    let file = main.join("mine.winc-project");
+    let file = main.join("mine.wicode-project");
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         "{\n    \"folders\": [\n        { \"path\": \".\" },\n        { \"path\": \"../project-save-other\" }\n    ]\n}\n"
@@ -100,7 +100,7 @@ fn a_window_is_saved_as_a_project_and_reopened_from_it() {
     assert_eq!(workspace.name, "mine");
     assert_eq!(
         app.status.message.as_deref(),
-        Some("已保存项目「mine.winc-project」")
+        Some("已保存项目「mine.wicode-project」")
     );
 
     // 外部修改项目文件后，从最近列表重新打开时按新内容恢复；最近列表显示项目名。
@@ -188,7 +188,7 @@ fn foreign_project_files_open_read_only() {
     assert_eq!(session.folders, [docs.clone(), extra.clone()]);
     assert_eq!(session.project, None);
     app.save_project_as(main.join("team"));
-    let saved = winc_config::read_project(&main.join("team.winc-project")).unwrap();
+    let saved = winc_config::read_project(&main.join("team.wicode-project")).unwrap();
     assert_eq!(saved.len(), 3);
     for dir in [&main, &docs, &extra] {
         let _ = std::fs::remove_dir_all(dir);

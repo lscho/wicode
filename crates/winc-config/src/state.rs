@@ -1065,7 +1065,7 @@ fn preferred_color(folder: &Path) -> usize {
 ///
 /// 各平台按自己的约定：
 ///
-/// - macOS：`~/Library/Application Support/winc/state.json`
+/// - macOS：`~/Library/Application Support/wicode/state.json`。已有 `winc` 数据目录时可继续使用。
 /// - Linux：`$XDG_STATE_HOME/winc/state.json`，未设置时为 `~/.local/state/winc/state.json`
 /// - Windows：`%LOCALAPPDATA%\winc\state.json`（不随账户漫游：内容都是本机路径）
 ///

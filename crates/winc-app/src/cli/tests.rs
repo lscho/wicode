@@ -271,6 +271,8 @@ fn winc_links_open_files_at_a_line() {
     }
     let parsed = args(&[&format!("{url}/a.rs:2")]).unwrap();
     assert_eq!(parsed.targets, [at(&format!("{dir}/a.rs"), Some(1), None)]);
+    let branded = url.replacen("winc", "wicode", 1);
+    assert_eq!(args(&[&format!("{branded}/a.rs:2")]).unwrap(), parsed);
     assert!(args(&[&format!("{url}/%zz")]).is_err());
 }
 

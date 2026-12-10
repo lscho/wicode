@@ -9,3 +9,12 @@ mod tests;
 
 /// 产品版本号，例如 `0.1.592`。
 pub const VERSION: &str = include_str!("../../../VERSION").trim_ascii();
+
+/// Name shown by the app and operating system.
+pub const PRODUCT_NAME: &str = "WiCode";
+
+/// Command installed on the user's path.
+pub const COMMAND_NAME: &str = "wicode";
+
+/// Launch Services identifier for the macOS app bundle.
+pub const MACOS_BUNDLE_ID: &str = "io.github.lscho.wicode";

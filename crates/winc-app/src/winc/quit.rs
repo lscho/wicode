@@ -196,7 +196,7 @@ impl Winc {
             state.standalone = standalone;
         });
         if let Err(e) = result {
-            eprintln!("winc: 无法记下开着的窗口：{e}");
+            eprintln!("wicode: 无法记下开着的窗口：{e}");
         }
     }
 }

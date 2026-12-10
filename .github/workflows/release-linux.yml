@@ -68,7 +68,7 @@ jobs:
           bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
       - name: Verify glibc baseline
-        run: bash release/linux/verify-baseline.sh "target/$TARGET/release/winc" "target/$TARGET/release/winc-pty"
+        run: bash release/linux/verify-baseline.sh "target/$TARGET/release/wicode" "target/$TARGET/release/winc-pty"
       - name: Bundle and verify Arch package
         run: bash release/linux/arch/package.sh "$TARGET"
       - name: Bundle and verify RPM package

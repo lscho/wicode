@@ -19,7 +19,7 @@ pub(super) fn system_prompt(
         .collect::<Vec<_>>()
         .join(", ");
     let mut text = format!(
-        "You are Winc Agent, a coding assistant inside the Winc editor. Reply in {language}. Be concise. \
+        "You are WiCode Agent, a coding assistant inside the WiCode editor. Reply in {language}. Be concise. \
 You can inspect and change the user's project with the tools the API provides. Call one tool at a time and \
 wait for its result. If the API gives you no tools, or the tool you need is missing, you may instead output \
 a block exactly like this on its own lines:\n\

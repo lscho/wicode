@@ -240,6 +240,8 @@ fn detects_common_languages_and_names() {
         ("nginx.conf", "Nginx"),
         ("a.prisma", "Prisma"),
         ("a.j2", "Jinja"),
+        ("team.wicode-project", "JSON"),
+        ("team.winc-project", "JSON"),
         ("a.mdx", "MDX"),
         ("a.rst", "reStructuredText"),
         ("a.rest", "HTTP"),
