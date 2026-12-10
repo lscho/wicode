@@ -885,6 +885,10 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::UiFont => (app.config.ui_font.clone(), t!("settings-font-default")),
         Setting::AiModelAdd => (None, t!("settings-ai-model-add-placeholder")),
         Setting::AiProviderAdd => (None, t!("settings-ai-provider-name")),
+        Setting::AiWebSearch => (
+            app.config.ai_web_search.clone(),
+            t!("settings-ai-web-search-placeholder"),
+        ),
         Setting::AiThinkingProfile => (
             service
                 .provider

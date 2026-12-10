@@ -676,7 +676,33 @@ impl App {
         }
         self.refresh_agent_skills();
         let plan = typed.starts_with("/plan ");
-        let web = typed.starts_with("/web ");
+        let web_query = match web_search::query(&typed) {
+            Ok(query) => query,
+            Err(error) => {
+                self.notify(crate::app::NoticeKind::Warning, error);
+                return;
+            }
+        };
+        let mut web = match web_search::Request::select(
+            web_query,
+            endpoint.as_ref().map(|endpoint| endpoint.protocol),
+            self.config
+                .ai_web_search
+                .as_deref()
+                .filter(|_| !preserve_turn),
+            self.agent
+                .chat
+                .recovery
+                .as_ref()
+                .filter(|_| preserve_turn)
+                .and_then(|r| r.web.clone()),
+        ) {
+            Ok(web) => web,
+            Err(error) => {
+                self.notify(crate::app::NoticeKind::Warning, error);
+                return;
+            }
+        };
         let profile = match self.agent_permission() {
             Ok(profile) => profile,
             Err(error) => {
@@ -702,12 +728,7 @@ impl App {
             );
             return;
         }
-        if action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none() && !after_hook
-            || web
-                && !endpoint
-                    .as_ref()
-                    .is_some_and(|endpoint| endpoint.protocol == winc_config::AiProtocol::Responses)
-        {
+        if action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none() && !after_hook {
             self.notify(
                 crate::app::NoticeKind::Warning,
                 t!("agent-web-provider").to_owned(),
@@ -723,10 +744,7 @@ impl App {
         } else {
             let (input, selected) = skill_command(
                 &self.agent.chat.skills,
-                typed
-                    .strip_prefix("/plan ")
-                    .or_else(|| typed.strip_prefix("/web "))
-                    .unwrap_or(&typed),
+                typed.strip_prefix("/plan ").or(web_query).unwrap_or(&typed),
             );
             (
                 input,
@@ -736,6 +754,12 @@ impl App {
             )
         };
         let skill = skill.as_ref();
+        if !preserve_turn
+            && skill.is_some()
+            && let Some(web) = &mut web
+        {
+            web.query.clone_from(&input);
+        }
         let reservation = match (self.agent.chat.active_worktree(), self.editor.root()) {
             (Some(tree), Some(project)) => match tree.reserve(project) {
                 Ok(guard) => Some(guard),
@@ -759,7 +783,7 @@ impl App {
         };
         let instruction = if plan {
             "Plan this task. Inspect the project read-only and return the plan for review.\n"
-        } else if web {
+        } else if web_query.is_some() {
             "Search the web and cite the sources you used.\n"
         } else {
             ""
@@ -845,17 +869,14 @@ impl App {
         if builtin_goal.is_some() {
             tools.push(goals::builtin::definition());
         }
-        if web
+        if web_query.is_some()
+            && web.is_none()
             && (retry
                 || skill
                     .and_then(|s| s.tools.as_ref())
                     .is_none_or(|allowed| allowed.iter().any(|s| s == "web_search")))
         {
-            tools.push(ToolDef {
-                name: "web_search".into(),
-                description: "Search the web and cite sources".into(),
-                schema: Json::Null,
-            });
+            tools.push(web_search::definition());
         }
         if plan {
             tools.retain(|t| {
@@ -871,7 +892,7 @@ impl App {
             });
         }
         tools.retain(|t| scope.permits_tool(&t.name));
-        let external = if builtin_mcp.is_some() {
+        let mut external = if builtin_mcp.is_some() {
             mcp::Plan::new(&self.config.ai_mcp_servers, self.editor.root())
         } else if review.is_none() {
             mcp::Plan::new(&self.config.ai_mcp_servers, self.editor.root()).permitted(
@@ -885,6 +906,7 @@ impl App {
         } else {
             mcp::Plan::default()
         };
+        external.web = web.clone();
         let receipts = if preserve_turn {
             self.agent.chat.receipts()
         } else {
@@ -928,6 +950,7 @@ impl App {
                 .and_then(|request| request.baseline_id())
                 .map(str::to_owned);
             recovery.hooks = hooks.clone();
+            recovery.web = web;
             self.agent.chat.recovery = Some(recovery);
             history
         };

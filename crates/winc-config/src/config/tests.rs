@@ -737,6 +737,7 @@ fn round_trips_through_json() {
                 },
             },
         )]),
+        ai_web_search: Some("local/search".to_owned()),
         files_exclude: Some(vec![".git".to_string(), "!.github".to_string()]),
         files_trim_trailing_whitespace: Some(true),
         files_insert_final_newline: Some(false),

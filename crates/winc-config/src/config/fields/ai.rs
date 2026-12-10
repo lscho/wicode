@@ -66,6 +66,7 @@ pub(super) const AI: &[Field] = &[
         write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
     },
     string_field!("provider", ai_provider),
+    string_field!("webSearch", ai_web_search),
     Field {
         key: "projectProviders",
         read: |config, value, name, problems| {

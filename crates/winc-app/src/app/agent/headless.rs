@@ -168,7 +168,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     if matches!(mcp_action, Some(mcp::Action::Login(_))) {
         return Err(t!("agent-mcp-login-desktop").to_owned());
     }
-    let web = typed.starts_with("/web ");
+    let web_query = web_search::query(&typed)?;
     let plan = typed.starts_with("/plan ");
     let profile = AgentPermission::load(state.as_deref(), Some(&root))?;
     let scope = permissions::Scope::new(profile, plan || !approve);
@@ -178,13 +178,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             .ok_or(t!("agent-not-configured"))?;
         let mut endpoint = Endpoint::from_service(service).ok_or(t!("agent-not-configured"))?;
         crate::credentials::unlock_ai_key(&mut endpoint, service.key_reference())?;
-        if web && endpoint.protocol != winc_config::AiProtocol::Responses {
-            return Err(t!("agent-web-provider").to_owned());
-        }
         (Some(endpoint), delegation::configured_roles(Some(service)))
     } else {
         (None, delegation::RoleModels::new())
     };
+    let web = web_search::Request::select(
+        web_query,
+        endpoint.as_ref().map(|endpoint| endpoint.protocol),
+        config.ai_web_search.as_deref().filter(|_| !retry_turn),
+        journal
+            .filter(|_| retry_turn)
+            .and_then(Journal::recorded_search),
+    )?;
     if matches!(action, Some(commands::Request::Compact)) {
         return Err(t!("agent-cli-help").to_owned());
     }
@@ -192,7 +197,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         goal.instruction(continuing_goal)
     } else if let Some(task) = typed.strip_prefix("/plan ") {
         format!("Inspect the project read-only and return a plan.\n{task}")
-    } else if let Some(task) = typed.strip_prefix("/web ") {
+    } else if let Some(task) = web_query {
         format!("Search the web and cite your sources.\n{task}")
     } else {
         typed.clone()
@@ -208,12 +213,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         if goal.is_some() {
             tools.push(goals::builtin::definition());
         }
-        if web {
-            tools.push(ToolDef {
-                name: "web_search".into(),
-                description: "Search the web".into(),
-                schema: Json::Null,
-            });
+        if web_query.is_some() && web.is_none() {
+            tools.push(web_search::definition());
         }
         tools.retain(|tool| {
             scope.permits_tool(&tool.name)
@@ -235,6 +236,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         }
         (tools, instructions)
     };
+    external.web = web.clone();
     let hook_plan = if scope.read_only() || review.is_some() || mcp_action.is_some() {
         hooks::Plan::default()
     } else {
@@ -249,6 +251,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             retry_turn,
             goal.as_ref(),
             hook_plan,
+            web,
         )?,
         None => Turn::once(instructions, prompt, hook_plan),
     };
@@ -490,6 +493,8 @@ fn output(
             );
         } else if kind == "answer" {
             println!("{value}");
+        } else if kind == "sources" {
+            println!("\n{}\n{value}", t!("agent-sources"));
         } else if kind == "retry" {
             eprintln!("{} {value}", t!("agent-model-retrying"));
         } else if matches!(kind, "error" | "mcp_warning") {

@@ -449,6 +449,7 @@ impl SettingsPage {
                 groups.push(group(
                     t!("settings-group-features"),
                     vec![
+                        S::AiWebSearch,
                         S::GitGenerateCommitMessage,
                         S::AiCommitPrompt,
                         S::AiTimeout,
@@ -709,6 +710,7 @@ impl Setting {
             | S::AiModelDelete
             | S::AiThinking
             | S::AiThinkingProfile
+            | S::AiWebSearch
             | S::AddAiHeader => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,

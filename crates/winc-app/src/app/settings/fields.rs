@@ -290,6 +290,7 @@ fn plain_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
         Setting::AiBaseUrl => &mut config.ai_base_url,
         Setting::AiModel => &mut config.ai_model,
         Setting::AiReasoningEffort => &mut config.ai_reasoning_effort,
+        Setting::AiWebSearch => &mut config.ai_web_search,
         Setting::MarkdownImageFolder => &mut config.markdown_image_folder,
         Setting::MarkdownImageName => &mut config.markdown_image_name,
         Setting::TerminalStartFolder => &mut config.terminal_start_folder,

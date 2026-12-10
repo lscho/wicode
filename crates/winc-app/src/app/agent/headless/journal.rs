@@ -235,6 +235,10 @@ impl Journal {
             .is_some_and(|recovery| recovery.hooks.after_ready)
     }
 
+    pub(super) fn recorded_search(&self) -> Option<web_search::Request> {
+        self.state().chat.recovery.as_ref()?.web.clone()
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "Persist the selected tools, hooks and goal with the turn"
@@ -248,6 +252,7 @@ impl Journal {
         retry: bool,
         goal: Option<&AgentGoalProgress>,
         configured_hooks: hooks::Plan,
+        web: Option<web_search::Request>,
     ) -> Result<Turn, String> {
         let mut state = self.state();
         let chat = &mut state.chat;
@@ -279,6 +284,7 @@ impl Journal {
         } else {
             let mut recovery = recovery::Recovery::new(chat.turn_start, system.to_owned(), tools);
             recovery.hooks = configured_hooks.clone();
+            recovery.web = web;
             chat.recovery = Some(recovery);
             (system, configured_hooks)
         };

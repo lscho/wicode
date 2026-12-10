@@ -172,6 +172,9 @@ impl Activity {
         {
             return None;
         }
+        if self.call.name == web_search::TOOL {
+            return Some(StepKind::Web);
+        }
         if self.history.mcp.is_some() {
             return Some(StepKind::Mcp);
         }
@@ -188,7 +191,6 @@ impl Activity {
             "search_files" | "inspect_symbol" => StepKind::Search,
             "write_file" | "edit_file" | "apply_patch" => StepKind::Edit,
             "run_command" | hooks::BEFORE | hooks::AFTER => StepKind::Command,
-            "web_search" => StepKind::Web,
             resources::LIST | resources::READ | resources::WATCH => StepKind::Mcp,
             delegation::SPAWN
             | delegation::WAIT

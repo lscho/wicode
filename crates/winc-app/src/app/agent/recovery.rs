@@ -16,6 +16,7 @@ pub(super) struct Recovery {
     pub(super) pending: Option<usize>,
     pub(super) review_baseline: Option<String>,
     pub(super) hooks: hooks::Plan,
+    pub(super) web: Option<web_search::Request>,
 }
 
 impl Recovery {
@@ -75,6 +76,7 @@ impl Recovery {
             pending: None,
             review_baseline: None,
             hooks: hooks::Plan::default(),
+            web: None,
         }
     }
 
@@ -94,6 +96,12 @@ impl Recovery {
             ),
             ("pending", self.pending.map_or(Json::Null, index)),
             ("hooks", self.hooks.encode()),
+            (
+                "web",
+                self.web
+                    .as_ref()
+                    .map_or(Json::Null, web_search::Request::encode),
+            ),
             ("after_hook_ready", Json::Bool(self.hooks.after_ready)),
             (
                 "review_baseline",
@@ -174,6 +182,12 @@ impl Recovery {
             pending,
             tools,
             hooks,
+            web: match v.get("web") {
+                Some(value) if *value != Json::Null => {
+                    Some(web_search::Request::decode(value).ok_or_else(invalid)?)
+                }
+                _ => None,
+            },
             review_baseline: v
                 .get("review_baseline")
                 .and_then(Json::as_str)
@@ -204,6 +218,7 @@ fn effect_key(call: &ai::ToolCall) -> Option<Json> {
         "run_command" | hooks::BEFORE | hooks::AFTER => {
             (args.string("cwd").unwrap_or_default(), &["command"])
         }
+        web_search::TOOL => (String::new(), &["binding", "query"]),
         "write_file" => (args.string("path")?, &["content"]),
         "edit_file" => (args.string("path")?, &["old_text", "new_text"]),
         _ => return None,
@@ -368,7 +383,10 @@ impl AgentChat {
             r.effects.push(row);
         }
         self.layout.content_changed(row);
-        if matches!(t.call.name.as_str(), hooks::BEFORE | hooks::AFTER) {
+        if matches!(
+            t.call.name.as_str(),
+            hooks::BEFORE | hooks::AFTER | web_search::TOOL
+        ) {
             return Ok(());
         }
         let id = t.call.id.clone();

@@ -57,6 +57,7 @@ pub use tasks::TaskTarget;
 mod transcript;
 mod undo;
 pub(crate) use undo::changed_file_count;
+mod web_search;
 mod worktree;
 
 use std::collections::{BTreeMap, BTreeSet};

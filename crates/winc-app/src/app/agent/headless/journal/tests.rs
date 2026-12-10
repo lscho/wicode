@@ -33,6 +33,7 @@ fn begin(journal: &Journal) -> Turn {
             false,
             None,
             hooks::Plan::default(),
+            None,
         )
         .unwrap()
 }
@@ -92,6 +93,7 @@ fn cli_sessions_restore_context_and_exclude_concurrent_or_other_workspaces() {
             false,
             None,
             hooks::Plan::default(),
+            None,
         )
         .unwrap();
     let content: Vec<_> = turn
@@ -141,6 +143,7 @@ fn cli_retries_include_the_original_result_and_reuse_approved_effects() {
             true,
             None,
             hooks::Plan::default(),
+            None,
         )
         .unwrap();
     assert_eq!(turn.history[0].content, "Original instructions");
@@ -169,7 +172,16 @@ fn cli_recovers_pending_approvals_only_after_the_user_records_an_outcome() {
         assert!(reopened.retry_prompt(None).unwrap_err().contains("marker"));
         assert!(
             reopened
-                .prepare("New task", "", "", &[], false, None, hooks::Plan::default())
+                .prepare(
+                    "New task",
+                    "",
+                    "",
+                    &[],
+                    false,
+                    None,
+                    hooks::Plan::default(),
+                    None
+                )
                 .is_err()
         );
         let original = reopened.retry_prompt(Some(outcome)).unwrap();
@@ -186,6 +198,7 @@ fn cli_recovers_pending_approvals_only_after_the_user_records_an_outcome() {
                 true,
                 None,
                 hooks::Plan::default(),
+                None,
             )
             .unwrap();
         let receipt = recovery::Receipt::find(&turn.receipts, &call);
@@ -217,6 +230,7 @@ fn cli_keeps_the_final_answer_when_an_after_hook_is_interrupted() {
                 after: Some(command.into()),
                 ..Default::default()
             },
+            None,
         )
         .unwrap();
     first.update(AgentEvent::FinalAnswer(ChatMessage::new(
@@ -245,7 +259,16 @@ fn cli_keeps_the_final_answer_when_an_after_hook_is_interrupted() {
     assert!(reopened.retry_prompt(None).unwrap_err().contains("marker"));
     let typed = reopened.retry_prompt(Some("Marker exists")).unwrap();
     let turn = reopened
-        .prepare(&typed, "", "", &[], true, None, hooks::Plan::default())
+        .prepare(
+            &typed,
+            "",
+            "",
+            &[],
+            true,
+            None,
+            hooks::Plan::default(),
+            None,
+        )
         .unwrap();
     assert!(turn.hooks.after_ready);
     assert_eq!(turn.history.last().unwrap().content, "Ready.");

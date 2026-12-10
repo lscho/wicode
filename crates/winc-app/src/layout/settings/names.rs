@@ -161,6 +161,7 @@ impl Setting {
             S::AiReasoningEffort => "ai.reasoningEffort",
             S::AiTimeout => "ai.timeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
+            S::AiWebSearch => "ai.webSearch",
             S::AiProvider
             | S::AiProjectProvider
             | S::AiProviderAdd
@@ -390,6 +391,7 @@ impl Setting {
             Setting::AiModelDelete => t!("settings-ai-model-delete"),
             Setting::AiThinking => t!("settings-ai-thinking"),
             Setting::AiThinkingProfile => t!("settings-ai-thinking-profile"),
+            Setting::AiWebSearch => t!("settings-ai-web-search"),
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
@@ -576,6 +578,7 @@ impl Setting {
             Setting::AiModelPick => Some(t!("settings-ai-model-pick-desc")),
             Setting::AiThinking => Some(t!("settings-ai-thinking-desc")),
             Setting::AiThinkingProfile => Some(t!("settings-ai-thinking-profile-desc")),
+            Setting::AiWebSearch => Some(t!("settings-ai-web-search-desc")),
             Setting::AiProviderAdd | Setting::AiProviderDelete | Setting::AiModelDelete => None,
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),

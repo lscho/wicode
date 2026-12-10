@@ -441,6 +441,8 @@ pub enum Setting {
     /// 当前供应商的思考级别。
     AiThinking,
     AiThinkingProfile,
+    /// MCP service and tool used for explicit web searches.
+    AiWebSearch,
     /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。
     AiHeader(&'static str),
     /// 「请求头」一组末尾的「添加请求头…」：按「名称: 值」填写一项。

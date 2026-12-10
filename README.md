@@ -100,7 +100,8 @@ Thinking preferences are saved per provider and model. **Default** follows the s
 | Review code | Use `/review` for uncommitted changes, `/review branch main` for a base branch, `/review commit SHA` for a commit, or `/review custom instructions` for specific criteria. Findings can cite related tracked source from the reviewed version. Open a cited line or saved excerpt, mark a finding addressed, or leave a note. Choose **Review again** for the same scope or **Recheck finding** for a single finding |
 | Comment on a changed line | Right-click in a Git diff, a saved per-file Agent diff, or an added or deleted line in `/diff turn`. Choose **Comment for Agent**. Edit drafts in the pending comments area or with `/comments`. Your next message sends the file, line, and saved excerpt. Expand the comments on the sent message to see them again |
 | Set approval mode | Use the control below the composer to choose **Ask for approval**, **Approve for me**, or **Full access**. Use **Actions → Project permissions** or `/permissions` for read-only and workspace write presets. Blocked tool cards show the reason while collapsed |
-| Use external tools | Use `/mcp` for available services, `/mcp config` to open settings, and `/mcp login SERVER` or `/mcp logout SERVER` to manage authorizations for a configured service. `/web query` uses hosted search on a compatible Responses provider |
+| Search the web | Enter `/web query`. To share a search tool across all model providers, set **Settings → AI → Web search tool** to a configured MCP tool such as `docs/search`. Approve the query to get clickable sources with the answer. Without a configured tool, a compatible Responses provider can run hosted search |
+| Use external tools | Use `/mcp` for available services, `/mcp config` to open settings, and `/mcp login SERVER` or `/mcp logout SERVER` to manage authorizations for a configured service |
 | Read and follow resources | Browse with `/mcp resources` and choose **Fill in parameters** for templates, or enter `/mcp template SERVER TEMPLATE JSON`. Use `/mcp follow SERVER URI` to save resource updates in the current chat while working in another tab. Reopen an earlier subscription from its history card |
 
 From the composer, press Tab or Shift+Tab to enter the visible history controls. Use Enter or Space to activate a control and Page Up, Page Down, Home, or End to move through the chat. Switch back to the chat tab after opening code. Use F6 to focus the history and Esc to return to the composer.
@@ -133,6 +134,8 @@ The agent sums reported token usage and marks estimates with `≈`. At the next 
 ### MCP configuration
 
 Add `mcpServers` to the `ai` object in Winc’s user configuration. `/mcp reload` rereads the available tools. Each call shows its service, tool name, and arguments before you approve it. Expand a completed call to view and copy its arguments or output. Plan and review turns, read-only projects, and unattended CLI turns exclude MCP calls.
+
+For `/web`, the optional `ai.webSearch` setting names a tool in the form `server/tool`. The tool accepts a string `query` and can return `structuredContent.results` with `url`, `title`, and `snippet`, equivalent JSON text, or HTTP resource links. The CLI uses `--interactive` to approve the search.
 
 In a built-in chat, `/mcp resources [server]` lists resources and URI templates. Expand the list and select a resource to read it. Fill in a template and run `/mcp read SERVER URI` to read the resulting address. A text result can be opened in a read-only editor tab or attached from the tool card to your next message. The attachment uses the saved snapshot, including after reopening the chat. Both commands also work as explicit `winc --agent` requests.
 

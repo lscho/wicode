@@ -66,6 +66,7 @@ pub(super) struct Plan {
     specs: Vec<Registration>,
     skill_tools: Option<Vec<String>>,
     recorded: Option<BTreeSet<String>>,
+    pub(super) web: Option<web_search::Request>,
 }
 
 struct Registration {
@@ -134,8 +135,10 @@ impl Plan {
     fn candidates(&self) -> impl Iterator<Item = &Registration> {
         self.specs.iter().filter(|spec| {
             spec.scope == Availability::Available
+                && self.web.as_ref().is_none_or(|web| web.server == spec.name)
                 && self.recorded.as_ref().is_none_or(|recorded| {
-                    recorded.iter().any(|name| name.starts_with(&spec.prefix))
+                    self.web.is_some() && recorded.is_empty()
+                        || recorded.iter().any(|name| name.starts_with(&spec.prefix))
                 })
                 && self.skill_tools.as_ref().is_none_or(|allowed| {
                     allowed.iter().any(|name| {
@@ -424,6 +427,9 @@ impl<'a> Catalog<'a> {
     }
 
     pub(super) fn definitions(&self, plan: &Plan, window: Option<usize>) -> Vec<ToolDef> {
+        if plan.web.is_some() {
+            return Vec::new();
+        }
         let mut left = window.unwrap_or(HISTORY_TOKENS) / 4;
         self.tools
             .values()
@@ -450,6 +456,17 @@ impl<'a> Catalog<'a> {
         cancel: &Cancel,
         ask: &impl Fn(ApprovalRequest) -> Decision,
         emit: &impl Fn(AgentEvent),
+    ) -> (ToolStatus, String) {
+        self.invoke(call, cancel, ask, emit, tool_output)
+    }
+
+    fn invoke(
+        &mut self,
+        call: &ai::ToolCall,
+        cancel: &Cancel,
+        ask: &impl Fn(ApprovalRequest) -> Decision,
+        emit: &impl Fn(AgentEvent),
+        format: fn(&Json) -> (ToolStatus, String),
     ) -> (ToolStatus, String) {
         let Some(tool) = self.tools.get(&call.name) else {
             return (ToolStatus::Denied, t!("agent-tool-unavailable").to_owned());
@@ -496,7 +513,7 @@ impl<'a> Catalog<'a> {
         );
         match result {
             Ok(result) => {
-                let (status, output) = tool_output(&result);
+                let (status, output) = format(&result);
                 media::Media::capture(self.store, media::Payload::from_result(&result), |bytes| {
                     wire.client.contains_secret(bytes)
                 })
@@ -527,6 +544,70 @@ impl<'a> Catalog<'a> {
                     error.to_string(),
                 )
             }
+        }
+    }
+
+    pub(super) fn search(
+        &mut self,
+        plan: &Plan,
+        receipts: &[recovery::Receipt],
+        cancel: &Cancel,
+        ask: &impl Fn(ApprovalRequest) -> Decision,
+        emit: &impl Fn(AgentEvent),
+    ) -> Result<(String, bool), String> {
+        let request = plan.web.as_ref().expect("search request");
+        let selected = self
+            .tools
+            .values()
+            .find(|entry| entry.label.server == request.server && entry.label.name == request.tool);
+        let Some(entry) = selected else {
+            return Err(self
+                .problems
+                .get(&request.server)
+                .cloned()
+                .unwrap_or_else(|| {
+                    t!(
+                        "agent-web-tool-unavailable",
+                        server = request.server.as_str(),
+                        tool = request.tool.as_str()
+                    )
+                }));
+        };
+        let alias = entry.definition.name.to_string();
+        let label = entry.label.clone();
+        if plan
+            .recorded
+            .as_ref()
+            .is_some_and(|set| !set.is_empty() && !set.contains(&alias))
+        {
+            return Err(t!("agent-web-tool-changed").to_owned());
+        }
+        let mut call = ai::ToolCall {
+            id: sessions::new_id(),
+            name: web_search::TOOL.to_owned(),
+            arguments: Json::object([("query", text(&request.query)), ("binding", text(&alias))])
+                .compact(),
+        };
+        emit(AgentEvent::McpTools(vec![alias.clone()]));
+        emit(AgentEvent::McpStarted(call.clone(), label));
+        let receipt = recovery::Receipt::find(receipts, &call);
+        let (status, output) = if let Some(receipt) = receipt {
+            (receipt.status, receipt.output.clone())
+        } else {
+            call.name = alias;
+            call.arguments = Json::object([("query", text(&request.query))]).compact();
+            self.invoke(&call, cancel, ask, emit, web_search::results)
+        };
+        emit(AgentEvent::Result {
+            id: call.id,
+            status,
+            wire: ChatMessage::new("assistant", ""),
+            output: output.clone(),
+        });
+        if matches!(status, ToolStatus::Done | ToolStatus::Verified) {
+            Ok((output, receipt.is_some()))
+        } else {
+            Err(output)
         }
     }
 

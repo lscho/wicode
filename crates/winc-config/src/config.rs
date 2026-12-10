@@ -480,6 +480,8 @@ pub struct Config {
     pub ai_providers: Vec<AiProvider>,
     /// MCP servers configured by the user for the built-in Agent.
     pub ai_mcp_servers: BTreeMap<String, McpServer>,
+    /// MCP server and tool name, separated by a slash, for explicit web searches.
+    pub ai_web_search: Option<String>,
     /// 正在使用的供应商名称；未设置时使用第一项。
     pub ai_provider: Option<String>,
     /// Provider bindings by workspace folder or project file, in the user configuration.

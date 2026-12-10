@@ -54,7 +54,11 @@ impl Setting {
     pub fn is_ai_text(self) -> bool {
         matches!(
             self,
-            Setting::AiBaseUrl | Setting::AiModel | Setting::AiReasoningEffort | Setting::AiApiKey
+            Setting::AiBaseUrl
+                | Setting::AiModel
+                | Setting::AiReasoningEffort
+                | Setting::AiApiKey
+                | Setting::AiWebSearch
         )
     }
 }
@@ -196,6 +200,7 @@ impl Setting {
             | Setting::AiModelAdd
             | Setting::AiProviderAdd
             | Setting::AiThinkingProfile
+            | Setting::AiWebSearch
             | Setting::AiHeader(_)
             | Setting::HostShell
             | Setting::HostServerDir

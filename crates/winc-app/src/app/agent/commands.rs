@@ -80,6 +80,13 @@ impl App {
             actions.push(("/hooks", t!("agent-hooks-label").to_owned()));
         }
         if !self.agent.chat.running() {
+            if self.config.ai_web_search.is_some()
+                || self
+                    .agent_service()
+                    .is_some_and(|service| web_search::hosted(service.protocol()))
+            {
+                actions.push(("/web ", t!("agent-web-search").to_owned()));
+            }
             actions.push(("/mcp", t!("agent-mcp-action").to_owned()));
             actions.push(("/mcp config", t!("agent-mcp-configure").to_owned()));
             if !self.config.ai_mcp_servers.is_empty() {
