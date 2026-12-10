@@ -728,6 +728,8 @@ agent-symbols = Inspect symbols
 agent-symbols-server = Language server
 agent-symbols-syntax = Syntax candidates
 agent-symbols-more = More locations omitted
+agent-symbols-hierarchy-unavailable = Open the source file and connect a language server that supports this hierarchy.
+agent-symbols-call-site = Call site · { $symbol }
 agent-history-latest = Jump to latest
 agent-history-reads =
     { $count ->

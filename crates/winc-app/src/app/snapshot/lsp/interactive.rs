@@ -29,7 +29,7 @@ fn agent_symbol_requests_use_the_attached_document_without_moving_the_caret() {
         AgentEvent,
         symbols::{Operation, Query},
     };
-    use winc_lsp::{InteractiveResponse, Response};
+    use winc_lsp::{HierarchyDirection as Direction, InteractiveResponse, Response};
     let (mut app, dir, trace) = ready("lsp-agent-symbols");
     let (turn, _) = app.agent.chat.begin();
     let doc = app.editor.active().unwrap();
@@ -39,6 +39,10 @@ fn agent_symbol_requests_use_the_attached_document_without_moving_the_caret() {
         Operation::Outline,
         Operation::Definition,
         Operation::References,
+        Operation::Hierarchy(Direction::IncomingCalls),
+        Operation::Hierarchy(Direction::OutgoingCalls),
+        Operation::Hierarchy(Direction::Supertypes),
+        Operation::Hierarchy(Direction::Subtypes),
     ] {
         let (reply, received) = std::sync::mpsc::channel();
         app.agent_update(
@@ -64,6 +68,29 @@ fn agent_symbol_requests_use_the_attached_document_without_moving_the_caret() {
                 assert_eq!(items[0].name, "Server symbol")
             }
             Response::Definition(items) | Response::References(items) => assert!(!items.is_empty()),
+            Response::Interactive(InteractiveResponse::Hierarchy(result)) => {
+                assert!(!result.truncated);
+                let entries = result.entries;
+                assert_eq!(entries.len(), 2);
+                assert_eq!(entries[0].name, "first-related");
+                assert_eq!(entries[1].name, "second-related");
+                let related = winc_lsp::file_uri(&dir.join("related.rs")).unwrap();
+                for entry in &entries {
+                    assert_eq!(entry.location.uri, related);
+                }
+                match operation {
+                    Operation::Hierarchy(Direction::IncomingCalls) => {
+                        assert_eq!(entries[0].caller_uri.as_deref(), Some(related.as_str()));
+                        assert_eq!(entries[0].call_sites.len(), 1);
+                    }
+                    Operation::Hierarchy(Direction::OutgoingCalls) => {
+                        assert_eq!(entries[0].caller_uri, winc_lsp::file_uri(&path));
+                        assert_eq!(entries[1].caller_uri.as_deref(), Some(related.as_str()));
+                        assert_eq!(entries[1].call_sites.len(), 1);
+                    }
+                    _ => assert!(entries.iter().all(|entry| entry.call_sites.is_empty())),
+                }
+            }
             _ => panic!("unexpected result"),
         }
         assert_eq!(app.editor.active().unwrap().selection, selection);
@@ -73,6 +100,12 @@ fn agent_symbol_requests_use_the_attached_document_without_moving_the_caret() {
         "textDocument/documentSymbol",
         "textDocument/definition",
         "textDocument/references",
+        "textDocument/prepareCallHierarchy",
+        "textDocument/prepareTypeHierarchy",
+        "callHierarchy/incomingCalls",
+        "callHierarchy/outgoingCalls",
+        "typeHierarchy/supertypes",
+        "typeHierarchy/subtypes",
     ] {
         assert!(trace.iter().any(|s| s == method));
     }

@@ -730,6 +730,7 @@ pub(super) fn initialize(
         r#""diagnostic":{"dynamicRegistration":false,"relatedDocumentSupport":false},"#,
         r#""definition":{"linkSupport":true},"implementation":{"linkSupport":true},"#,
         r#""documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"#,
+        r#""callHierarchy":{"dynamicRegistration":false},"typeHierarchy":{"dynamicRegistration":false},"#,
         r#""rename":{"prepareSupport":true},"documentHighlight":{},"#,
         r#""signatureHelp":{"contextSupport":true,"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},"#,
         r#""codeAction":{"isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]},"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}}},"#,

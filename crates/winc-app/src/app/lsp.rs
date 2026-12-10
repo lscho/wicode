@@ -9,6 +9,7 @@ mod completion;
 mod configured;
 mod edits;
 mod features;
+mod hierarchy;
 pub(crate) mod hover;
 mod hub;
 mod inlays;

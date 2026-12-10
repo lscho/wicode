@@ -4,7 +4,9 @@ use super::*;
 use ropey::Rope;
 use std::sync::mpsc;
 use winc_editor::{DocumentId, definition::Finder, symbols, usages};
-use winc_lsp::{InteractiveResponse, PositionEncoding, Response};
+use winc_lsp::{
+    HierarchyDirection, HierarchyResult, InteractiveResponse, PositionEncoding, Response,
+};
 #[cfg(test)]
 mod tests;
 
@@ -13,6 +15,7 @@ pub(in crate::app) enum Operation {
     Outline,
     Definition,
     References,
+    Hierarchy(HierarchyDirection),
 }
 
 #[derive(Clone, Debug)]
@@ -72,7 +75,11 @@ pub(super) fn inspect(
         Some("outline") => Operation::Outline,
         Some("definition") => Operation::Definition,
         Some("references") => Operation::References,
-        _ => return Err("Expected outline, definition or references".into()),
+        Some("incoming_calls") => Operation::Hierarchy(HierarchyDirection::IncomingCalls),
+        Some("outgoing_calls") => Operation::Hierarchy(HierarchyDirection::OutgoingCalls),
+        Some("supertypes") => Operation::Hierarchy(HierarchyDirection::Supertypes),
+        Some("subtypes") => Operation::Hierarchy(HierarchyDirection::Subtypes),
+        _ => return Err("Expected outline, definition, references, incoming_calls, outgoing_calls, supertypes or subtypes".into()),
     };
     let path = files::relative(&args.string("path").ok_or("Missing path")?)?;
     let text = Rope::from_str(&files.read(path.to_str().ok_or("Invalid path")?)?);
@@ -101,7 +108,12 @@ pub(super) fn inspect(
         }));
         // A detached view or unavailable server drops the sender. Cancellation
         // stays responsive even when a server is still indexing.
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let wait_seconds = if matches!(operation, Operation::Hierarchy(_)) {
+            5
+        } else {
+            3
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(wait_seconds);
         while std::time::Instant::now() < deadline {
             if cancel.is_cancelled() {
                 return Err("Cancelled".into());
@@ -115,6 +127,9 @@ pub(super) fn inspect(
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
         }
+    }
+    if matches!(operation, Operation::Hierarchy(_)) {
+        return Err(t!("agent-symbols-hierarchy-unavailable").to_owned());
     }
     if operation == Operation::Outline {
         for s in symbols::symbols(&text, language) {
@@ -317,7 +332,76 @@ fn semantic(
                 }
             }
         }
+        Response::Interactive(InteractiveResponse::Hierarchy(result)) => {
+            hierarchy_locations(files, (path, text), encoding, result, found, cancel)?;
+        }
         _ => return Err("Unexpected language server response".into()),
+    }
+    Ok(())
+}
+
+fn hierarchy_locations(
+    files: &Files,
+    (path, text): (&Path, &Rope),
+    encoding: PositionEncoding,
+    result: HierarchyResult,
+    found: &mut Locations,
+    cancel: &Cancel,
+) -> Result<(), String> {
+    found.more |= result.truncated;
+    let mut documents = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut add = |uri: &str, at: winc_lsp::Position, detail: &str| {
+        let Some(absolute) = winc_lsp::file_path(uri) else {
+            return true;
+        };
+        let Ok(rel) = absolute.strip_prefix(&files.root) else {
+            return true;
+        };
+        let target = if rel == path {
+            text
+        } else {
+            let target = documents.entry(rel.to_owned()).or_insert_with(|| {
+                let body = files.read(rel.to_str()?).ok()?;
+                Some(Rope::from_str(&body))
+            });
+            let Some(target) = target else { return true };
+            target
+        };
+        let Some(offset) = encoding.offset(target, at) else {
+            return true;
+        };
+        let Ok(start) = target.try_line_to_char(at.line) else {
+            return true;
+        };
+        let Some(column) = offset.checked_sub(start) else {
+            return true;
+        };
+        let detail: String = detail.chars().take(180).collect();
+        !seen.insert((rel.to_owned(), at.line, column, detail.clone()))
+            || found.add(rel, at.line, column, &detail)
+    };
+    for entry in result.entries {
+        if cancel.is_cancelled() {
+            return Err(t!("agent-turn-interrupted").to_owned());
+        }
+        if !add(
+            &entry.location.uri,
+            entry.location.selection.start,
+            &entry.name,
+        ) {
+            break;
+        }
+        if let Some(uri) = &entry.caller_uri {
+            let label = t!("agent-symbols-call-site", symbol = entry.name);
+            if !entry
+                .call_sites
+                .into_iter()
+                .all(|site| add(uri, site.start, &label))
+            {
+                break;
+            }
+        }
     }
     Ok(())
 }

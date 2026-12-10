@@ -65,6 +65,7 @@ pub(super) enum Lane {
 pub(super) enum Feature {
     /// Read-only Agent queries are independent of the editor's caret and focus.
     AgentSymbols(std::sync::mpsc::Sender<(PositionEncoding, Response)>),
+    AgentHierarchy(hierarchy::Follow),
     /// 应用格式化结果。
     Format,
     /// 查询鼠标或光标处的说明。
@@ -129,7 +130,10 @@ impl Feature {
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
-            Self::ResolveCompletion(_) | Self::AgentSymbols(_) | Self::PullDiagnostics => {
+            Self::ResolveCompletion(_)
+            | Self::AgentSymbols(_)
+            | Self::AgentHierarchy(_)
+            | Self::PullDiagnostics => {
                 return None;
             }
             Self::CompletionDoc { .. } => Lane::CompletionDoc,
@@ -386,6 +390,13 @@ impl App {
                     position: at()?,
                     include_declaration: false,
                 }),
+                Operation::Hierarchy(direction)
+                    if caps.interactive.supports_hierarchy(direction) =>
+                {
+                    Some(Request::Interactive(
+                        winc_lsp::InteractiveRequest::PrepareHierarchy(direction, at()?),
+                    ))
+                }
                 _ => None,
             }
         });
@@ -664,7 +675,31 @@ impl App {
                     .is_some_and(|doc| doc.revision == pending.revision)
                     && let Ok(result) = result
                 {
-                    let _ = reply.send((encoding, result));
+                    match result {
+                        Response::Interactive(InteractiveResponse::HierarchyPrepared(prepared)) => {
+                            self.resolve_agent_hierarchy(
+                                pending.doc,
+                                pending.revision,
+                                key,
+                                encoding,
+                                prepared,
+                                reply,
+                            );
+                        }
+                        other => {
+                            let _ = reply.send((encoding, other));
+                        }
+                    }
+                }
+                return;
+            }
+            Feature::AgentHierarchy(follow) => {
+                if self
+                    .editor
+                    .document(pending.doc)
+                    .is_some_and(|doc| doc.revision == pending.revision)
+                {
+                    follow.receive(result);
                 }
                 return;
             }
@@ -784,6 +819,7 @@ impl App {
         match pending.feature {
             Feature::SemanticFull
             | Feature::AgentSymbols(_)
+            | Feature::AgentHierarchy(_)
             | Feature::SemanticRange(_)
             | Feature::Symbols
             | Feature::CardActions(_)
@@ -877,6 +913,9 @@ fn unanswered(result: &Result<Response, RequestError>) -> bool {
         ) => places.is_empty(),
         Ok(Response::Interactive(InteractiveResponse::Signature(signature))) => signature.is_none(),
         Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) => symbols.is_empty(),
+        Ok(Response::Interactive(InteractiveResponse::HierarchyPrepared(prepared))) => {
+            prepared.items.is_empty()
+        }
         Ok(_) => false,
     }
 }

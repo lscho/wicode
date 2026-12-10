@@ -78,9 +78,9 @@ pub(super) fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "inspect_symbol".into(),
-            description: "Inspect a workspace file's outline, or find the definition or references of the identifier at a position. Uses the attached language server when available, otherwise returns syntax-based candidates. Line and column count from 1 in Unicode characters.".into(),
+            description: "Inspect an outline, definition, references or direct call/type relationships. Call and type hierarchy require a supporting language server attached to the open file. Outline, definition and references can also return syntax candidates. Line and column count from 1 in Unicode characters.".into(),
             schema: schema(
-                r#"{"type":"object","properties":{"operation":{"type":"string","enum":["outline","definition","references"]},"path":{"type":"string","description":"Workspace-relative source file"},"line":{"type":"integer","minimum":1,"description":"Required for definition and references"},"column":{"type":"integer","minimum":1,"description":"Required for definition and references"},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["operation","path"]}"#,
+                r#"{"type":"object","properties":{"operation":{"type":"string","enum":["outline","definition","references","incoming_calls","outgoing_calls","supertypes","subtypes"]},"path":{"type":"string","description":"Workspace-relative source file"},"line":{"type":"integer","minimum":1,"description":"Required except for outline"},"column":{"type":"integer","minimum":1,"description":"Required except for outline"},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["operation","path"]}"#,
             ),
         },
         ToolDef {

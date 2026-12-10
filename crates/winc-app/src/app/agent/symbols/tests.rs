@@ -98,14 +98,14 @@ fn navigation_reads_dirty_buffers_filters_usages_and_opens_the_selected_result()
 #[cfg(unix)]
 #[test]
 #[ignore = "requires clangd and a local model fixture on a loopback socket"]
-fn provider_navigates_an_unsaved_c_file_through_clangd() {
+fn provider_navigates_unsaved_code_and_hierarchies_through_clangd() {
     use std::io::Write;
     use std::net::TcpListener;
     use std::time::Instant;
     let project = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
-    let file = root.join("main.c");
+    let file = root.join("main.cpp");
     let header = "/*📁*/ static inline int lookup(int n) { return n; }";
     let line = "int main(void) { /*📁*/ return lookup(42); }";
     fs::write(root.join("lookup.h"), header).unwrap();
@@ -123,7 +123,7 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
     app.config.lsp_enabled = Some(true);
     app.config
         .lsp_commands
-        .insert("c".into(), vec!["clangd".into()]);
+        .insert("cpp".into(), vec!["clangd".into()]);
     let id = app.editor.active().unwrap().id;
     app.probe_lsp(id, false);
     let key = app.lsp_probed_server(id).expect("clangd on PATH").clone();
@@ -136,13 +136,22 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
     }
     app.run(winc_editor::Command::SelectAll);
     app.run(winc_editor::Command::Insert(format!(
-        "#include \"lookup.h\"\n{line}\n"
+        "#include \"lookup.h\"\n{line}\nstruct Base {{}};\nstruct Derived : Base {{}};\n"
     )));
     let col = line[..line.find("lookup").unwrap()].chars().count() + 1;
     let (stop, until) = mpsc::channel();
     let server = std::thread::spawn(move || {
         let mut replies = Vec::new();
-        let mut operations = ["outline", "definition", "references"].into_iter();
+        let mut operations = [
+            ("outline", 2, col),
+            ("definition", 2, col),
+            ("references", 2, col),
+            ("incoming_calls", 2, col),
+            ("outgoing_calls", 2, 5),
+            ("supertypes", 4, 8),
+            ("subtypes", 3, 8),
+        ]
+        .into_iter();
         super::super::test_server::serve_requests(listener, until, |conn, body| {
             let request = Json::parse(&body).unwrap();
             let last = request
@@ -156,7 +165,7 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
                 replies.push(Json::parse(last.get("content").unwrap().as_str().unwrap()).unwrap());
             }
             let delta = match operations.next() {
-                Some(op) => {
+                Some((op, line, column)) => {
                     assert!(
                         request
                             .get("tools")
@@ -165,7 +174,7 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
                             .contains("inspect_symbol")
                     );
                     let args = format!(
-                        r#"{{"operation":"{op}","path":"main.c","line":2,"column":{col}}}"#
+                        r#"{{"operation":"{op}","path":"main.cpp","line":{line},"column":{column}}}"#
                     );
                     format!(
                         r#"{{"tool_calls":[{{"index":0,"id":"{op}","type":"function","function":{{"name":"inspect_symbol","arguments":{}}}}}]}}"#,
@@ -227,7 +236,7 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
     worker.join().unwrap();
     stop.send(()).unwrap();
     let replies = server.join().unwrap();
-    assert_eq!(replies.len(), 3);
+    assert_eq!(replies.len(), 7);
     for reply in &replies {
         assert_eq!(
             reply.get("source").unwrap().as_str(),
@@ -249,10 +258,25 @@ fn provider_navigates_an_unsaved_c_file_through_clangd() {
             .unwrap()
             .iter()
             .any(
-                |loc| loc.get("path").and_then(Json::as_str) == Some("main.c")
+                |loc| loc.get("path").and_then(Json::as_str) == Some("main.cpp")
                     && loc.get("column").and_then(Json::as_number) == Some(col as f64)
             )
     );
+    let at_call = |reply: &Json| {
+        reply
+            .get("locations")
+            .and_then(Json::as_array)
+            .unwrap()
+            .iter()
+            .any(|entry| {
+                entry.get("path").and_then(Json::as_str) == Some("main.cpp")
+                    && entry.get("column").and_then(Json::as_number) == Some(col as f64)
+            })
+    };
+    assert!(replies[3].compact().contains("\"detail\":\"main\"") && at_call(&replies[3]));
+    assert!(replies[4].compact().contains("\"detail\":\"lookup\"") && at_call(&replies[4]));
+    assert!(replies[5].compact().contains("\"detail\":\"Base\""));
+    assert!(replies[6].compact().contains("\"detail\":\"Derived\""));
     assert!(!fs::read_to_string(file).unwrap().contains("lookup"));
     app.stop_all_lsp();
 }

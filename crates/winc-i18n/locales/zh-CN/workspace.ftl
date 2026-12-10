@@ -625,6 +625,8 @@ agent-symbols = 查询符号
 agent-symbols-server = 语言服务器
 agent-symbols-syntax = 语法候选
 agent-symbols-more = 已省略更多位置
+agent-symbols-hierarchy-unavailable = 请打开源文件，并连接支持此层级查询的语言服务器。
+agent-symbols-call-site = 调用处 · { $symbol }
 agent-history-latest = 回到最新消息
 agent-history-reads =
     { $count ->

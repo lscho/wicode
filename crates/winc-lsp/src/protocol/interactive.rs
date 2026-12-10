@@ -2,6 +2,11 @@
 
 use super::*;
 
+mod hierarchy;
+pub use hierarchy::{
+    HierarchyDirection, HierarchyEntry, HierarchyItem, HierarchyPreparation, HierarchyResult,
+};
+
 /// 服务器支持的交互功能。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InteractiveOptions {
@@ -11,6 +16,10 @@ pub struct InteractiveOptions {
     pub range_formatting: bool,
     /// 是否支持文档符号。
     pub symbols: bool,
+    /// 是否支持调用层级。
+    pub call_hierarchy: bool,
+    /// 是否支持类型层级。
+    pub type_hierarchy: bool,
     /// 是否支持重命名。
     pub rename: bool,
     /// 是否可以先验证重命名位置。
@@ -31,6 +40,17 @@ pub struct InteractiveOptions {
     pub inlay_hints: Option<bool>,
     /// 拉取诊断（`diagnosticProvider`）：不支持时为 `None`。
     pub diagnostic: Option<DiagnosticOptions>,
+}
+
+impl InteractiveOptions {
+    /// Whether the server can prepare items and resolve the requested relationship.
+    pub fn supports_hierarchy(&self, direction: HierarchyDirection) -> bool {
+        if direction.calls() {
+            self.call_hierarchy
+        } else {
+            self.type_hierarchy
+        }
+    }
 }
 
 /// 服务器声明的拉取诊断选项。
@@ -317,6 +337,8 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
         formatting: provider("documentFormattingProvider"),
         range_formatting: provider("documentRangeFormattingProvider"),
         symbols: provider("documentSymbolProvider"),
+        call_hierarchy: provider("callHierarchyProvider"),
+        type_hierarchy: provider("typeHierarchyProvider"),
         rename: provider("renameProvider"),
         prepare_rename: caps
             .field("renameProvider")
@@ -602,6 +624,10 @@ pub enum InteractiveRequest {
     Format(Formatting),
     /// 读取文档符号。
     Symbols,
+    /// Locate the hierarchy item at the position.
+    PrepareHierarchy(HierarchyDirection, Position),
+    /// Resolve a prepared item's direct relationships on the same server.
+    ResolveHierarchy(HierarchyDirection, HierarchyItem),
     /// 验证改名位置。
     PrepareRename(Position),
     /// 查找该位置的符号在文档内的各处出现。
@@ -647,6 +673,10 @@ pub enum InteractiveResponse {
     Format(Vec<TextEdit>),
     /// 文档符号。
     Symbols(Vec<DocumentSymbol>),
+    /// Prepared symbols to send back to the server.
+    HierarchyPrepared(HierarchyPreparation),
+    /// Direct hierarchy relationships.
+    Hierarchy(HierarchyResult),
     /// 服务器认可的改名位置。
     PrepareRename(Option<RenameTarget>),
     /// 同一符号在文档内各处出现的范围。
@@ -686,6 +716,8 @@ pub(crate) enum InteractiveKind {
     Format,
     /// 文档符号。
     Symbols,
+    PrepareHierarchy(HierarchyDirection),
+    ResolveHierarchy(HierarchyDirection),
     /// 改名位置。
     PrepareRename,
     /// 符号的各处出现。
@@ -721,6 +753,8 @@ impl InteractiveRequest {
         match self {
             Self::Format(_) => K::Format,
             Self::Symbols => K::Symbols,
+            Self::PrepareHierarchy(direction, _) => K::PrepareHierarchy(*direction),
+            Self::ResolveHierarchy(direction, _) => K::ResolveHierarchy(*direction),
             Self::PrepareRename(_) => K::PrepareRename,
             Self::Highlights(_) => K::Highlights,
             Self::Rename { .. } => K::Rename,
@@ -743,6 +777,9 @@ impl InteractiveRequest {
             Self::Format(options) if options.range.is_some() => caps.range_formatting,
             Self::Format(_) => caps.formatting,
             Self::Symbols => caps.symbols,
+            Self::PrepareHierarchy(direction, _) | Self::ResolveHierarchy(direction, _) => {
+                caps.supports_hierarchy(*direction)
+            }
             Self::PrepareRename(_) => caps.prepare_rename,
             Self::Highlights(_) => caps.highlights,
             Self::Rename { .. } => caps.rename,
@@ -773,6 +810,8 @@ pub(crate) fn interactive_response(
     Some(match kind {
         K::Format => R::Format(text_edits(value)?),
         K::Symbols => R::Symbols(symbols(value)?),
+        K::PrepareHierarchy(direction) => hierarchy::prepared(value, direction)?,
+        K::ResolveHierarchy(direction) => R::Hierarchy(hierarchy::resolved(value, direction)?),
         K::PrepareRename if value.is_null() => R::PrepareRename(None),
         K::PrepareRename => R::PrepareRename(Some(prepare_rename(value)?)),
         K::Highlights => R::Highlights(highlights(value)?),

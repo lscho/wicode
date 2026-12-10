@@ -48,6 +48,9 @@ reply() {
     id=${id%%,*}
     send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$1}"
 }
+hierarchy_item() {
+    printf '{"name":"%s","kind":12,"uri":"%s","range":%s,"selectionRange":%s,"data":{"slot":%s}}' "$1" "$2" "$span" "$span" "$3"
+}
 reject() {
     id=${body#*'"id":'}
     id=${id%%,*}
@@ -67,7 +70,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true}'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
             cards='"hoverProvider":true,"documentHighlightProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
-            symbols='"documentSymbolProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":["parameter","function"],"tokenModifiers":[]},"full":{"delta":true},"range":true}'
+            symbols='"documentSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":["parameter","function"],"tokenModifiers":[]},"full":{"delta":true},"range":true}'
             inlays=''
             [ "$fail" = inlay ] && inlays=',"inlayHintProvider":{"resolveProvider":true}'
             [ "$fail" = pull ] && inlays=',"diagnosticProvider":{"identifier":"fake","interFileDependencies":false,"workspaceDiagnostics":false}'
@@ -167,6 +170,25 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"textDocument/documentSymbol"'*)
             reply '[{"name":"Server symbol","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":2,"character":1}},"selectionRange":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}}}]'
+            ;;
+        *'"method":"textDocument/prepareCallHierarchy"'*|*'"method":"textDocument/prepareTypeHierarchy"'*)
+            span='{"start":{"line":0,"character":3},"end":{"line":0,"character":7}}'
+            related="${uri%/*}/related.rs"
+            reply "[$(hierarchy_item first "$uri" 1),$(hierarchy_item second "$related" 2)]"
+            ;;
+        *'"method":"callHierarchy/'*|*'"method":"typeHierarchy/'*)
+            case "$body" in
+                *'"data":{"slot":1}'*) name="first-related" ;;
+                *'"data":{"slot":2}'*) name="second-related" ;;
+                *) reject; continue ;;
+            esac
+            span='{"start":{"line":0,"character":3},"end":{"line":0,"character":7}}'
+            other=$(hierarchy_item "$name" "${uri%/*}/related.rs" 0)
+            case "$body" in
+                *'"method":"callHierarchy/incomingCalls"'*) reply "[{\"from\":$other,\"fromRanges\":[$span]}]" ;;
+                *'"method":"callHierarchy/outgoingCalls"'*) reply "[{\"to\":$other,\"fromRanges\":[$span]}]" ;;
+                *) reply "[$other]" ;;
+            esac
             ;;
         *'"method":"textDocument/semanticTokens/range"'*)
             reply '{"data":[0,3,4,0,0]}'

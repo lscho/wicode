@@ -11,6 +11,16 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
         Q::Format(options) if options.range.is_some() => "textDocument/rangeFormatting",
         Q::Format(_) => "textDocument/formatting",
         Q::Symbols => "textDocument/documentSymbol",
+        Q::PrepareHierarchy(direction, _) => direction.prepare_method(),
+        Q::ResolveHierarchy(direction, item) => {
+            let method = direction.resolve_method();
+            let item = &item.original;
+            let _ = write!(
+                out,
+                r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{"item":{item}}}}}"#
+            );
+            return;
+        }
         Q::PrepareRename(_) => "textDocument/prepareRename",
         Q::Highlights(_) => "textDocument/documentHighlight",
         Q::Rename { .. } => "textDocument/rename",
@@ -81,6 +91,7 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
             }
         }
         Q::PrepareRename(pos) | Q::Highlights(pos) => named_position(out, *pos),
+        Q::PrepareHierarchy(_, pos) => named_position(out, *pos),
         Q::Rename {
             position: pos,
             name,
