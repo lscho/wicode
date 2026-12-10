@@ -37,12 +37,18 @@ impl App {
             None if setting == Setting::AiModel => {
                 self.ai_settings_service().model().map(str::to_owned)
             }
-            None if matches!(setting, Setting::AiModelAdd | Setting::AiProviderAdd) => None,
-            None if setting == Setting::AiThinkingProfile => {
-                let provider = self.ai_settings_service().provider;
-                provider
-                    .and_then(|p| p.model_thinking.get(p.model.as_ref()?))
-                    .map(ToString::to_string)
+            None if setting == Setting::AiModelAdd => None,
+            None if setting == Setting::AiProviderName => self
+                .settings
+                .ai_draft
+                .as_ref()
+                .map(|draft| draft.provider.name.clone()),
+            None if matches!(
+                setting,
+                Setting::AiThinkingProfile | Setting::AiModelContext
+            ) =>
+            {
+                self.ai_catalog_model_value(setting)
             }
             None if setting.is_plain_text() => plain_text(&mut self.config, setting).clone(),
             None if setting.is_ai_header() => self.ai_header_value(setting),
@@ -171,14 +177,21 @@ impl App {
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
             None if matches!(
                 setting,
-                Setting::AiProviderAdd | Setting::AiModelAdd | Setting::AiThinkingProfile
+                Setting::AiProviderName
+                    | Setting::AiModelAdd
+                    | Setting::AiThinkingProfile
+                    | Setting::AiModelContext
             ) =>
             {
                 let result = match setting {
-                    Setting::AiProviderAdd => {
-                        value.map_or(Ok(()), |name| self.add_ai_provider(name))
+                    Setting::AiProviderName => {
+                        if let Some(draft) = &mut self.settings.ai_draft {
+                            draft.provider.name = value.unwrap_or_default();
+                        }
+                        Ok(())
                     }
                     Setting::AiThinkingProfile => self.set_ai_thinking_profile(value),
+                    Setting::AiModelContext => self.set_ai_model_context(value),
                     _ => {
                         if let Some(model) = value {
                             self.add_ai_model(model);
@@ -222,10 +235,7 @@ impl App {
                             provider.select_model(value);
                         }
                     }
-                    self.refresh_ai_settings_rows();
-                    self.refresh_agent_provider_usage();
-                    self.save_config();
-                    self.request_redraw();
+                    self.save_ai_editor();
                     return;
                 }
                 if setting == Setting::AiReasoningEffort && self.config.ai_reasoning_effort != value

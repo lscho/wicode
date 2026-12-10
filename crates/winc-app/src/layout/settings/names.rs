@@ -164,13 +164,18 @@ impl Setting {
             S::AiTimeout => "ai.timeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
             S::AiWebSearch => "ai.webSearch",
-            S::AiProvider
+            S::AiProviderItem(_)
+            | S::AiProviderBack
             | S::AiProjectProvider
             | S::AiProviderAdd
+            | S::AiProviderName
+            | S::AiProviderCreate
             | S::AiProviderDelete
             | S::AiFetchModels
             | S::AiModelAdd
             | S::AiModelPick
+            | S::AiModelItem(_)
+            | S::AiModelContext
             | S::AiModelDelete
             | S::AiThinking
             | S::AiThinkingProfile => return None,
@@ -385,13 +390,18 @@ impl Setting {
             Setting::AiCommitPrompt => t!("settings-ai-commit-prompt"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
             Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
-            Setting::AiProvider => t!("settings-ai-provider"),
+            Setting::AiProviderItem(name) => name,
+            Setting::AiProviderBack => t!("settings-ai-provider-back"),
             Setting::AiProjectProvider => t!("settings-ai-project-provider"),
             Setting::AiProviderAdd => t!("settings-ai-provider-new"),
+            Setting::AiProviderName => t!("settings-ai-provider-name"),
+            Setting::AiProviderCreate => t!("settings-ai-provider-create"),
             Setting::AiProviderDelete => t!("settings-ai-provider-delete"),
             Setting::AiFetchModels => t!("settings-ai-fetch-models"),
             Setting::AiModelAdd => t!("settings-ai-model-add"),
             Setting::AiModelPick => t!("settings-ai-model-pick"),
+            Setting::AiModelItem(_) => t!("settings-ai-model"),
+            Setting::AiModelContext => t!("settings-ai-model-context"),
             Setting::AiModelDelete => t!("settings-ai-model-delete"),
             Setting::AiThinking => t!("settings-ai-thinking"),
             Setting::AiThinkingProfile => t!("settings-ai-thinking-profile"),
@@ -577,7 +587,6 @@ impl Setting {
             Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
-            Setting::AiProvider => Some(t!("settings-ai-provider-desc")),
             Setting::AiProjectProvider => Some(t!("settings-ai-project-provider-desc")),
             Setting::AiFetchModels => Some(t!("settings-ai-fetch-models-desc")),
             Setting::AiModelAdd => Some(t!("settings-ai-model-add-desc")),
@@ -585,7 +594,15 @@ impl Setting {
             Setting::AiThinking => Some(t!("settings-ai-thinking-desc")),
             Setting::AiThinkingProfile => Some(t!("settings-ai-thinking-profile-desc")),
             Setting::AiWebSearch => Some(t!("settings-ai-web-search-desc")),
-            Setting::AiProviderAdd | Setting::AiProviderDelete | Setting::AiModelDelete => None,
+            Setting::AiProviderItem(_)
+            | Setting::AiProviderBack
+            | Setting::AiProviderAdd
+            | Setting::AiProviderName
+            | Setting::AiProviderCreate
+            | Setting::AiProviderDelete
+            | Setting::AiModelItem(_)
+            | Setting::AiModelDelete => None,
+            Setting::AiModelContext => Some(t!("settings-ai-model-context-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),

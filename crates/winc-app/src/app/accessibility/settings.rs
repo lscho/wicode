@@ -5,12 +5,19 @@ use crate::layout::{Setting, SettingControl, SettingsLayout, SettingsPage};
 #[derive(Clone)]
 pub(crate) enum Control {
     Page(SettingsPage),
-    Row(Setting),
+    Row(Setting, Option<AiScope>),
     Search,
     Close,
     Scroll,
     NavScroll,
     Choice(MenuTarget, isize, String),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct AiScope {
+    provider: Option<&'static str>,
+    draft: Option<u64>,
+    model: Option<String>,
 }
 
 impl App {
@@ -91,7 +98,8 @@ impl App {
                 continue;
             }
             let setting = row.setting;
-            let key = node_id(body, format!("{setting:?}"));
+            let scope = self.accessible_ai_scope(setting);
+            let key = node_id(body, (format!("{setting:?}"), &scope));
             let role = if setting == Setting::AiApiKey {
                 Role::PasswordInput
             } else if setting.is_text_field() {
@@ -106,9 +114,16 @@ impl App {
                     _ => Role::Button,
                 }
             };
-            let mut node = frame.node(role, area, setting.label());
+            let label = self.settings.listed.setting_label(setting);
+            let mut node = frame.node(role, area, label);
             if let Some(description) = setting.description() {
                 node.set_description(description.into_owned());
+            }
+            if let Setting::AiModelItem(index) = setting {
+                node.set_expanded(self.settings.listed.ai_model == Some(index));
+                if self.ai_settings_service().model() == Some(label) {
+                    node.set_description(t!("settings-ai-model-using"));
+                }
             }
             if role != Role::Label {
                 node.add_action(Action::Click);
@@ -151,7 +166,7 @@ impl App {
                 body,
                 key,
                 node,
-                Some(Target::Settings(Control::Row(setting))),
+                Some(Target::Settings(Control::Row(setting, scope))),
             );
             if self.settings.selected == setting
                 && matches!(self.focus, Focus::Settings | Focus::Setting)
@@ -162,17 +177,33 @@ impl App {
         self.window.accessibility.frame = Some(frame);
     }
 
+    fn accessible_ai_scope(&self, setting: Setting) -> Option<AiScope> {
+        if setting.page() != SettingsPage::Ai {
+            return None;
+        }
+        let listed = &self.settings.listed;
+        let model = match setting {
+            Setting::AiModelItem(index) => Some(index),
+            setting if setting.is_ai_model_detail() => listed.ai_model,
+            _ => None,
+        };
+        Some(AiScope {
+            provider: listed.ai_provider,
+            draft: self.ai_settings_draft_id(),
+            model: model.and_then(|index| listed.ai_models.get(index).cloned()),
+        })
+    }
+
     fn accessible_setting_value(&self, setting: Setting) -> Option<String> {
         let service = self.ai_settings_service();
         match setting {
             Setting::AiBaseUrl => service.base_url().map(str::to_owned),
             Setting::AiModel => service.model().map(str::to_owned),
             Setting::AiReasoningEffort => self.config.ai_reasoning_effort.clone(),
-            Setting::AiThinkingProfile => service
-                .provider?
-                .model_thinking
-                .get(service.model()?)
-                .map(ToString::to_string),
+            Setting::AiProviderName => service.provider.map(|p| p.name.clone()),
+            Setting::AiThinkingProfile | Setting::AiModelContext => {
+                self.ai_catalog_model_value(setting)
+            }
             Setting::AiWebSearch => self.config.ai_web_search.clone(),
             _ => None,
         }
@@ -224,7 +255,10 @@ impl App {
                     self.settings_scroll_by(sign * page);
                 }
             }
-            (Control::Row(setting), action) if self.settings_layout().row(setting).is_some() => {
+            (Control::Row(setting, scope), action)
+                if self.settings_layout().row(setting).is_some()
+                    && self.accessible_ai_scope(setting) == scope =>
+            {
                 self.settings_leave_field();
                 self.settings.selected = setting;
                 self.set_focus(Focus::Settings);

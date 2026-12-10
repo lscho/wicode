@@ -216,9 +216,6 @@ impl App {
             MenuCommand::PullMode(i) => {
                 winc_config::PullMode::ALL.get(i) == Some(&self.config.git_pull.unwrap_or_default())
             }
-            MenuCommand::AiProvider(i) => {
-                self.config.ai_providers.get(i) == self.ai_settings_service().provider
-            }
             MenuCommand::AiProjectProvider(i) => {
                 let chosen = if self.session_path().is_some() {
                     self.config.ai_project_provider(self.session_path())
@@ -238,7 +235,9 @@ impl App {
                 let service = self.ai_settings_service();
                 service.models().get(i).map(String::as_str) == service.model()
             }
-            MenuCommand::AiThinking(level) => self.ai_settings_service().thinking_level() == level,
+            MenuCommand::AiThinking(level) => self
+                .ai_catalog_model()
+                .is_some_and(|model| model.thinking_level() == level),
             MenuCommand::AiProtocol(i) => {
                 let current = self.ai_settings_service().protocol();
                 winc_config::AiProtocol::ALL.get(i) == Some(&current)

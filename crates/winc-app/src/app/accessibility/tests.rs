@@ -90,7 +90,7 @@ fn a_reader_configures_the_project_channel_and_search_tool_without_exposing_the_
         .unwrap();
     request(&mut app, ai, Action::Click, None);
     let selected = update(&mut app);
-    assert!(visible(&selected, Setting::AiApiKey.label()));
+    assert!(!visible(&selected, Setting::AiApiKey.label()));
     assert!(!visible(&selected, private_value));
     let channel = selected
         .nodes
@@ -111,7 +111,18 @@ fn a_reader_configures_the_project_channel_and_search_tool_without_exposing_the_
         .unwrap();
     request(&mut app, provider, Action::Click, None);
     assert_eq!(app.agent_model(), Some("text-model"));
+    let overview = update(&mut app);
+    let provider_row = overview
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::Button && node.label() == Some("Project fixture")).then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, provider_row, Action::Click, None);
     let settings = update(&mut app);
+    assert!(visible(&settings, Setting::AiApiKey.label()));
+    assert!(!visible(&settings, private_value));
     let search = settings
         .nodes
         .iter()

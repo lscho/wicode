@@ -170,9 +170,7 @@ impl App {
         } else {
             self.config.ai_protocol = Some(choice);
         }
-        self.refresh_agent_provider_usage();
-        self.save_config();
-        self.request_redraw();
+        self.save_ai_editor();
     }
 
     /// 设置 Vim 模式下无名寄存器与系统剪贴板的同步方式。

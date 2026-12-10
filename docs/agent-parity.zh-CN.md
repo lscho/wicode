@@ -6,7 +6,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 | 场景 | 入口与行为 |
 | --- | --- |
-| 配置模型 | 在「设置 → AI」添加服务商，读取模型目录或手动录入，再选择项目通道。输入框只列出该通道的模型。思考档位按服务商和模型保存，可使用能力元数据或手动配置推理强度、自适应、预算、级别和开关。[项目通道](../crates/winc-config/src/config/ai.rs) · [思考能力](../crates/winc-config/src/config/ai/thinking.rs) |
+| 配置模型 | 在「设置 → AI」打开或添加服务商。创建前可以读取模型目录或手动录入。展开所属模型可配置上下文窗口、思考能力与默认档位。输入框只列出项目通道内的模型。思考能力支持强度、自适应、预算、级别和开关。[项目通道](../crates/winc-config/src/config/ai.rs) · [思考能力](../crates/winc-config/src/config/ai/thinking.rs) |
 | 管理对话 | 顶部的「+」可新建或打开历史。分栏可以并排查看代码和对话，或查看两个对话。各标签独立保留草稿和滚动位置，重开后恢复选中的标签。用 `/sessions 关键词` 搜索，用 `/fork` 分叉，也可点击旧提问的分支图标。[会话标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [分叉](../crates/winc-app/src/app/agent/branching/tests.rs) |
 | 计划、技能与澄清 | `/plan 任务` 以只读方式检查项目。输入框键入 `/` 查找技能。运行途中可以补充要求、回答澄清问题或停止。[命令](../crates/winc-app/src/app/agent/commands.rs) · [澄清](../crates/winc-app/src/app/agent/questions/tests.rs) |
 | 保存项目习惯 | `/memory add 内容` 记录约定，`/memory` 查看编号，`/memory forget 编号` 移除。记忆在项目内共享，桌面对话、CLI、子任务和审查均可读取。[项目记忆](../crates/winc-app/src/app/agent/memory.rs) |
@@ -62,7 +62,8 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 合并 Winc `dev` 的 `c83223b2` 后，macOS 全工作区测试（含文档测试）共 **3,583 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 Winc 构建通过。
+- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,586 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 Winc 构建通过。
+- 服务商管理回归覆盖新建与取消草稿、目录结果归属、模型上下文与思考设置，以及项目通道选择。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [弹窗滚动回归](../crates/winc-app/src/app/snapshot/settings.rs)
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)

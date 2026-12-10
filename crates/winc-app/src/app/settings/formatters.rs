@@ -566,6 +566,14 @@ impl App {
             Setting::AddAiHeader | Setting::AiModelAdd | Setting::AddHostEnv => {
                 return self.settings_start_editing(setting);
             }
+            Setting::AiProviderItem(name) => return self.open_ai_provider(name),
+            Setting::AiProviderAdd => return self.begin_ai_provider(),
+            Setting::AiProviderBack => return self.show_ai_providers(),
+            Setting::AiProviderCreate => return self.create_ai_provider(),
+            Setting::AiProviderName | Setting::AiModelContext => {
+                return self.settings_start_editing(setting);
+            }
+            Setting::AiModelItem(index) => return self.toggle_ai_catalog_model(index),
             Setting::AiFetchModels => return self.fetch_ai_models(),
             Setting::AiProviderDelete => return self.delete_ai_provider(),
             Setting::AiModelDelete => return self.remove_ai_model(),
@@ -589,7 +597,6 @@ impl App {
             | Setting::GitPullMode
             | Setting::StartupView
             | Setting::AiProtocol
-            | Setting::AiProvider
             | Setting::AiProjectProvider
             | Setting::AiModelPick
             | Setting::AiThinking
@@ -628,7 +635,6 @@ impl App {
                     Setting::GitPullMode => MenuTarget::PullMode,
                     Setting::StartupView => MenuTarget::StartupView,
                     Setting::AiProtocol => MenuTarget::AiProtocol,
-                    Setting::AiProvider => MenuTarget::AiProvider,
                     Setting::AiProjectProvider => MenuTarget::AiProjectProvider,
                     Setting::AiModelPick => MenuTarget::AiModelPick,
                     Setting::AiThinking => MenuTarget::AiThinking,

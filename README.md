@@ -67,7 +67,7 @@ Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinc
 
 The project agent’s features and macOS validation are documented in the [WiCode project agent report (Chinese)](docs/agent-parity.zh-CN.md).
 
-Open a local folder, then use the agent button in the status bar or press `Cmd+Shift+A` on macOS. Under **Settings → AI**, add a provider and configure its protocol, address, and credentials. Fetch the provider’s model catalog or add model IDs manually. Select a provider under **Project Channel** to use its models in the chat.
+Open a local folder, then use the agent button in the status bar or press `Cmd+Shift+A` on macOS. Under **Settings → AI**, add a provider and enter its protocol, address, and credentials. You can fetch its catalog or add model IDs before creating the provider. Open a provider from the list, then expand a model to edit its context window and thinking options. **Chat Model** selects which model the provider uses in chats. **Project Channel** selects the provider available in the current project.
 
 Use **+ → New chat** or **+ → Chat history** in the top editor tabs. Split the editor to view a chat beside a file or another chat. Each chat keeps its draft, and reopening the project restores the split and its selected tabs.
 

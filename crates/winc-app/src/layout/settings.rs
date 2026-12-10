@@ -37,14 +37,30 @@ pub struct Listed {
     pub vim_keys: Vec<char>,
     /// 「请求头」一组列出的请求头名称，即 `ai.headers` 中的各项，按名称排列。
     pub ai_headers: Vec<&'static str>,
-    pub ai_provider: bool,
-    pub ai_model: bool,
+    pub ai_providers: Vec<&'static str>,
+    pub ai_provider: Option<&'static str>,
+    pub ai_draft: bool,
+    pub ai_models: Vec<String>,
+    pub ai_model: Option<usize>,
     pub ai_legacy: bool,
     /// 打开的目录所在的远端主机（连接时输入的写法），在本机时为 `None`。为 `Some` 时远程页列出
     /// 这台主机的设置，格式化页和语言服务器页编辑这台主机的命令。
     pub remote_host: Option<&'static str>,
     /// 「环境变量」一组列出的变量名，即 `remote_host` 的 `env` 中的各项，按名称排列。
     pub host_env: Vec<&'static str>,
+}
+
+impl Listed {
+    pub(crate) fn setting_label(&self, setting: Setting) -> &str {
+        match setting {
+            Setting::AiModelItem(index) => self
+                .ai_models
+                .get(index)
+                .map_or(setting.label(), String::as_str),
+            Setting::AiProviderBack if self.ai_draft => t!("common-cancel"),
+            _ => setting.label(),
+        }
+    }
 }
 
 /// 设置项和组标题只保存 `&'static str`，[`kept`] 交出的文字记在这里，同一文字只保留一份。
@@ -427,12 +443,17 @@ pub enum Setting {
     AiTimeout,
     /// 验证模型服务的证书（`ai.verifyCertificate`）。
     AiVerifyCertificate,
-    /// Provider displayed in Settings.
-    AiProvider,
+    /// Open a provider from the catalog overview.
+    AiProviderItem(&'static str),
+    /// Return from the provider editor to the catalog overview.
+    AiProviderBack,
     /// The actual channel bound to this workspace.
     AiProjectProvider,
     /// Add a named provider before configuring its models.
     AiProviderAdd,
+    /// Name and submit a new provider.
+    AiProviderName,
+    AiProviderCreate,
     /// 删除当前供应商。
     AiProviderDelete,
     /// 从供应商获取模型列表。
@@ -441,6 +462,9 @@ pub enum Setting {
     AiModelAdd,
     /// 从当前供应商的模型列表中选择模型。
     AiModelPick,
+    /// Expand the corresponding model in the current provider's catalog.
+    AiModelItem(usize),
+    AiModelContext,
     AiModelDelete,
     /// 当前供应商的思考级别。
     AiThinking,
@@ -665,11 +689,18 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
             let commands = (crate::keymap::count_matches(query) > 0).then_some(Setting::KeyMatches);
             keymap.into_iter().chain(commands).collect()
         } else {
-            let items = page.sections(listed).into_iter().flat_map(|section| {
+            let mut sections = page.sections(listed);
+            if page == SettingsPage::Ai && listed.ai_provider.is_some() {
+                sections.extend(page.sections(&Listed {
+                    ai_providers: listed.ai_providers.clone(),
+                    ..Listed::default()
+                }));
+            }
+            let items = sections.into_iter().flat_map(|section| {
                 let whole = whole || section.title.is_some_and(named);
                 (section.items.into_iter())
                     .filter(|s| s.control() != SettingControl::Action)
-                    .filter(move |s| whole || s.matches(query))
+                    .filter(move |s| whole || s.matches(query) || named(listed.setting_label(*s)))
             });
             items.collect()
         };
@@ -841,11 +872,21 @@ impl SettingsLayout {
                     separators.push(Rect::new(x + SETTINGS_INSET, y, inner.max(0.0), 1.0));
                 }
                 let editing = editing == Some(setting);
-                let place = (Rect::new(x, y, group_w, 0.0), editing, described);
+                let indent = if !searching && setting.is_ai_model_detail() {
+                    16.0
+                } else {
+                    0.0
+                };
+                let (row_x, row_w) = (x + indent, (group_w - indent).max(0.0));
+                let place = (
+                    Rect::new(row_x, y, row_w, 0.0),
+                    editing,
+                    described || setting.is_ai_model_detail(),
+                );
                 let h = row_height(setting, place, themes, &mut |text| {
                     measure(text, SettingsText::Description)
                 });
-                let row = Rect::new(x, y, group_w, h);
+                let row = Rect::new(row_x, y, row_w, h);
                 let control = control_rect(setting, row, editing);
                 rows.push(SettingRow {
                     setting,

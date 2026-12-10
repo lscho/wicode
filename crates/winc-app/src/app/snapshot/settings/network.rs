@@ -57,9 +57,10 @@ fn request_headers_are_added_replaced_and_removed() {
     let mut app = blank_app(false);
     app.open_settings();
     app.settings_show_page(SettingsPage::Ai);
-    app.settings_start_editing(Setting::AiProviderAdd);
+    app.settings_open_menu(Setting::AiProviderAdd);
     app.edit_field(|f| f.insert("Test provider"));
     app.settings_commit_field();
+    app.settings_open_menu(Setting::AiProviderCreate);
     paint(&mut app);
 
     // 「添加请求头…」输入时换成输入框，名称不合规时留在输入框中。
@@ -97,4 +98,116 @@ fn request_headers_are_added_replaced_and_removed() {
     app.settings_commit_field();
     assert!(app.ai_settings_service().headers().is_empty());
     assert_eq!(app.settings.selected, Setting::AddAiHeader);
+}
+
+#[test]
+fn a_provider_draft_owns_its_catalog_and_model_edits() {
+    use winc_config::{AiProtocol, AiProvider, ThinkingLevel};
+
+    fn activate(app: &mut App, setting: Setting) {
+        app.settings.selected = setting;
+        app.settings_scroll_into_view();
+        paint(app);
+        let layout = app.settings_layout();
+        let control = layout.row(setting).unwrap().control.intersect(layout.body);
+        assert!(control.w > 0.0 && control.h > 0.0, "{setting:?}");
+        click(
+            app,
+            (control.x + control.w / 2.0, control.y + control.h / 2.0),
+        );
+    }
+
+    fn fill(app: &mut App, setting: Setting, value: &str) {
+        activate(app, setting);
+        assert_eq!(
+            app.settings.editing.as_ref().map(|(s, _)| *s),
+            Some(setting)
+        );
+        app.edit_field(|field| {
+            field.select_all();
+            field.insert(value)
+        });
+        app.settings_commit_field();
+        assert!(app.settings.error.is_none());
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let config = fixture.path().join("config.json");
+    let mut app = blank_app(false);
+    app.store.config_path = Some(config.clone());
+    let mut first = AiProvider::new(
+        "First".into(),
+        AiProtocol::Responses,
+        "https://first.example/v1".into(),
+    );
+    first.models = vec!["stable".into()];
+    first.select_model(Some("stable".into()));
+    app.config.ai_providers = vec![first];
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Ai);
+    let overview = app.settings_layout();
+    assert!(overview.row(Setting::AiProviderItem("First")).is_some());
+    assert!(overview.row(Setting::AiFetchModels).is_none());
+    shoot_if_asked(&mut app, "ai-provider-overview");
+
+    activate(&mut app, Setting::AiProviderAdd);
+    fill(&mut app, Setting::AiProviderName, "Gateway");
+    fill(&mut app, Setting::AiBaseUrl, "https://gateway.example/v1");
+    fill(&mut app, Setting::AiModelAdd, "small");
+    fill(&mut app, Setting::AiModelAdd, "large");
+    fill(&mut app, Setting::AiModelContext, "131072");
+    fill(
+        &mut app,
+        Setting::AiThinkingProfile,
+        "effort: off,low,xhigh",
+    );
+    activate(&mut app, Setting::AiThinking);
+    app.run_menu_command(MenuCommand::AiThinking(ThinkingLevel::XHigh));
+    let layout = app.settings_layout();
+    let parent = layout.row(Setting::AiModelItem(1)).unwrap().row;
+    let details = layout.row(Setting::AiModelContext).unwrap().row;
+    assert!(details.x > parent.x && details.y >= parent.bottom());
+    assert_eq!(app.ai_catalog_model().unwrap().model(), Some("large"));
+    assert_eq!(app.ai_settings_service().model(), Some("small"));
+    assert_eq!(app.agent_model(), Some("stable"));
+    assert_eq!(app.config.ai_providers.len(), 1);
+    shoot_if_asked(&mut app, "ai-provider-model-details");
+
+    activate(&mut app, Setting::AiProviderCreate);
+    let (saved, problems) = Config::load_from(&config);
+    assert!(problems.is_empty(), "{problems:?}");
+    let saved = saved.ai_named_service("Gateway").unwrap();
+    assert_eq!(saved.base_url(), Some("https://gateway.example/v1"));
+    assert_eq!(saved.models(), ["small", "large"]);
+    assert_eq!(saved.model(), Some("small"));
+    assert_eq!(saved.thinking_level(), ThinkingLevel::Default);
+    let large = saved.for_model("large").unwrap();
+    assert_eq!(large.context_window(), Some(131072));
+    assert_eq!(large.thinking_level(), ThinkingLevel::XHigh);
+    assert_eq!(
+        large.thinking_profile().levels().collect::<Vec<_>>(),
+        [
+            ThinkingLevel::Default,
+            ThinkingLevel::Off,
+            ThinkingLevel::Low,
+            ThinkingLevel::XHigh
+        ]
+    );
+
+    activate(&mut app, Setting::AiModelItem(1));
+    activate(&mut app, Setting::AiModelDelete);
+    assert_eq!(app.ai_settings_service().models(), ["small"]);
+    assert_eq!(app.agent_models(), ["stable"]);
+    activate(&mut app, Setting::AiProviderBack);
+    activate(&mut app, Setting::AiProviderAdd);
+    fill(&mut app, Setting::AiProviderName, "Discarded");
+    fill(&mut app, Setting::AiModelAdd, "draft-model");
+    activate(&mut app, Setting::AiProviderBack);
+    assert!(app.config.ai_named_service("Discarded").is_none());
+    assert!(
+        app.settings_layout()
+            .row(Setting::AiProviderItem("Gateway"))
+            .is_some()
+    );
+    shoot_if_asked(&mut app, "ai-provider-overview");
 }

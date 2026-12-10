@@ -66,8 +66,8 @@ impl App {
                 .and_then(|service| service.provider)
                 .map(|p| p.name.clone());
             let setting = if let Some(provider) = provider {
-                self.settings.ai_provider = Some(provider);
-                self.refresh_ai_settings_rows();
+                self.open_settings();
+                self.open_ai_provider(&provider);
                 crate::layout::Setting::AiFetchModels
             } else if self.config.ai_providers.is_empty() {
                 crate::layout::Setting::AiProviderAdd

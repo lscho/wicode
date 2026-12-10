@@ -44,7 +44,9 @@ use crate::layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, the
 pub struct SettingsState {
     /// Provider being edited on the AI settings page.
     pub(crate) ai_provider: Option<String>,
-    model_reads: std::collections::BTreeMap<u64, ai::ServiceTarget>,
+    ai_draft: Option<ai::ProviderDraft>,
+    ai_model: Option<String>,
+    model_reads: std::collections::BTreeMap<u64, ai::CatalogRead>,
     key_writes: std::collections::BTreeMap<u64, ai::KeyWrite>,
     /// 上次打开导入菜单时找到的 VS Code 配色主题。
     pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,
@@ -243,6 +245,7 @@ impl App {
         self.settings.keyboard = false;
         self.settings.hover = None;
         self.settings.listed = Listed::default();
+        self.clear_ai_provider_editor();
         self.refresh_vim_key_rows();
         self.refresh_ai_settings_rows();
         self.refresh_host_rows();
@@ -277,6 +280,7 @@ impl App {
         }
 
         self.settings_cancel_field();
+        self.clear_ai_provider_editor();
         self.cancel_key_edit();
         if self.settings_dragging() {
             self.pointer.drag = Drag::None;
@@ -524,7 +528,12 @@ impl App {
             self.settings.scroll = 0.0;
         }
         if self.settings.selected.page() != page {
-            self.settings.selected = page.first();
+            self.settings.selected =
+                if page == SettingsPage::Ai && self.settings.listed.ai_provider.is_some() {
+                    Setting::AiProviderBack
+                } else {
+                    page.first()
+                };
             self.settings.scroll = 0.0;
             self.settings.error = self.broken_font(page);
         }

@@ -52,12 +52,6 @@ impl App {
         } else if setting == Setting::FindInFiles {
             let choice = self.search_style();
             (crate::layout::search_style_label(choice).to_owned(), false)
-        } else if setting == Setting::AiProvider {
-            let name = self.ai_settings_service().provider.map(|p| p.name.clone());
-            (
-                name.unwrap_or_else(|| t!("settings-ai-provider-none").to_owned()),
-                false,
-            )
         } else if setting == Setting::AiProjectProvider {
             let name = self.config.ai_project_provider(self.session_path());
             let resolved = self.agent_service().and_then(|service| service.provider);
@@ -77,7 +71,10 @@ impl App {
                 false,
             )
         } else if setting == Setting::AiThinking {
-            let level = self.ai_settings_service().thinking_level();
+            let level = self
+                .ai_catalog_model()
+                .map(|model| model.thinking_level())
+                .unwrap_or_default();
             (crate::layout::thinking_label(level).to_owned(), false)
         } else if setting == Setting::GitOpenWorktree {
             let choice = self.config.git_open_worktree.unwrap_or_default();

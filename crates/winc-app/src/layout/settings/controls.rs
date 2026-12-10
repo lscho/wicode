@@ -14,13 +14,21 @@ impl Setting {
                 | Setting::EditorRulers
                 | Setting::FilesExclude
                 | Setting::AiModelAdd
-                | Setting::AiProviderAdd
+                | Setting::AiProviderName
+                | Setting::AiModelContext
                 | Setting::AiThinkingProfile
                 | Setting::AiHeader(_)
                 | Setting::HostServerDir
                 | Setting::HostEnv(_)
         ) || self.is_ai_text()
             || self.is_markdown_image()
+    }
+
+    pub(crate) fn is_ai_model_detail(self) -> bool {
+        matches!(
+            self,
+            Self::AiModelContext | Self::AiThinkingProfile | Self::AiThinking | Self::AiModelDelete
+        )
     }
 
     /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
@@ -199,8 +207,8 @@ impl Setting {
             | Setting::AiModel
             | Setting::AiReasoningEffort
             | Setting::AiApiKey
-            | Setting::AiModelAdd
-            | Setting::AiProviderAdd
+            | Setting::AiProviderName
+            | Setting::AiModelContext
             | Setting::AiThinkingProfile
             | Setting::AiWebSearch
             | Setting::AiHeader(_)
@@ -237,7 +245,6 @@ impl Setting {
             | Setting::GitPullMode
             | Setting::StartupView
             | Setting::AiProtocol
-            | Setting::AiProvider
             | Setting::AiProjectProvider
             | Setting::AiModelPick
             | Setting::AiThinking
@@ -247,6 +254,9 @@ impl Setting {
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
             | Setting::AddAiHeader
+            | Setting::AiProviderBack
+            | Setting::AiProviderAdd
+            | Setting::AiModelAdd
             | Setting::AddHostEnv
             | Setting::NewTheme(_)
             | Setting::ImportTheme
@@ -264,8 +274,11 @@ impl Setting {
             | Setting::License => SettingControl::Link,
             Setting::Updates
             | Setting::KeyMatches
+            | Setting::AiProviderItem(_)
+            | Setting::AiProviderCreate
             | Setting::AiProviderDelete
             | Setting::AiFetchModels
+            | Setting::AiModelItem(_)
             | Setting::AiModelDelete => SettingControl::Button,
             Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
         }
@@ -329,12 +342,17 @@ impl ActionButton {
     pub(crate) fn new(setting: Setting, listed: &Listed) -> Self {
         let label = if setting == Setting::SaveTheme && listed.theme_import == Some(true) {
             t!("theme-import-copy")
+        } else if setting == Setting::AiProviderBack && listed.ai_draft {
+            t!("common-cancel")
         } else {
             setting.label()
         };
         let plus = !matches!(
             setting,
-            Setting::SaveTheme | Setting::ReplaceTheme | Setting::CancelTheme
+            Setting::SaveTheme
+                | Setting::ReplaceTheme
+                | Setting::CancelTheme
+                | Setting::AiProviderBack
         );
         Self { label, plus }
     }
@@ -374,7 +392,11 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
     let (w, h) = match setting.control() {
         // 「添加请求头…」「添加变量…」输入时排在组内，换成与命令同宽的输入框。
         SettingControl::Action
-            if editing && matches!(setting, Setting::AddAiHeader | Setting::AddHostEnv) =>
+            if editing
+                && matches!(
+                    setting,
+                    Setting::AddAiHeader | Setting::AddHostEnv | Setting::AiModelAdd
+                ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
         }
@@ -403,6 +425,14 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         }
         // 产品信息铺满整行。
         SettingControl::Product | SettingControl::Preview => return row,
+        SettingControl::Button
+            if matches!(
+                setting,
+                Setting::AiProviderItem(_) | Setting::AiModelItem(_)
+            ) =>
+        {
+            return row;
+        }
         SettingControl::Button => (SETTINGS_BUTTON_W, SETTINGS_CONTROL_H),
         SettingControl::Switch => (SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
         SettingControl::Stepper => (SETTINGS_STEP_W * 2.0 + SETTINGS_VALUE_W, SETTINGS_CONTROL_H),

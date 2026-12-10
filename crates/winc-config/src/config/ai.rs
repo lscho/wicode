@@ -78,9 +78,16 @@ impl AiProvider {
 
     /// Save a choice for the active model.
     pub fn select_thinking(&mut self, level: ThinkingLevel) {
-        if let Some(model) = &self.model {
-            self.model_efforts.insert(model.clone(), level);
-            self.imported_efforts.remove(model);
+        if let Some(model) = self.model.clone() {
+            self.set_model_thinking(&model, level);
+        }
+    }
+
+    /// Set the preference for one catalog model independently of the active model.
+    pub fn set_model_thinking(&mut self, model: &str, level: ThinkingLevel) {
+        self.model_efforts.insert(model.to_owned(), level);
+        self.imported_efforts.remove(model);
+        if self.model.as_deref() == Some(model) {
             self.thinking = None;
         }
     }
@@ -151,11 +158,16 @@ impl Config {
 
     /// A named service from the user configuration.
     pub fn ai_named_service(&self, name: &str) -> Option<AiService<'_>> {
-        Some(AiService {
+        Some(self.ai_provider_service(self.ai_providers.iter().find(|p| p.name == name)?))
+    }
+
+    /// Use this configuration's shared AI settings with the supplied provider.
+    pub fn ai_provider_service<'a>(&'a self, provider: &'a AiProvider) -> AiService<'a> {
+        AiService {
             config: self,
-            provider: Some(self.ai_providers.iter().find(|p| p.name == name)?),
+            provider: Some(provider),
             model_override: None,
-        })
+        }
     }
 
     /// Explicit provider binding for this project.

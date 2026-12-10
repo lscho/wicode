@@ -363,8 +363,6 @@ pub enum MenuCommand {
     AiProtocol(usize),
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
-    /// 设置中「供应商」菜单的一项，参数是供应商序号；最后一项是「新建供应商」。
-    AiProvider(usize),
     AiProjectProvider(usize),
     /// 设置中「选择模型」菜单的一项，参数是模型序号。
     AiModelPick(usize),
@@ -970,8 +968,6 @@ pub enum MenuTarget {
     PullMode,
     /// 设置的 AI 页中的「接口协议」。
     AiProtocol,
-    /// 设置的 AI 页中的「供应商」。
-    AiProvider,
     AiProjectProvider,
     /// 设置的 AI 页中的「选择模型」。
     AiModelPick,

@@ -424,8 +424,7 @@ impl App {
                     self.set_pull_mode(choice);
                 }
             }
-            MenuTarget::AiProvider
-            | MenuTarget::AiProjectProvider
+            MenuTarget::AiProjectProvider
             | MenuTarget::AiModelPick
             | MenuTarget::AiThinking
             | MenuTarget::AiProtocol => self.run_ai_setting(command),

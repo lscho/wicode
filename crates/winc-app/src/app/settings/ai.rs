@@ -52,8 +52,23 @@ pub(super) struct KeyWrite {
     saved: std::sync::mpsc::Receiver<Result<String, String>>,
 }
 
+#[derive(Debug)]
+pub(super) struct ProviderDraft {
+    id: u64,
+    pub(super) provider: AiProvider,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CatalogRead {
+    target: ServiceTarget,
+    draft: Option<u64>,
+}
+
 impl App {
     pub(crate) fn ai_settings_service(&self) -> AiService<'_> {
+        if let Some(draft) = &self.settings.ai_draft {
+            return self.config.ai_provider_service(&draft.provider);
+        }
         self.settings
             .ai_provider
             .as_deref()
@@ -62,28 +77,71 @@ impl App {
     }
 
     pub(super) fn ai_settings_provider_mut(&mut self) -> Option<&mut AiProvider> {
-        let name = self.ai_settings_service().provider?.name.clone();
+        if let Some(draft) = &mut self.settings.ai_draft {
+            return Some(&mut draft.provider);
+        }
+        let name = self.settings.ai_provider.as_deref()?;
         self.config.ai_providers.iter_mut().find(|p| p.name == name)
     }
 
-    pub(in crate::app) fn ai_settings_levels(&self) -> Vec<ThinkingLevel> {
+    pub(crate) fn ai_catalog_model(&self) -> Option<AiService<'_>> {
         self.ai_settings_service()
+            .for_model(self.settings.ai_model.as_deref()?)
+    }
+
+    pub(in crate::app) fn ai_settings_draft_id(&self) -> Option<u64> {
+        self.settings.ai_draft.as_ref().map(|draft| draft.id)
+    }
+
+    pub(crate) fn ai_catalog_model_value(&self, setting: Setting) -> Option<String> {
+        let service = self.ai_catalog_model()?;
+        let model = service.model()?;
+        let provider = service.provider?;
+        match setting {
+            Setting::AiModelContext => provider.context_windows.get(model).map(ToString::to_string),
+            Setting::AiThinkingProfile => {
+                provider.model_thinking.get(model).map(ToString::to_string)
+            }
+            _ => None,
+        }
+    }
+
+    pub(in crate::app) fn ai_settings_levels(&self) -> Vec<ThinkingLevel> {
+        self.ai_catalog_model()
+            .unwrap_or_else(|| self.ai_settings_service())
             .thinking_profile()
             .levels()
             .collect()
     }
 
+    fn ai_catalog_read(&self) -> CatalogRead {
+        let draft = self.settings.ai_draft.as_ref().map(|draft| draft.id);
+        let mut target = ServiceTarget::new(self.ai_settings_service());
+        if draft.is_some() {
+            target.provider = None;
+        }
+        CatalogRead { target, draft }
+    }
+
     pub(crate) fn ai_settings_loading(&self) -> bool {
-        let name = self.ai_settings_service().provider.map(|p| p.name.as_str());
+        if self.settings.model_reads.is_empty() {
+            return false;
+        }
+        let current = self.ai_catalog_read();
         self.settings
             .model_reads
             .values()
-            .any(|target| target.provider.as_deref() == name)
+            .any(|read| read == &current)
     }
 
     pub(super) fn save_ai_setting_key(&mut self, value: Option<String>) {
-        let target = ServiceTarget::new(self.ai_settings_service());
         self.settings_cancel_field();
+        if let Some(draft) = &mut self.settings.ai_draft {
+            draft.provider.api_key = value;
+            self.request_redraw();
+            return;
+        }
+        let target = ServiceTarget::new(self.ai_settings_service());
         if target.reference.is_some() && value.as_deref() == Some(crate::credentials::SAVED_AI_KEY)
         {
             return;
@@ -98,7 +156,7 @@ impl App {
         }
         self.settings
             .model_reads
-            .retain(|_, read| read.provider != target.provider);
+            .retain(|_, read| read.draft.is_some() || read.target.provider != target.provider);
         let Some(secret) = value else {
             self.install_ai_key(target, None);
             return;
@@ -178,13 +236,65 @@ impl App {
         }
     }
 
-    /// Change the service displayed in Settings.
-    pub(in crate::app) fn select_ai_provider(&mut self, index: usize) {
-        let Some(provider) = self.config.ai_providers.get(index) else {
+    /// Open the named service's connection and catalog.
+    pub(in crate::app) fn open_ai_provider(&mut self, name: &str) {
+        if self.config.ai_named_service(name).is_none() {
             return;
-        };
-        self.settings.ai_provider = Some(provider.name.clone());
+        }
+        self.clear_ai_provider_editor();
+        self.settings.ai_provider = Some(name.to_owned());
+        self.settings.selected = Setting::AiProviderBack;
+        self.settings.search.set_text("");
+        self.settings.before_search = None;
+        self.settings.scroll = 0.0;
         self.refresh_ai_settings_rows();
+        self.request_redraw();
+    }
+
+    pub(super) fn begin_ai_provider(&mut self) {
+        self.clear_ai_provider_editor();
+        static NEXT_DRAFT: AtomicU64 = AtomicU64::new(1);
+        let protocol = winc_config::AiProtocol::default();
+        self.settings.ai_draft = Some(ProviderDraft {
+            id: NEXT_DRAFT.fetch_add(1, Ordering::Relaxed),
+            provider: AiProvider::new(
+                String::new(),
+                protocol,
+                protocol.default_base_url().to_owned(),
+            ),
+        });
+        self.settings.scroll = 0.0;
+        self.refresh_ai_settings_rows();
+        self.settings_start_editing(Setting::AiProviderName);
+    }
+
+    pub(super) fn clear_ai_provider_editor(&mut self) {
+        if let Some(draft) = self.settings.ai_draft.take() {
+            self.settings
+                .model_reads
+                .retain(|_, read| read.draft != Some(draft.id));
+        }
+        self.settings.ai_provider = None;
+        self.settings.ai_model = None;
+    }
+
+    pub(super) fn show_ai_providers(&mut self) {
+        let selected = self
+            .settings
+            .ai_provider
+            .as_deref()
+            .filter(|name| self.config.ai_named_service(name).is_some())
+            .map_or(Setting::AiProviderAdd, |name| {
+                Setting::AiProviderItem(crate::layout::kept(name))
+            });
+        self.clear_ai_provider_editor();
+        self.settings.selected = selected;
+        self.settings.scroll = 0.0;
+        self.settings.error = None;
+        self.refresh_ai_settings_rows();
+        if matches!(selected, Setting::AiProviderItem(_)) {
+            self.settings_scroll_into_view();
+        }
         self.request_redraw();
     }
 
@@ -216,24 +326,49 @@ impl App {
         self.request_redraw();
     }
 
-    pub(super) fn add_ai_provider(&mut self, name: String) -> Result<(), &'static str> {
-        if self.config.ai_providers.iter().any(|p| p.name == name) {
-            return Err(t!("settings-ai-provider-name-used"));
+    pub(super) fn create_ai_provider(&mut self) {
+        let Some(draft) = &self.settings.ai_draft else {
+            return;
+        };
+        let name = draft.provider.name.clone();
+        let error = if name.is_empty() {
+            Some(t!("settings-ai-provider-name-required"))
+        } else if self.config.ai_named_service(&name).is_some() {
+            Some(t!("settings-ai-provider-name-used"))
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            self.settings_start_editing(Setting::AiProviderName);
+            self.settings.error = Some((Setting::AiProviderName, error.to_owned()));
+            self.settings_scroll_into_view();
+            self.request_redraw();
+            return;
         }
+        let draft = self.settings.ai_draft.take().unwrap();
+        self.settings
+            .model_reads
+            .retain(|_, read| read.draft != Some(draft.id));
+        let mut provider = draft.provider;
+        let secret = provider.api_key.take();
         if self.config.ai_providers.is_empty() && self.has_legacy_ai_service() {
             self.migrate_ai_provider(&name);
         }
-        let protocol = winc_config::AiProtocol::default();
-        self.config.ai_providers.push(AiProvider::new(
-            name.clone(),
-            protocol,
-            protocol.default_base_url().to_owned(),
-        ));
-        self.settings.ai_provider = Some(name);
+        self.config.ai_providers.push(provider);
+        self.open_ai_provider(&name);
+        self.save_ai_editor();
+        if secret.is_some() {
+            self.save_ai_setting_key(secret);
+        }
+    }
+
+    pub(super) fn save_ai_editor(&mut self) {
         self.refresh_ai_settings_rows();
-        self.save_config();
+        if self.settings.ai_draft.is_none() {
+            self.refresh_agent_provider_usage();
+            self.save_config();
+        }
         self.request_redraw();
-        Ok(())
     }
 
     pub(super) fn has_legacy_ai_service(&self) -> bool {
@@ -278,7 +413,7 @@ impl App {
     }
 
     pub(in crate::app) fn delete_ai_provider(&mut self) {
-        let Some(current) = self.ai_settings_service().provider.map(|p| p.name.clone()) else {
+        let Some(current) = self.settings.ai_provider.clone() else {
             return;
         };
         let Some(index) = self
@@ -290,28 +425,20 @@ impl App {
             return;
         };
         let removed = self.config.ai_providers.remove(index);
-        self.settings.ai_provider = self
-            .config
-            .ai_providers
-            .get(index)
-            .or_else(|| self.config.ai_providers.last())
-            .map(|p| p.name.clone());
         if self.config.ai_provider.as_ref() == Some(&current) {
             self.config.ai_provider = self.config.ai_providers.first().map(|p| p.name.clone());
         }
         self.settings
             .model_reads
-            .retain(|_, target| target.provider.as_ref() != Some(&current));
+            .retain(|_, read| read.target.provider.as_ref() != Some(&current));
         for pending in self.settings.key_writes.values_mut() {
             if pending.target.provider.as_ref() == Some(&current) {
                 pending.superseded = true;
             }
         }
-        self.refresh_ai_settings_rows();
-        self.refresh_agent_provider_usage();
-        self.save_config();
+        self.show_ai_providers();
+        self.save_ai_editor();
         self.forget_unused_ai_key(removed.key_reference);
-        self.request_redraw();
     }
 
     pub(super) fn add_ai_model(&mut self, model: String) {
@@ -319,12 +446,35 @@ impl App {
             if !provider.models.contains(&model) {
                 provider.models.push(model.clone());
             }
-            provider.select_model(Some(model));
-            self.refresh_ai_settings_rows();
-            self.refresh_agent_provider_usage();
-            self.save_config();
-            self.request_redraw();
+            if provider.model.is_none() {
+                provider.select_model(Some(model.clone()));
+            }
+            self.settings.ai_model = Some(model);
+            self.save_ai_editor();
+            if let Some(i) = self.settings.listed.ai_model {
+                self.settings.selected = Setting::AiModelItem(i);
+                self.settings_scroll_into_view();
+            }
         }
+    }
+
+    pub(super) fn toggle_ai_catalog_model(&mut self, index: usize) {
+        let Some(model) = self.settings.listed.ai_models.get(index) else {
+            return;
+        };
+        self.settings.ai_model =
+            (self.settings.ai_model.as_ref() != Some(model)).then(|| model.clone());
+        if self.settings_searching() {
+            self.settings.search.set_text("");
+            self.settings.before_search = None;
+        }
+        self.settings.selected = Setting::AiModelItem(index);
+        self.settings.error = None;
+        self.refresh_ai_settings_rows();
+        let max = self.settings_layout().max_scroll();
+        self.settings.scroll = self.settings.scroll.min(max);
+        self.settings_scroll_into_view();
+        self.request_redraw();
     }
 
     pub(in crate::app) fn select_ai_settings_model(&mut self, index: usize) {
@@ -333,58 +483,61 @@ impl App {
         };
         if let Some(provider) = self.ai_settings_provider_mut() {
             provider.select_model(Some(model));
-            self.refresh_agent_provider_usage();
-            self.save_config();
-            self.request_redraw();
+            self.save_ai_editor();
         }
     }
 
     pub(in crate::app) fn remove_ai_model(&mut self) {
+        let Some(model) = self.settings.ai_model.take() else {
+            return;
+        };
         let Some(provider) = self.ai_settings_provider_mut() else {
             return;
         };
-        let Some(model) = provider.model.clone() else {
-            return;
-        };
         provider.models.retain(|id| id != &model);
-        provider.select_model(provider.models.first().cloned());
+        if provider.model.as_ref() == Some(&model) {
+            provider.select_model(provider.models.first().cloned());
+        }
+        provider.agent_roles.retain(|_, id| id != &model);
         provider.model_efforts.remove(&model);
         provider.imported_efforts.remove(&model);
         provider.model_thinking.remove(&model);
         provider.reported_thinking.remove(&model);
         provider.context_windows.remove(&model);
         provider.reported_windows.remove(&model);
-        if provider.model.is_none() {
-            self.settings.selected = Setting::AiModelAdd;
-        }
-        self.refresh_ai_settings_rows();
-        self.refresh_agent_provider_usage();
-        self.save_config();
-        self.request_redraw();
+        let old = self.settings.listed.ai_model.unwrap_or_default();
+        self.save_ai_editor();
+        self.settings.selected = if self.settings.listed.ai_models.is_empty() {
+            Setting::AiModelAdd
+        } else {
+            Setting::AiModelItem(old.min(self.settings.listed.ai_models.len() - 1))
+        };
+        self.settings_scroll_into_view();
     }
 
     pub(in crate::app) fn set_ai_settings_thinking(&mut self, level: ThinkingLevel) {
         if !self.ai_settings_levels().contains(&level) {
             return;
         }
+        let model = self.settings.ai_model.clone();
         if let Some(provider) = self.ai_settings_provider_mut() {
-            provider.select_thinking(level);
+            if let Some(model) = model {
+                provider.set_model_thinking(&model, level);
+            }
         } else {
             self.config.ai_thinking = Some(level);
         }
-        self.refresh_agent_provider_usage();
-        self.save_config();
-        self.request_redraw();
+        self.save_ai_editor();
     }
 
     pub(super) fn set_ai_thinking_profile(
         &mut self,
         value: Option<String>,
     ) -> Result<(), &'static str> {
-        let Some(provider) = self.ai_settings_provider_mut() else {
+        let Some(model) = self.settings.ai_model.clone() else {
             return Ok(());
         };
-        let Some(model) = provider.model.clone() else {
+        let Some(provider) = self.ai_settings_provider_mut() else {
             return Ok(());
         };
         if let Some(value) = value {
@@ -394,9 +547,36 @@ impl App {
         } else {
             provider.model_thinking.remove(&model);
         }
-        self.refresh_agent_provider_usage();
-        self.save_config();
-        self.request_redraw();
+        self.save_ai_editor();
+        Ok(())
+    }
+
+    pub(super) fn set_ai_model_context(
+        &mut self,
+        value: Option<String>,
+    ) -> Result<(), &'static str> {
+        let limit = value
+            .as_deref()
+            .map(|value| {
+                value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&limit| limit > 0)
+                    .ok_or_else(|| t!("settings-ai-model-context-invalid"))
+            })
+            .transpose()?;
+        let Some(model) = self.settings.ai_model.clone() else {
+            return Ok(());
+        };
+        let Some(provider) = self.ai_settings_provider_mut() else {
+            return Ok(());
+        };
+        if let Some(limit) = limit {
+            provider.context_windows.insert(model, limit);
+        } else {
+            provider.context_windows.remove(&model);
+        }
+        self.save_ai_editor();
         Ok(())
     }
 
@@ -409,9 +589,9 @@ impl App {
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
-        let target = ServiceTarget::new(service);
+        let read = self.ai_catalog_read();
         let mut endpoint = service_endpoint_for(service);
-        let reference = target.reference.clone();
+        let reference = read.target.reference.clone();
         static NEXT_READ: AtomicU64 = AtomicU64::new(1);
         let ticket = NEXT_READ.fetch_add(1, Ordering::Relaxed);
         let job = move || {
@@ -438,7 +618,7 @@ impl App {
             .spawn(job)
         {
             Ok(_) => {
-                self.settings.model_reads.insert(ticket, target);
+                self.settings.model_reads.insert(ticket, read);
             }
             Err(error) => self.notify(NoticeKind::Warning, error.to_string()),
         }
@@ -450,19 +630,25 @@ impl App {
         ticket: u64,
         result: Result<Vec<ModelInfo>, String>,
     ) {
-        let Some(target) = self.settings.model_reads.remove(&ticket) else {
+        let Some(read) = self.settings.model_reads.remove(&ticket) else {
             return;
         };
-        if !target.still_matches(&self.config) {
+        let draft = read.draft.is_some();
+        let provider = if draft && read == self.ai_catalog_read() {
+            self.settings
+                .ai_draft
+                .as_mut()
+                .map(|draft| &mut draft.provider)
+        } else if !draft && read.target.still_matches(&self.config) {
+            self.config
+                .ai_providers
+                .iter_mut()
+                .find(|p| Some(&p.name) == read.target.provider.as_ref())
+        } else {
+            None
+        };
+        let Some(provider) = provider else {
             self.request_redraw();
-            return;
-        }
-        let Some(provider) = self
-            .config
-            .ai_providers
-            .iter_mut()
-            .find(|p| Some(&p.name) == target.provider.as_ref())
-        else {
             return;
         };
         match result {
@@ -483,15 +669,18 @@ impl App {
                     } else {
                         provider.reported_thinking.remove(&model.id);
                     }
-                    known.insert(model.id);
+                    if known.insert(model.id.clone()) {
+                        provider.models.push(model.id);
+                    }
                 }
-                provider.models = known.into_iter().collect();
                 if provider.model.is_none() {
                     provider.select_model(provider.models.first().cloned());
                 }
                 self.refresh_ai_settings_rows();
-                self.refresh_agent_provider_usage();
-                self.save_config();
+                if !draft {
+                    self.refresh_agent_provider_usage();
+                    self.save_config();
+                }
             }
             Err(error) => self.notify(
                 NoticeKind::Warning,
@@ -512,16 +701,20 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
         ..Config::default()
     };
     let mut app = App::for_test(winc_editor::Editor::default(), config);
-    app.add_ai_provider("Other".into()).unwrap();
+    app.begin_ai_provider();
+    app.edit_field(|field| field.insert("Other"));
+    app.settings_commit_field();
+    app.create_ai_provider();
     assert_eq!(app.ai_settings_service().key(), None);
     let original = app.agent_service().unwrap();
     assert_eq!(original.key(), Some("legacy-key"));
     assert_eq!(original.model(), Some("legacy-model"));
     assert_eq!(original.thinking_level(), ThinkingLevel::Medium);
 
-    let target = ServiceTarget::new(app.ai_settings_service());
+    let target = app.ai_catalog_read();
     app.settings.model_reads.insert(1, target);
-    app.select_ai_provider(0);
+    let legacy = app.config.ai_providers[0].name.clone();
+    app.open_ai_provider(&legacy);
     app.ai_models_fetched(
         1,
         Ok(vec![ModelInfo {
@@ -538,7 +731,7 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
     );
     assert_eq!(app.ai_settings_service().model(), Some("legacy-model"));
     assert_eq!(app.agent_models(), ["legacy-model"]);
-    app.select_ai_provider(1);
+    app.open_ai_provider("Other");
     assert_eq!(app.ai_settings_service().context_window(), Some(30_000));
     assert_eq!(
         app.ai_settings_levels(),
@@ -549,7 +742,7 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
         ]
     );
 
-    let target = ServiceTarget::new(app.ai_settings_service());
+    let target = app.ai_catalog_read();
     app.settings.model_reads.insert(2, target);
     app.ai_settings_provider_mut().unwrap().api_key = Some("new-test-key".into());
     app.ai_models_fetched(
@@ -561,4 +754,37 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
         }]),
     );
     assert_eq!(app.ai_settings_service().models(), ["gpt-5.4"]);
+}
+
+#[cfg(test)]
+#[test]
+fn a_cancelled_provider_draft_cannot_import_into_a_later_draft() {
+    let mut app = App::for_test(winc_editor::Editor::default(), Config::default());
+    app.begin_ai_provider();
+    let pending = app.ai_catalog_read();
+    app.settings.model_reads.insert(1, pending);
+    app.show_ai_providers();
+    app.begin_ai_provider();
+    app.ai_models_fetched(
+        1,
+        Ok(vec![ModelInfo {
+            id: "old-model".into(),
+            context_window: None,
+            thinking: None,
+        }]),
+    );
+    assert!(app.ai_settings_service().models().is_empty());
+    let pending = app.ai_catalog_read();
+    app.settings.model_reads.insert(2, pending);
+    app.ai_models_fetched(
+        2,
+        Ok(vec![ModelInfo {
+            id: "new-model".into(),
+            context_window: Some(12345),
+            thinking: None,
+        }]),
+    );
+    assert_eq!(app.ai_settings_service().models(), ["new-model"]);
+    assert_eq!(app.ai_settings_service().context_window(), Some(12345));
+    assert!(app.config.ai_providers.is_empty());
 }

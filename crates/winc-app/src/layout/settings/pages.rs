@@ -418,45 +418,86 @@ impl SettingsPage {
                 ),
             ],
             SettingsPage::Ai => {
-                let mut providers = vec![S::AiProviderAdd];
-                if listed.ai_provider {
-                    providers.extend([S::AiProvider, S::AiProviderDelete]);
-                }
-                let mut groups = vec![
-                    group(t!("settings-group-ai-project"), vec![S::AiProjectProvider]),
-                    group(t!("settings-group-ai-providers"), providers),
-                ];
-                if listed.ai_provider || listed.ai_legacy {
+                let mut groups = Vec::new();
+                if listed.ai_provider.is_some() {
+                    groups.push(Section {
+                        title: None,
+                        items: vec![S::AiProviderBack],
+                    });
                     let mut connection = vec![S::AiProtocol, S::AiBaseUrl, S::AiApiKey];
-                    if listed.ai_legacy {
-                        connection.extend([S::AiModel, S::AiReasoningEffort]);
+                    if listed.ai_draft {
+                        connection.insert(0, S::AiProviderName);
                     }
                     groups.push(group(t!("settings-group-api"), connection));
-                }
-                if listed.ai_provider {
-                    let mut models = vec![S::AiFetchModels, S::AiModelAdd, S::AiModelPick];
-                    if listed.ai_model {
-                        models.extend([S::AiThinkingProfile, S::AiThinking, S::AiModelDelete]);
+                    let mut models = vec![S::AiFetchModels];
+                    if !listed.ai_models.is_empty() {
+                        models.push(S::AiModelPick);
                     }
+                    for i in 0..listed.ai_models.len() {
+                        models.push(S::AiModelItem(i));
+                        if listed.ai_model == Some(i) {
+                            models.extend([
+                                S::AiModelContext,
+                                S::AiThinkingProfile,
+                                S::AiThinking,
+                                S::AiModelDelete,
+                            ]);
+                        }
+                    }
+                    models.push(S::AiModelAdd);
                     groups.push(group(t!("settings-group-ai-models"), models));
+                } else {
+                    groups.push(group(
+                        t!("settings-group-ai-project"),
+                        vec![S::AiProjectProvider],
+                    ));
+                    let providers = listed.ai_providers.iter().copied().map(S::AiProviderItem);
+                    groups.push(group(
+                        t!("settings-group-ai-providers"),
+                        providers.chain([S::AiProviderAdd]).collect(),
+                    ));
+                    if listed.ai_legacy {
+                        groups.push(group(
+                            t!("settings-group-api"),
+                            vec![
+                                S::AiProtocol,
+                                S::AiBaseUrl,
+                                S::AiApiKey,
+                                S::AiModel,
+                                S::AiReasoningEffort,
+                            ],
+                        ));
+                    }
                 }
-                if listed.ai_provider || listed.ai_legacy {
+                if listed.ai_provider.is_some() || listed.ai_legacy {
                     let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
                     groups.push(group(
                         t!("settings-group-ai-headers"),
                         headers.chain([S::AddAiHeader]).collect(),
                     ));
                 }
-                groups.push(group(
-                    t!("settings-group-features"),
-                    vec![
-                        S::AiWebSearch,
-                        S::GitGenerateCommitMessage,
-                        S::AiCommitPrompt,
-                        S::AiTimeout,
-                        S::AiVerifyCertificate,
-                    ],
-                ));
+                if listed.ai_provider.is_some() {
+                    let action = if listed.ai_draft {
+                        S::AiProviderCreate
+                    } else {
+                        S::AiProviderDelete
+                    };
+                    groups.push(Section {
+                        title: None,
+                        items: vec![action],
+                    });
+                } else {
+                    groups.push(group(
+                        t!("settings-group-features"),
+                        vec![
+                            S::AiWebSearch,
+                            S::GitGenerateCommitMessage,
+                            S::AiCommitPrompt,
+                            S::AiTimeout,
+                            S::AiVerifyCertificate,
+                        ],
+                    ));
+                }
                 groups
             }
             SettingsPage::Remote => {
@@ -704,13 +745,18 @@ impl Setting {
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)
-            | S::AiProvider
+            | S::AiProviderItem(_)
+            | S::AiProviderBack
             | S::AiProjectProvider
             | S::AiProviderAdd
+            | S::AiProviderName
+            | S::AiProviderCreate
             | S::AiProviderDelete
             | S::AiFetchModels
             | S::AiModelAdd
             | S::AiModelPick
+            | S::AiModelItem(_)
+            | S::AiModelContext
             | S::AiModelDelete
             | S::AiThinking
             | S::AiThinkingProfile

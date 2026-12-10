@@ -267,7 +267,37 @@ fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
     } else {
         layout.page.title()
     };
-    ui_text(frame, app, x + 20.0, header, page, p.text, header);
+    let provider = if !layout.searching && layout.page == SettingsPage::Ai {
+        app.settings.listed.ai_provider
+    } else {
+        None
+    };
+    let color = if provider.is_some() {
+        p.text_muted
+    } else {
+        p.text
+    };
+    let x = ui_text(frame, app, x + 20.0, header, page, color, header);
+    if let Some(provider) = provider {
+        let end = if layout.close.x > header.x {
+            layout.close.x
+        } else {
+            header.right()
+        };
+        let room = end - x - 20.0 - SETTINGS_PAD;
+        if room > 0.0 {
+            icons::chevron(
+                frame,
+                (x + 10.0, arrow.1),
+                6.5,
+                Direction::Right,
+                p.text_dim,
+                header,
+            );
+            let label = ellipsize(frame, provider, app.fonts.ui, room);
+            ui_text(frame, app, x + 20.0, header, &label, p.text, header);
+        }
+    }
 
     let close = layout.close;
     let hovered = app.settings.hover == Some(SettingsPart::Close);
@@ -372,6 +402,13 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         draw_action(app, frame, row, clip.intersect(row.row));
         return None;
     }
+    if matches!(
+        row.setting,
+        Setting::AiProviderItem(_) | Setting::AiModelItem(_)
+    ) {
+        draw_ai_catalog_entry(app, frame, row, clip, hovered && !selected);
+        return None;
+    }
 
     let x = row.row.x + SETTINGS_INSET;
     let room = crate::layout::description_room(row.row, row.control);
@@ -384,6 +421,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     match row.setting.control() {
         // 主题的缩略图排满整行，名称是上面的组标题。
         SettingControl::ThemeList | SettingControl::Product | SettingControl::Preview => {}
+        _ if row.setting == Setting::AiProviderCreate => {}
         _ if tall => {
             let (top, bottom) = two_lines(row.row);
             let end = ui_text(frame, app, x, top, row.setting.label(), p.text, clip);
@@ -506,25 +544,29 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         SettingControl::Button
             if matches!(
                 row.setting,
-                Setting::AiFetchModels | Setting::AiProviderDelete | Setting::AiModelDelete
+                Setting::AiFetchModels
+                    | Setting::AiProviderCreate
+                    | Setting::AiProviderDelete
+                    | Setting::AiModelDelete
             ) =>
         {
-            let (label, enabled) = match row.setting {
+            let (label, role, enabled) = match row.setting {
                 Setting::AiFetchModels if app.ai_settings_loading() => {
-                    (t!("settings-ai-fetch-loading"), false)
+                    (t!("settings-ai-fetch-loading"), ButtonRole::Normal, false)
                 }
-                Setting::AiFetchModels => (t!("settings-ai-fetch-action"), true),
-                _ => (t!("settings-ai-provider-delete-action"), true),
+                Setting::AiFetchModels => {
+                    (t!("settings-ai-fetch-action"), ButtonRole::Normal, true)
+                }
+                Setting::AiProviderCreate => {
+                    (t!("settings-ai-provider-create"), ButtonRole::Primary, true)
+                }
+                _ => (
+                    t!("settings-ai-provider-delete-action"),
+                    ButtonRole::Destructive,
+                    true,
+                ),
             };
-            draw_action_button(
-                app,
-                frame,
-                row.control,
-                label,
-                ButtonRole::Normal,
-                enabled,
-                hovered,
-            );
+            draw_action_button(app, frame, row.control, label, role, enabled, hovered);
             None
         }
         SettingControl::Button if row.setting == Setting::KeyMatches => {
@@ -582,6 +624,54 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             None
         }
     }
+}
+
+fn draw_ai_catalog_entry(
+    app: &App,
+    frame: &mut Frame<'_>,
+    row: &SettingRow,
+    clip: Rect,
+    hovered: bool,
+) {
+    let p = &app.palette;
+    let bounds = row.row.inset(4.0, 3.0);
+    if hovered {
+        frame.rect_clipped(bounds, RADIUS_ROW, p.hover, clip);
+    }
+    let name = app.settings.listed.setting_label(row.setting);
+    let (status, expanded) = match row.setting {
+        Setting::AiModelItem(index) => {
+            let in_use = app.ai_settings_service().model() == Some(name);
+            (
+                in_use.then(|| t!("settings-ai-model-using")),
+                app.settings.listed.ai_model == Some(index),
+            )
+        }
+        _ => (Some(t!("settings-ai-provider-edit")), false),
+    };
+    let arrow_x = row.row.right() - SETTINGS_INSET - 4.0;
+    let direction = if expanded {
+        Direction::Down
+    } else {
+        Direction::Right
+    };
+    icons::chevron(
+        frame,
+        (arrow_x, icon_center_y(app, row.row, app.fonts.ui)),
+        7.0,
+        direction,
+        p.text_muted,
+        clip,
+    );
+    let mut end = arrow_x - 14.0;
+    if let Some(status) = status {
+        end -= frame.measure(Font::ui(app.fonts.ui_small), status);
+        ui_text_small(frame, app, end, row.row, status, p.text_muted, clip);
+        end -= 10.0;
+    }
+    let x = row.row.x + SETTINGS_INSET;
+    let name = ellipsize(frame, name, app.fonts.ui, (end - x).max(0.0));
+    ui_text(frame, app, x, row.row, &name, p.text, clip);
 }
 
 /// 绘制组下方的文字按钮，放不下的标签从末尾截断。
@@ -890,17 +980,24 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
     let (configured, placeholder) = match row.setting {
         Setting::UiFont => (app.config.ui_font.clone(), t!("settings-font-default")),
         Setting::AiModelAdd => (None, t!("settings-ai-model-add-placeholder")),
-        Setting::AiProviderAdd => (None, t!("settings-ai-provider-name")),
+        Setting::AiProviderName => (
+            service
+                .provider
+                .map(|p| p.name.clone())
+                .filter(|name| !name.is_empty()),
+            t!("settings-ai-provider-name"),
+        ),
         Setting::AiWebSearch => (
             app.config.ai_web_search.clone(),
             t!("settings-ai-web-search-placeholder"),
         ),
         Setting::AiThinkingProfile => (
-            service
-                .provider
-                .and_then(|p| p.model_thinking.get(p.model.as_ref()?))
-                .map(ToString::to_string),
+            app.ai_catalog_model_value(row.setting),
             t!("settings-ai-thinking-profile-auto"),
+        ),
+        Setting::AiModelContext => (
+            app.ai_catalog_model_value(row.setting),
+            t!("settings-ai-model-context-auto"),
         ),
         Setting::TerminalFont => (
             app.config.terminal_font.clone(),

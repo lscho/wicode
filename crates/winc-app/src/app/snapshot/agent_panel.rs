@@ -464,11 +464,12 @@ fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
 
     app.open_context_menu(MenuTarget::AiProjectProvider, (10.0, 10.0));
     app.run_menu_command(MenuCommand::AiProjectProvider(1));
-    app.open_context_menu(MenuTarget::AiProvider, (10.0, 10.0));
-    app.run_menu_command(MenuCommand::AiProvider(1));
+    app.settings_show_page(Setting::AiProviderBack.page());
+    app.settings_open_menu(Setting::AiProviderItem("Second"));
     app.open_context_menu(MenuTarget::AiModelPick, (10.0, 10.0));
     assert!(app.menu_checked(MenuCommand::AiModelPick(0)));
     app.run_menu_command(MenuCommand::AiModelPick(1));
+    app.settings_open_menu(Setting::AiModelItem(1));
     app.open_context_menu(MenuTarget::AiThinking, (10.0, 10.0));
     app.run_menu_command(MenuCommand::AiThinking(ThinkingLevel::Medium));
     assert_eq!(app.ai_settings_service().model(), Some("claude-sonnet-4-6"));
@@ -500,8 +501,8 @@ fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
         AgentThinking(ThinkingLevel::Medium)
     );
     reopened.open_settings();
-    reopened.settings_show_page(Setting::AiProvider.page());
-    reopened.select_ai_provider(1);
+    reopened.settings_show_page(Setting::AiProviderBack.page());
+    reopened.settings_open_menu(Setting::AiProviderItem("Second"));
     reopened.delete_ai_provider();
     assert!(reopened.agent_service().is_none());
     assert!(reopened.agent_models().is_empty());
@@ -612,8 +613,9 @@ fn snapshot_ai_providers() {
         app.config.ai_providers.push(provider);
         app.open_settings();
         app.settings_show_page(SettingsPage::Ai);
-        app.settings.selected = Setting::AiProvider;
         shoot(&mut app, &format!("settings-ai-{tag}"));
+        app.settings_open_menu(Setting::AiProviderItem("OpenAI"));
+        app.settings_open_menu(Setting::AiModelItem(0));
         app.settings.selected = Setting::AiThinkingProfile;
         app.settings_scroll_into_view();
         shoot(&mut app, &format!("settings-ai-models-{tag}"));

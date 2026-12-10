@@ -42,19 +42,6 @@ impl App {
                     tooltip: source.map(|s| winc_editor::display_path(&s.dir, None)),
                 }
             }
-            MenuCommand::AiProvider(i) => {
-                let title = self
-                    .config
-                    .ai_providers
-                    .get(i)
-                    .map(|p| p.name.clone())
-                    .unwrap_or_default();
-                MenuLabel {
-                    title,
-                    subtitle: None,
-                    tooltip: None,
-                }
-            }
             MenuCommand::AiProjectProvider(i) => MenuLabel {
                 title: i.checked_sub(1).map_or_else(
                     || t!("settings-ai-project-provider-default").to_owned(),

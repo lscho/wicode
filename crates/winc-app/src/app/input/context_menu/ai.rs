@@ -47,7 +47,6 @@ impl App {
                 .collect();
         }
         let (count, command): (usize, fn(usize) -> MenuCommand) = match target {
-            MenuTarget::AiProvider => (self.config.ai_providers.len(), MenuCommand::AiProvider),
             MenuTarget::AiProjectProvider => (
                 self.config.ai_providers.len() + 1,
                 MenuCommand::AiProjectProvider,
@@ -66,7 +65,6 @@ impl App {
 
     pub(super) fn run_ai_setting(&mut self, command: MenuCommand) {
         match command {
-            MenuCommand::AiProvider(index) => self.select_ai_provider(index),
             MenuCommand::AiProjectProvider(index) => self.select_project_ai_provider(index),
             MenuCommand::AiModelPick(index) => self.select_ai_settings_model(index),
             MenuCommand::AiProtocol(index) => {

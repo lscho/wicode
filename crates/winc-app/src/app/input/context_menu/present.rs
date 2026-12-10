@@ -251,8 +251,7 @@ impl App {
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
-            MenuTarget::AiProvider
-            | MenuTarget::AiProjectProvider
+            MenuTarget::AiProjectProvider
             | MenuTarget::AiModelPick
             | MenuTarget::AiThinking
             | MenuTarget::AiProtocol => self.ai_setting_entries(&target),
@@ -1055,7 +1054,6 @@ impl App {
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
                 | MenuTarget::AiProtocol
-                | MenuTarget::AiProvider
                 | MenuTarget::AiProjectProvider
                 | MenuTarget::AiModelPick
                 | MenuTarget::AiThinking
@@ -1094,7 +1092,6 @@ impl App {
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
-            MenuTarget::AiProvider => Some(Setting::AiProvider),
             MenuTarget::AiProjectProvider => Some(Setting::AiProjectProvider),
             MenuTarget::AiModelPick => Some(Setting::AiModelPick),
             MenuTarget::AiThinking => Some(Setting::AiThinking),

@@ -6,12 +6,57 @@ use crate::layout::kept;
 impl App {
     /// Update field visibility and request header rows for the provider being edited.
     pub(in crate::app) fn refresh_ai_settings_rows(&mut self) {
+        if self
+            .settings
+            .ai_provider
+            .as_deref()
+            .is_some_and(|name| self.config.ai_named_service(name).is_none())
+        {
+            self.settings.ai_provider = None;
+            self.settings.ai_model = None;
+            if self.settings.selected.page() == SettingsPage::Ai {
+                self.settings_cancel_field();
+                self.settings.selected = Setting::AiProjectProvider;
+                self.settings.scroll = 0.0;
+            }
+        }
+        let draft = self.settings.ai_draft.is_some();
+        let provider = if draft {
+            Some(t!("settings-ai-provider-new"))
+        } else {
+            self.settings.ai_provider.as_deref().map(kept)
+        };
         let service = self.ai_settings_service();
-        let provider = service.provider.is_some();
-        let model = service.model().is_some();
-        let legacy = !provider && self.has_legacy_ai_service();
+        let models = provider.map_or_else(Vec::new, |_| service.models());
+        let model = self
+            .settings
+            .ai_model
+            .as_ref()
+            .and_then(|chosen| models.iter().position(|id| id == chosen));
+        let legacy = self.config.ai_providers.is_empty() && !draft && self.has_legacy_ai_service();
         let names = service.headers().keys().map(|name| kept(name)).collect();
+        if model.is_none() && self.settings.ai_model.take().is_some() {
+            if self
+                .settings
+                .editing
+                .as_ref()
+                .is_some_and(|(setting, _)| setting.is_ai_model_detail())
+            {
+                self.settings_cancel_field();
+            }
+            if self.settings.selected.is_ai_model_detail() {
+                self.settings.selected = Setting::AiModelAdd;
+            }
+        }
+        self.settings.listed.ai_providers = self
+            .config
+            .ai_providers
+            .iter()
+            .map(|p| kept(&p.name))
+            .collect();
         self.settings.listed.ai_provider = provider;
+        self.settings.listed.ai_draft = draft;
+        self.settings.listed.ai_models = models;
         self.settings.listed.ai_model = model;
         self.settings.listed.ai_legacy = legacy;
         self.settings.listed.ai_headers = names;
@@ -61,8 +106,7 @@ impl App {
             } else {
                 self.config.ai_headers = headers;
             }
-            self.save_config();
-            self.refresh_ai_settings_rows();
+            self.save_ai_editor();
         }
         // 移除后选中原位置上的下一行，没有了就选中「添加请求头…」。
         let listed = &self.settings.listed.ai_headers;
