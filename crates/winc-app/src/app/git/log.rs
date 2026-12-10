@@ -690,7 +690,7 @@ impl App {
             }
         }
         self.sync_log_filter();
-        self.focus = self.log_focus();
+        self.set_focus(self.log_focus());
         self.relayout();
         self.leave_unshown_panel();
         self.request_redraw();
@@ -714,7 +714,7 @@ impl App {
             return;
         }
         let (id, new) = self.open_log_document(log_title());
-        self.focus = self.log_focus();
+        self.set_focus(self.log_focus());
         self.clear_log_compare();
         let row = (self.log_document(id))
             .and_then(|d| d.log.as_deref())
@@ -1066,11 +1066,17 @@ impl App {
 
     /// 处理对日志标签中 `target` 的点击。
     pub(in crate::app) fn press_log(&mut self, target: LogTarget) {
+        // 点在日志的其他部分：筛选、分支搜索输入框失去焦点，按键回到日志。
+        if !matches!(target, LogTarget::Search | LogTarget::BranchSearch)
+            && matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch)
+        {
+            self.set_focus(self.log_focus());
+        }
         match target {
             LogTarget::Uncommitted => self.show_commit(),
             LogTarget::Row(row) | LogTarget::Avatar(row) | LogTarget::Refs(row) => {
                 self.cancel_log_seek();
-                self.focus = self.log_focus();
+                self.set_focus(self.log_focus());
                 // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交；`Shift` 点击时选中两者之间
                 // 的一段提交。
                 let selected = self.log_doc().and_then(|d| d.log.as_deref()?.selected);
@@ -1092,7 +1098,7 @@ impl App {
             // 拖动由 `mouse.rs` 开始处理。
             LogTarget::Divider | LogTarget::BranchesEdge => {}
             LogTarget::Line(row, line) => {
-                self.focus = self.log_focus();
+                self.set_focus(self.log_focus());
                 match self.log_line_target(row, line) {
                     Some(target) => {
                         self.clear_log_compare();
@@ -1154,12 +1160,12 @@ impl App {
                 self.git_refresh();
             }
             LogTarget::Search => {
-                self.focus = Focus::LogFilter;
+                self.set_focus(Focus::LogFilter);
                 let (x, y) = self.pointer.mouse;
                 self.click_field(x, y);
             }
             LogTarget::BranchSearch => {
-                self.focus = Focus::LogBranchSearch;
+                self.set_focus(Focus::LogBranchSearch);
                 let (x, y) = self.pointer.mouse;
                 self.click_field(x, y);
             }

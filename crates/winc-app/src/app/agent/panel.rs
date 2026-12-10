@@ -49,7 +49,7 @@ impl App {
                 self.focus,
                 crate::app::Focus::AgentInput | crate::app::Focus::AgentHistory
             ) {
-                self.focus = crate::app::Focus::Editor;
+                self.set_focus(crate::app::Focus::Editor);
             }
             let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
             self.after_aux_tab_closed(dock);
@@ -182,7 +182,7 @@ impl App {
             Some(Ok(elicitation::Next::Answer(content))) => Some(content),
             Some(Err(error)) => {
                 self.notify(crate::app::NoticeKind::Warning, error);
-                self.focus = crate::app::Focus::AgentInput;
+                self.set_focus(crate::app::Focus::AgentInput);
                 return;
             }
             None => None,
@@ -197,7 +197,7 @@ impl App {
                 .is_some_and(Approval::needs_text)
             && self.agent.chat.input.text().trim().is_empty()
         {
-            self.focus = crate::app::Focus::AgentInput;
+            self.set_focus(crate::app::Focus::AgentInput);
             self.request_redraw();
             return;
         }
@@ -322,7 +322,7 @@ impl App {
         if visible {
             self.agent.menu = None;
             if needs_text {
-                self.focus = crate::app::Focus::AgentInput;
+                self.set_focus(crate::app::Focus::AgentInput);
             }
         } else if !self.split_agent_sessions().any(|id| id == session) {
             self.notify(

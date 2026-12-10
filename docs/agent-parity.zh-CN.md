@@ -62,7 +62,7 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `3263a7cb`，macOS 分批覆盖全工作区，合计 **3,578 项通过、0 项失败、63 项默认忽略**。LSP 文件监听用例在全仓运行中偶发超时，LSP 库单独运行时 63 项全部通过。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。
+- 合并 Winc `dev` 的 `c83223b2` 后，macOS 全工作区测试（含文档测试）共 **3,583 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 Winc 构建通过。
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)

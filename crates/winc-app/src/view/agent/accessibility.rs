@@ -40,7 +40,7 @@ pub(super) fn capture(app: &mut App, body: Rect, tab: bool) {
         let mut node = frame.node(Role::Group, list, t!("agent-chat-history"));
         node.add_action(Action::Focus);
         if app.focus == Focus::AgentHistory {
-            frame.focus = history;
+            frame.focused_node = history;
         }
         frame.add(id, history, node, sender(ChatAction::Read));
         transcript(&mut frame, app, &chat, history, &mut hits);
@@ -67,7 +67,7 @@ pub(super) fn capture(app: &mut App, body: Rect, tab: bool) {
         let input = node_id(id, "draft");
         frame.add(id, input, node, sender(ChatAction::Draft));
         if app.focus == Focus::AgentInput {
-            frame.focus = input;
+            frame.focused_node = input;
         }
     }
     if current.approval.is_none() && app.hits.agent.send.w > 1.0 {
@@ -220,7 +220,7 @@ fn composer_controls(frame: &mut Frame, app: &App, chat: &Chat, parent: NodeId) 
     );
     if matches!(app.focus, Focus::AgentInput | Focus::AgentHistory) && kind != AgentMenuKind::Skill
     {
-        frame.focus = group;
+        frame.focused_node = group;
     }
     for &(area, (row_kind, index)) in &app.hits.agent.menu {
         if row_kind != kind {
@@ -466,7 +466,7 @@ fn control(
         )),
     );
     if app.focus == Focus::AgentHistory && layout.keyboard.hit() == Some(hit) {
-        frame.focus = node_id;
+        frame.focused_node = node_id;
     }
 }
 

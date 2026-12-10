@@ -79,7 +79,7 @@ pub(in crate::view) fn draw_plain(
                 radius,
             } => frame.rect_clipped(at(rect), *radius, *color, clip),
             Item::Corners { rect, color, radii } => {
-                frame.rect_corners(at(rect), *radii, *color, clip);
+                frame.rect_clipped(at(rect), *radii, *color, clip);
             }
             Item::Text {
                 x,
@@ -570,7 +570,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         radius,
                     } => frame.rect_clipped(at(rect), *radius, *color, area),
                     Item::Corners { rect, color, radii } => {
-                        frame.rect_corners(at(rect), *radii, *color, area);
+                        frame.rect_clipped(at(rect), *radii, *color, area);
                     }
                     Item::Image {
                         rect,

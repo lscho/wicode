@@ -744,7 +744,7 @@ impl App {
             let text = doc.text();
             let line = line.min(text.line_count().saturating_sub(1));
             let pos = text.line_col_to_pos(line, 0);
-            app.focus = crate::app::Focus::Editor;
+            app.set_focus(crate::app::Focus::Editor);
             app.scroll_to_line(line, 1.0 / 3.0, true);
             app.select(pos, pos);
             app.request_redraw();

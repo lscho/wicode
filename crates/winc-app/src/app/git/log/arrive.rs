@@ -173,7 +173,7 @@ impl App {
                 Loaded::LocalDiff { title, view } => match view {
                     Ok(view) => {
                         self.editor.show_diff(&title, *view);
-                        self.focus = Focus::Editor;
+                        self.set_focus(Focus::Editor);
                         self.relayout();
                     }
                     Err(e) => self.notify(NoticeKind::Error, e),

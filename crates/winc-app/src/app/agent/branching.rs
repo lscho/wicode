@@ -282,7 +282,7 @@ impl App {
             self.write_agent_chat().map_err(|e| e.to_string())?;
         }
         self.estimate_agent_history();
-        self.focus = crate::app::Focus::AgentInput;
+        self.set_focus(crate::app::Focus::AgentInput);
         self.notify(
             crate::app::NoticeKind::Info,
             t!("agent-fork-draft").to_owned(),

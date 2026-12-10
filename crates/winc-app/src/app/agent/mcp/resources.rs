@@ -658,7 +658,7 @@ impl App {
                     input.set_caret(input.text().len(), false);
                     input.insert(&format!("{prefix}@\"{mention}\""));
                 }
-                self.focus = crate::app::Focus::AgentInput;
+                self.set_focus(crate::app::Focus::AgentInput);
                 self.save_agent_chat();
             }
         }

@@ -39,10 +39,10 @@ impl App {
             return false;
         };
         if text && let Some(pos) = self.pos_at(x, y) {
-            self.focus = Focus::Editor;
+            self.set_focus(Focus::Editor);
             self.select(pos, pos);
         } else if diff {
-            self.focus = Focus::Editor;
+            self.set_focus(Focus::Editor);
             self.select_combined_section_at(x, y);
         }
         actions

@@ -56,7 +56,7 @@ impl App {
         }
         frame.add(ROOT, id, node, Some(Target::Document(pane, doc.id)));
         if self.focus == Focus::Editor {
-            frame.focus = id;
+            frame.focused_node = id;
         }
     }
 
@@ -69,7 +69,7 @@ impl App {
             return;
         }
         match action {
-            Action::Focus => self.focus = Focus::Editor,
+            Action::Focus => self.set_focus(Focus::Editor),
             Action::ScrollUp | Action::ScrollDown => {
                 let sign = if action == Action::ScrollUp {
                     1.0

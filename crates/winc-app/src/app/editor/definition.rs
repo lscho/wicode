@@ -779,7 +779,7 @@ impl App {
         if self.editor.active().is_none() {
             return;
         }
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.when_loaded(move |app| app.go_to(line, col, len));
     }
 
@@ -790,7 +790,7 @@ impl App {
         if self.editor.active().is_none() {
             return;
         }
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.when_loaded(move |app| app.go_to_target(target));
     }
 
@@ -834,7 +834,7 @@ impl App {
         self.overlays.picker.open = true;
         self.overlays.picker.doc = self.editor.active().map(|d| d.id);
         self.overlays.picker.input.set_text("");
-        self.focus = Focus::Picker;
+        self.set_focus(Focus::Picker);
         self.picker_refresh();
         self.relayout();
         self.reset_blink();
@@ -922,7 +922,7 @@ impl App {
             self.set_sidebar(true);
         }
         self.global_changed(true);
-        self.focus = Focus::Results;
+        self.set_focus(Focus::Results);
         self.relayout();
         self.request_redraw();
     }

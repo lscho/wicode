@@ -306,6 +306,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     assert_eq!(app.editor.workspace.as_ref().unwrap().selected, Some(made));
     // 同名的再建一次：原因显示在输入行上。
     app.panels.name_input = Some(new_input(&root.join("src"), "made.rs"));
+    app.focus = Focus::Prompt;
     app.submit_name_input();
     assert!(
         app.panels

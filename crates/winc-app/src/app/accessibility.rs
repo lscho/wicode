@@ -127,7 +127,7 @@ pub(crate) struct Frame {
     scale: f64,
     nodes: BTreeMap<NodeId, Node>,
     actions: BTreeMap<NodeId, Target>,
-    pub(crate) focus: NodeId,
+    pub(crate) focused_node: NodeId,
 }
 
 impl Frame {
@@ -136,7 +136,7 @@ impl Frame {
             scale: f64::from(scale),
             nodes: BTreeMap::new(),
             actions: BTreeMap::new(),
-            focus: ROOT,
+            focused_node: ROOT,
         };
         frame
             .nodes
@@ -179,7 +179,7 @@ impl Frame {
                 nodes: self.nodes.into_iter().collect(),
                 tree: Some(TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
-                focus: self.focus,
+                focus: self.focused_node,
             },
             self.actions,
         )
@@ -189,7 +189,7 @@ impl Frame {
         self.nodes.retain(|&id, _| id == ROOT);
         self.nodes.get_mut(&ROOT).unwrap().clear_children();
         self.actions.clear();
-        self.focus = ROOT;
+        self.focused_node = ROOT;
     }
 }
 
@@ -372,7 +372,7 @@ impl App {
         let mut group = frame.node(Role::Menu, list.rect, title);
         group.add_action(Action::Focus);
         frame.add(ROOT, menu, group, None);
-        frame.focus = menu;
+        frame.focused_node = menu;
         for (index, (row, area)) in list.rows.iter().zip(&list.row_rects).enumerate() {
             let PopupRow::Item {
                 label,
@@ -408,7 +408,7 @@ impl App {
             };
             frame.add(menu, node, item, target);
             if list.hover == Some(index) {
-                frame.focus = node;
+                frame.focused_node = node;
             }
         }
         self.window.accessibility.frame = Some(frame);
@@ -523,7 +523,7 @@ impl App {
                     {
                         return;
                     }
-                    self.focus = Focus::AgentHistory;
+                    self.set_focus(Focus::AgentHistory);
                     self.agent.chat.layout.keyboard.focus(row, expected.clone());
                     match (&expected, request.action) {
                         (
@@ -541,7 +541,7 @@ impl App {
                 }
             }
             (ChatAction::Read, Action::Focus) => {
-                self.focus = Focus::AgentHistory;
+                self.set_focus(Focus::AgentHistory);
                 self.agent.chat.layout.keyboard.reset_focus();
             }
             (ChatAction::Scroll, Action::Increment | Action::ScrollDown) => {
@@ -601,7 +601,7 @@ impl App {
                 }
             }
             (ChatAction::Draft, Action::Focus | Action::SetValue) => {
-                self.focus = Focus::AgentInput;
+                self.set_focus(Focus::AgentInput);
                 if let Some(ActionData::Value(text)) =
                     request.data.filter(|_| request.action == Action::SetValue)
                 {

@@ -175,7 +175,7 @@ impl App {
             if cmd.ends_with(' ') {
                 self.agent.chat.input.set_text(cmd);
                 self.agent.chat.input.set_caret(cmd.len(), false);
-                self.focus = crate::app::Focus::AgentInput;
+                self.set_focus(crate::app::Focus::AgentInput);
             } else if !self.agent_local_command(cmd) {
                 self.start_agent_action(cmd);
             }
@@ -444,7 +444,7 @@ impl App {
                 );
                 self.editor
                     .show_reading(&title, winc_editor::Reading::Ready(detail.into()));
-                self.focus = crate::app::Focus::Editor;
+                self.set_focus(crate::app::Focus::Editor);
                 self.relayout();
                 self.request_redraw();
             }
@@ -491,7 +491,7 @@ impl App {
     pub(super) fn show_agent_detail(&mut self, title: &str, text: &str, name: &str) {
         let index = self.editor.show_output(title, text);
         self.editor.documents[index].set_language(name);
-        self.focus = crate::app::Focus::Editor;
+        self.set_focus(crate::app::Focus::Editor);
         self.relayout();
         self.request_redraw();
     }

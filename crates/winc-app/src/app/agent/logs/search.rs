@@ -17,7 +17,7 @@ pub(in crate::app::agent) struct Search {
     counts: Counts,
     queued: BTreeSet<Object>,
     pending: Option<Task<Counts>>,
-    focus: Option<(Object, usize)>,
+    focused_match: Option<(Object, usize)>,
     loading: Option<Task<Option<Snippet>>>,
     snippet: Option<Arc<Snippet>>,
 }
@@ -101,8 +101,8 @@ impl Search {
                 hit.nth,
             ))
         });
-        if self.focus != focus {
-            self.focus = focus.clone();
+        if self.focused_match != focus {
+            self.focused_match = focus.clone();
             self.loading = None;
             self.snippet = None;
             if let (Some((object, nth)), Some(store)) = (focus, store.cloned()) {
@@ -126,7 +126,7 @@ impl Search {
         hit: Occurrence,
         message: &Message,
     ) -> Option<Arc<Snippet>> {
-        let (object, nth) = self.focus.as_ref()?;
+        let (object, nth) = self.focused_match.as_ref()?;
         (hit.part == MatchPart::Log
             && hit.nth == *nth
             && message.command_log()?.object.as_ref()? == object)

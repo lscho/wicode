@@ -489,7 +489,7 @@ impl App {
         self.settings.editing = None;
         self.settings.editing_original = None;
         self.settings.error = None;
-        self.focus = Focus::Settings;
+        self.set_focus(Focus::Settings);
         let default = self.lsp_default_server(id).map(Server::command_line);
         let mut list = match self.lsp_commands_for(id) {
             Some(list) => list.clone(),
@@ -592,7 +592,7 @@ impl App {
         let fallback = self.lsp_fallback(id, default);
         self.write_lsp_commands(id, (Some(&rest) != fallback.as_ref()).then_some(rest));
         self.settings.selected = Setting::LspCommand(id, 0);
-        self.focus = Focus::Settings;
+        self.set_focus(Focus::Settings);
         self.refresh_lsp_rows();
         // 已打开的这种语言的文件随即与不再使用的服务器解除关联。
         self.lsp_documents_changed();
@@ -614,7 +614,7 @@ impl App {
                 Setting::LspCommand(next, slot)
             });
         self.settings_forget_row(Setting::LspCommand(id, 0));
-        self.focus = Focus::Settings;
+        self.set_focus(Focus::Settings);
         self.refresh_lsp_rows();
         let max = self.settings_layout().max_scroll();
         self.settings.scroll = self.settings.scroll.min(max);
@@ -665,7 +665,7 @@ impl App {
         }
         (self.settings.listed.lsp).retain(|&(row, slot)| row != id || slot < kept);
         self.settings.selected = Setting::LspCommand(id, 0);
-        self.focus = Focus::Settings;
+        self.set_focus(Focus::Settings);
         self.refresh_lsp_rows();
         self.lsp_documents_changed();
         self.request_redraw();

@@ -745,7 +745,7 @@ fn draw_list(
             let down = selected && is_selected(i + 1);
             let upper = if up { 0.0 } else { RADIUS_ROW };
             let lower = if down { 0.0 } else { RADIUS_ROW };
-            frame.rect_corners(band, [upper, upper, lower, lower], color, list);
+            frame.rect_clipped(band, [upper, upper, lower, lower], color, list);
         }
 
         if let Some(graph) = view.graph.get(i).filter(|_| !graphless) {
@@ -992,11 +992,7 @@ pub(in crate::view) fn mono(
     color: Color,
     clip: Rect,
 ) -> f32 {
-    let (ascent, descent) = (app.metrics.mono.ascent, app.metrics.mono.descent);
-    let size = app.fonts.ui_small;
-    let scale = size / app.fonts.code;
-    let baseline = baseline_in(row, ascent * scale, descent * scale);
-    frame.text(Font::mono(size), (x, baseline), text, color, clip)
+    mono_label(frame, app, app.fonts.ui_small, (x, row), text, color, clip)
 }
 
 /// 把一段文字按宽度 `width`（逻辑像素）折行，返回各行的文字；折行规则见

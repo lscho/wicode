@@ -386,7 +386,7 @@ impl App {
         if self.bars.find.replace_open && !self.can_replace() {
             self.bars.find.replace_open = false;
             if self.focus == Focus::Replace {
-                self.focus = Focus::Search;
+                self.set_focus(Focus::Search);
             }
         }
         let Some(renderer) = &self.frame.renderer else {

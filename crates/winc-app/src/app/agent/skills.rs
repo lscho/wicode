@@ -137,7 +137,7 @@ impl App {
             command = invocation(&skill.name)
         );
         self.agent.menu = None;
-        self.focus = Focus::AgentInput;
+        self.set_focus(Focus::AgentInput);
         self.agent.chat.input.set_text(&completed);
         self.agent.chat.input.set_caret(completed.len(), false);
         self.reset_blink();

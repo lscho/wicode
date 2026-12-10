@@ -23,7 +23,7 @@ impl App {
         let mut node = frame.node(Role::Dialog, layout.card, t!("settings-title"));
         node.set_modal();
         frame.add(ROOT, dialog, node, None);
-        frame.focus = dialog;
+        frame.focused_node = dialog;
 
         let search = node_id(dialog, "search");
         let mut input = frame.node(
@@ -41,7 +41,7 @@ impl App {
             Some(Target::Settings(Control::Search)),
         );
         if self.focus == Focus::SettingsSearch {
-            frame.focus = search;
+            frame.focused_node = search;
         }
         let navigation = node_id(dialog, "pages");
         let mut pages = frame.node(Role::TabList, layout.nav_body, t!("settings-title"));
@@ -156,7 +156,7 @@ impl App {
             if self.settings.selected == setting
                 && matches!(self.focus, Focus::Settings | Focus::Setting)
             {
-                frame.focus = key;
+                frame.focused_node = key;
             }
         }
         self.window.accessibility.frame = Some(frame);
@@ -227,7 +227,7 @@ impl App {
             (Control::Row(setting), action) if self.settings_layout().row(setting).is_some() => {
                 self.settings_leave_field();
                 self.settings.selected = setting;
-                self.focus = Focus::Settings;
+                self.set_focus(Focus::Settings);
                 self.settings.keyboard = true;
                 match action {
                     Action::Focus => self.settings_scroll_into_view(),

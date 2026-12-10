@@ -125,8 +125,9 @@ impl App {
             if let Some(i) = row.filter(|_| !ws.multi_selected()) {
                 ws.select_segment(i, segment.as_deref());
             }
-            self.focus = Focus::Tree;
-            MenuTarget::Tree(row.map(|i| segment.unwrap_or_else(|| ws.rows()[i].path.clone())))
+            let path = row.map(|i| segment.unwrap_or_else(|| ws.rows()[i].path.clone()));
+            self.set_focus(Focus::Tree);
+            MenuTarget::Tree(path)
         } else if let Some((path, m)) = self.search_context_target(x, y) {
             MenuTarget::SearchResult(path, m)
         } else if let Some(i) = self.stash_context_target(x, y) {

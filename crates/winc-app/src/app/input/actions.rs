@@ -53,7 +53,7 @@ impl App {
 
         let editing = |app: &mut App, command: Command| {
             if app.editor.active.is_some() {
-                app.focus = Focus::Editor;
+                app.set_focus(Focus::Editor);
                 app.run(command);
             }
         };
@@ -253,11 +253,11 @@ impl App {
                 self.select_commit_files(files);
             }
             SelectAll if self.focus == Focus::Results => {
-                self.focus = Focus::GlobalQuery;
+                self.set_focus(Focus::GlobalQuery);
                 self.run_field_action(SelectAll);
             }
             SelectAll if self.focus == Focus::SearchDock => {
-                self.focus = Focus::SearchDialog;
+                self.set_focus(Focus::SearchDialog);
                 self.run_field_action(SelectAll);
             }
             SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings) => {}
@@ -435,7 +435,7 @@ impl App {
 
             // 日志里 `⌘F` 是提交筛选输入框，不进入分支、标签搜索。
             Find if self.log_find_target() => {
-                self.focus = Focus::LogFilter;
+                self.set_focus(Focus::LogFilter);
                 self.git.log.filter.select_all();
                 self.request_redraw();
             }
@@ -1029,8 +1029,12 @@ impl App {
         let path = entry.path.clone();
         self.editor.choose_spelling(&path);
         self.open_path(&path);
-        if keep_focus {
-            self.focus = Focus::Tree;
+        // 预览后焦点留在文件树；文件树没有显示时（从命令面板执行）焦点留在打开的编辑区。
+        if keep_focus
+            && self.panels.sidebar.visible
+            && self.panels.sidebar.view == SidebarView::Files
+        {
+            self.set_focus(Focus::Tree);
         }
     }
 
@@ -1039,11 +1043,12 @@ impl App {
         if !self.panels.sidebar.visible {
             self.set_sidebar(true);
         }
-        self.focus = match self.panels.sidebar.view {
+        let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
         };
+        self.set_focus(focus);
     }
 }
 

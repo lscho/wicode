@@ -130,7 +130,7 @@ impl App {
         self.agent.open = true;
         self.agent.in_panel = true;
         self.reveal_aux_panel(dock);
-        self.focus = Focus::AgentInput;
+        self.set_focus(Focus::AgentInput);
         self.relayout();
         self.request_redraw();
     }
@@ -179,7 +179,7 @@ impl App {
         self.hide_aux_tab(dock);
         self.panels.outline.in_panel = true;
         self.reveal_aux_panel(dock);
-        self.focus = Focus::Outline;
+        self.set_focus(Focus::Outline);
         self.panels.outline.selected = None;
         self.relayout();
         self.sync_outline(std::time::Instant::now());
@@ -212,7 +212,7 @@ impl App {
                 self.agent.open = false;
                 self.agent.in_panel = false;
                 if matches!(self.focus, Focus::AgentInput | Focus::AgentHistory) {
-                    self.focus = Focus::Editor;
+                    self.set_focus(Focus::Editor);
                 }
                 let dock = self.aux_tab_dock(AuxTab::Agent);
                 self.after_aux_tab_closed(dock);
@@ -233,7 +233,7 @@ impl App {
         self.panels.outline.in_panel = false;
         if position == OutlinePosition::Sidebar {
             if self.focus == Focus::Outline {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
             }
             if let Some(old) = old.filter(|_| was_shown) {
                 self.after_aux_tab_closed(old);
@@ -305,7 +305,7 @@ impl App {
             _ => self.focus_in_docked_search() && !self.docked_search_shown(),
         };
         if left {
-            self.focus = Focus::Editor;
+            self.set_focus(Focus::Editor);
         }
         self.leave_dock(dock);
         self.relayout();

@@ -99,6 +99,8 @@ impl Setting {
             | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::TreeDetails
+            | Setting::TreeStickyScroll
+            | Setting::TreeIndentGuides
             | Setting::ExpandLongNames
             | Setting::AutoReveal
             | Setting::PreviewOnClick

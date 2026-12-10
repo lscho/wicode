@@ -836,7 +836,7 @@ impl App {
             let title = format!("{} · {}", t!("agent-subagent"), child.name);
             self.editor
                 .show_reading(&title, winc_editor::Reading::Ready(child.preview().into()));
-            self.focus = crate::app::Focus::Editor;
+            self.set_focus(crate::app::Focus::Editor);
             self.relayout();
         }
     }

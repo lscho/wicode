@@ -221,7 +221,7 @@ impl App {
             )
         };
         self.activate_tab(index);
-        self.focus = Focus::AgentInput;
+        self.set_focus(Focus::AgentInput);
         self.remember_session();
     }
 
@@ -261,7 +261,7 @@ impl App {
         let Some(session) = self.editor.active().and_then(|doc| doc.agent_chat.clone()) else {
             if !self.agent.in_panel && matches!(self.focus, Focus::AgentInput | Focus::AgentHistory)
             {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
             }
             return;
         };
@@ -278,7 +278,7 @@ impl App {
             return;
         }
         if self.focus == Focus::Editor {
-            self.focus = Focus::AgentInput;
+            self.set_focus(Focus::AgentInput);
         }
     }
 }

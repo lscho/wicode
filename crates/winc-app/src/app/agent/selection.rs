@@ -62,7 +62,7 @@ impl App {
     }
 
     pub(in crate::app) fn press_agent_text(&mut self, x: f32, y: f32) {
-        self.focus = Focus::AgentHistory;
+        self.set_focus(Focus::AgentHistory);
         self.agent.chat.layout.keyboard.reset_focus();
         let point = self.agent_text_at(x, y, false);
         let layout = &mut self.agent.chat.layout;
@@ -179,7 +179,7 @@ impl App {
                 } else if self.agent.chat.layout.search.take().is_some() {
                     self.request_redraw();
                 } else if self.agent_editor_shown() {
-                    self.focus = Focus::AgentHistory;
+                    self.set_focus(Focus::AgentHistory);
                     self.request_redraw();
                 } else {
                     self.toggle_agent();
@@ -199,7 +199,7 @@ impl App {
         {
             return false;
         }
-        self.focus = Focus::AgentHistory;
+        self.set_focus(Focus::AgentHistory);
         self.agent.chat.layout.keyboard.enter(backwards, resume);
         self.request_redraw();
         true
@@ -213,7 +213,7 @@ impl App {
                 self.agent.chat.layout.selection = None;
                 self.agent.chat.layout.copy_pending = None;
                 self.agent.chat.layout.keyboard.reset_focus();
-                self.focus = Focus::AgentInput;
+                self.set_focus(Focus::AgentInput);
                 self.request_redraw();
             }
             Key::Named(NamedKey::F3) if self.agent.chat.layout.search.is_some() => {
@@ -221,7 +221,7 @@ impl App {
             }
             Key::Named(NamedKey::Tab) if navigation => {
                 if !self.agent.chat.layout.keyboard.step(modifiers.shift_key()) {
-                    self.focus = Focus::AgentInput;
+                    self.set_focus(Focus::AgentInput);
                 }
                 self.request_redraw();
             }

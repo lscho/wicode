@@ -57,6 +57,8 @@ impl App {
             Setting::SmoothScrolling => self.smooth_scrolling(),
             Setting::CompactFolders => self.config.compact_folders != Some(false),
             Setting::TreeDetails => self.tree_details(),
+            Setting::TreeStickyScroll => self.config.tree_sticky_scroll != Some(false),
+            Setting::TreeIndentGuides => self.config.tree_show_indent_guides != Some(false),
             Setting::ExpandLongNames => !self.long_names_in_tooltip(),
             Setting::AutoReveal => self.auto_reveal(),
             Setting::PreviewOnClick => self.config.preview_on_click == Some(true),
@@ -201,6 +203,8 @@ impl App {
             Setting::SmoothScrolling => self.config.smooth_scrolling = Some(on),
             Setting::CompactFolders => self.config.compact_folders = Some(on),
             Setting::TreeDetails => self.config.tree_show_details = Some(on),
+            Setting::TreeStickyScroll => self.config.tree_sticky_scroll = Some(on),
+            Setting::TreeIndentGuides => self.config.tree_show_indent_guides = Some(on),
             Setting::AutoReveal => self.config.tree_auto_reveal = Some(on),
             Setting::PreviewOnClick => self.config.preview_on_click = Some(on),
             Setting::RemoteImages => self.config.markdown_remote_images = Some(on),
@@ -305,11 +309,12 @@ impl App {
         // 关掉大纲时焦点在大纲上的，交给文件树（大纲在辅助栏中时交给编辑区）。
         if setting == Setting::Outline && !on && self.focus == Focus::Outline {
             let docked = self.config.outline_position.unwrap_or_default();
-            self.focus = if docked == winc_config::OutlinePosition::Sidebar {
+            let focus = if docked == winc_config::OutlinePosition::Sidebar {
                 Focus::Tree
             } else {
                 Focus::Editor
             };
+            self.set_focus(focus);
         }
         if setting == Setting::DiffInline {
             self.apply_diff_layout();

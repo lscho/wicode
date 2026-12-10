@@ -368,7 +368,7 @@ impl App {
             confirm_motion: None,
             back,
         });
-        self.focus = Focus::Dialog;
+        self.set_focus(Focus::Dialog);
         self.set_hover(Hover::None);
         self.request_redraw();
     }
@@ -393,7 +393,7 @@ impl App {
         }
         self.ime.field_preedit.clear();
         if self.focus == Focus::Dialog {
-            self.focus = dialog.back;
+            self.set_focus(dialog.back);
         }
         self.update_cursor_icon();
         self.request_redraw();
@@ -998,7 +998,7 @@ impl App {
         }
         match self.dialog_part_at(x, y) {
             Some(part @ (DialogPart::Branch | DialogPart::Second | DialogPart::Third)) => {
-                self.focus = Focus::Dialog;
+                self.set_focus(Focus::Dialog);
                 if let Some(dialog) = &mut self.overlays.form_dialog {
                     dialog.focus = part;
                 }

@@ -1103,7 +1103,7 @@ impl App {
         if let (Some(ws), Some(selection)) = (&mut self.editor.workspace, selection) {
             ws.select_paths(&selection);
         }
-        self.focus = Focus::Tree;
+        self.set_focus(Focus::Tree);
     }
 }
 

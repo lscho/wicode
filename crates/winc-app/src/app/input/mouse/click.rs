@@ -11,6 +11,66 @@ impl App {
         self.settle_tree();
     }
 
+    /// 这次按下落在 `target` 上，是否在快速打开、名字输入框以外，需要先把它们收尾。
+    ///
+    /// 快速打开和名字输入框自己的部件、先于它们处理的提示与按钮不算在外。
+    fn settles_outside_press(&self, target: &Target) -> bool {
+        let first = matches!(
+            target,
+            Target::Blocked
+                | Target::Notice(_)
+                | Target::NoticeButton(_)
+                | Target::NoticeClose(_)
+                | Target::LspFix
+                | Target::LspCopy
+                | Target::LspTip(_)
+                | Target::BlameCard
+                | Target::BlameOpen(_)
+                | Target::Change(_)
+                | Target::Merge(_)
+                | Target::Conflict(_)
+                | Target::None
+        );
+        let picker = matches!(
+            target,
+            Target::Picker
+                | Target::Scrollbar(Scrollbar::Picker | Scrollbar::SearchResults, _)
+                | Target::SearchDialog(_)
+                | Target::SearchDock(_)
+        );
+        if first || picker {
+            return false;
+        }
+        if self.overlays.picker.open {
+            return true;
+        }
+        let name = matches!(
+            target,
+            Target::Scrollbar(
+                Scrollbar::Panel
+                    | Scrollbar::Commit
+                    | Scrollbar::Outline
+                    | Scrollbar::CommitHistory
+                    | Scrollbar::GitPanel
+                    | Scrollbar::LogBranches,
+                _
+            ) | Target::Panel(_)
+                | Target::Prompt
+        );
+        self.panels.name_input.is_some() && !name
+    }
+
+    /// 收尾 [`Self::settles_outside_press`] 所说的输入：快速打开关闭，名字照输入的提交。
+    ///
+    /// 名字在远端主机上于后台提交，完成时按 [`App::name_input_holds_focus`] 决定是否改动焦点。
+    fn settle_outside_press(&mut self) {
+        if self.overlays.picker.open {
+            self.close_picker();
+            return;
+        }
+        self.finish_name_input();
+    }
+
     /// [`Self::on_mouse_down`] 中按下本身的处理。
     fn mouse_pressed(&mut self, button: MouseButton) {
         // 同一个键上一次按下没有收到松开：它保持的布局和待切换的展开在命中测试之前结束。
@@ -300,6 +360,10 @@ impl App {
             }
             target => target,
         };
+        // 点在快速打开、名字输入框以外：先收尾，再按点到的部件处理这次按下。
+        if self.settles_outside_press(&target) {
+            self.settle_outside_press();
+        }
         let keeps_preview = matches!(
             target,
             Target::MarkdownText(_)
@@ -321,8 +385,7 @@ impl App {
         }
 
         // 点击的目标由 `target_at` 决定（与悬停同一个顺序）；只有点击才有的规则写成前面的
-        // 分支：快速打开面板开着时点其他位置关掉快速打开面板，正在输入名字时点其他位置
-        // 先提交名字。
+        // 分支。
         match target {
             Target::Blocked
             | Target::Notice(_)
@@ -345,7 +408,6 @@ impl App {
             }
             Target::SearchDialog(part) => self.press_search_dialog(part, x, y),
             Target::SearchDock(part) => self.press_docked_search(part, x, y),
-            _ if self.overlays.picker.open => self.close_picker(),
             Target::Scrollbar(
                 bar @ (Scrollbar::Panel
                 | Scrollbar::Commit
@@ -361,10 +423,9 @@ impl App {
                 self.click_panel(x, y);
             }
             Target::Prompt => {
-                self.focus = Focus::Prompt;
+                self.set_focus(Focus::Prompt);
                 self.click_field(x, y);
             }
-            _ if self.panels.name_input.is_some() => self.submit_name_input(),
             Target::Search => self.click_search(x, y),
             // 双击分隔条恢复默认宽度。
             Target::Splitter if self.click_count(x, y) == 2 => {
@@ -442,7 +503,7 @@ impl App {
             Target::Minimap => self.press_minimap(y),
             Target::Crumb(index) => self.open_crumb_menu(index),
             Target::AgentField => {
-                self.focus = Focus::AgentInput;
+                self.set_focus(Focus::AgentInput);
                 self.agent.chat.layout.keyboard.reset_focus();
                 let len = self.agent.chat.input.text().len();
                 self.agent.chat.input.set_caret(len, false);
@@ -560,7 +621,7 @@ impl App {
                 self.send_http_request(Some(line));
             }
             Target::LongLine(line) => {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
                 self.show_whole_line(line);
             }
             Target::Blame(line) => self.click_blame(line),
@@ -584,7 +645,7 @@ impl App {
             Target::Editor | Target::InlineBlame(_) => self.click_editor(x, y),
             Target::Picture => self.click_picture(x, y),
             Target::Table => {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
                 self.preview.table_layout.focused = true;
                 self.click_table(x, y);
             }
@@ -592,19 +653,19 @@ impl App {
                 if self.terminal_view().contains(x, y) {
                     self.terminal_mouse_down(x, y, MouseButton::Left);
                 } else {
-                    self.focus = Focus::Terminal;
+                    self.set_focus(Focus::Terminal);
                     self.reset_blink();
                     self.request_redraw();
                 }
             }
             Target::TerminalBlock(_) => self.terminal_mouse_down(x, y, MouseButton::Left),
             Target::TerminalHeader(_) if self.field_at(x, y) == Some(Focus::TerminalRename) => {
-                self.focus = Focus::TerminalRename;
+                self.set_focus(Focus::TerminalRename);
                 self.click_field(x, y);
                 self.request_redraw();
             }
             Target::TerminalHeader(_) if self.field_at(x, y) == Some(Focus::TerminalFind) => {
-                self.focus = Focus::TerminalFind;
+                self.set_focus(Focus::TerminalFind);
                 self.click_field(x, y);
                 self.request_redraw();
             }
@@ -622,7 +683,7 @@ impl App {
                 {
                     self.hide_aux_tab(self.terminal.group_dock(self.terminal.group_at));
                 }
-                self.focus = Focus::Terminal;
+                self.set_focus(Focus::Terminal);
                 match hit {
                     HeaderHit::AuxTab(tab) => {
                         self.show_aux_tab(tab);
@@ -754,16 +815,17 @@ impl App {
         match parts.button_at(x, y) {
             Some(button) => {
                 if !matches!(self.focus, Focus::Search | Focus::Replace) {
-                    self.focus = Focus::Search;
+                    self.set_focus(Focus::Search);
                 }
                 self.press_search_button(button);
             }
             None => {
-                self.focus = if parts.replace_field.h > 0.0 && y >= parts.replace_field.y {
+                let focus = if parts.replace_field.h > 0.0 && y >= parts.replace_field.y {
                     Focus::Replace
                 } else {
                     Focus::Search
                 };
+                self.set_focus(focus);
                 self.click_field(x, y);
             }
         }

@@ -397,7 +397,7 @@ impl App {
     pub(in crate::app::agent) fn set_form_input(&mut self, draft: &str) {
         self.agent.chat.input.set_text(draft);
         self.agent.chat.input.set_caret(draft.len(), false);
-        self.focus = crate::app::Focus::AgentInput;
+        self.set_focus(crate::app::Focus::AgentInput);
         self.request_redraw();
     }
 

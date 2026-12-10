@@ -18,7 +18,7 @@ impl App {
             && self.agent.menu.is_none()
             && self.hits.agent.list.contains(x, y)
         {
-            self.focus = crate::app::Focus::AgentHistory;
+            self.set_focus(crate::app::Focus::AgentHistory);
             self.open_context_menu(MenuTarget::AgentHistory, (x, y));
             return true;
         }
