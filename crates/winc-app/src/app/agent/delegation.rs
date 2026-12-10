@@ -158,6 +158,7 @@ pub(super) struct Saved {
     children: Vec<Arc<Snapshot>>,
     interrupted_turn: BTreeSet<String>,
     roles: RoleModels,
+    memory: String,
 }
 
 pub(super) enum Context {
@@ -175,6 +176,13 @@ impl Context {
     pub(super) fn with_roles(mut self, roles: RoleModels) -> Self {
         if let Self::Parent(saved) = &mut self {
             saved.roles = roles;
+        }
+        self
+    }
+
+    pub(super) fn with_memory(mut self, memory: String) -> Self {
+        if let Self::Parent(saved) = &mut self {
+            saved.memory = memory;
         }
         self
     }
@@ -252,6 +260,7 @@ pub(super) struct Group<'a> {
     workers: BTreeMap<String, Worker>,
     saved: BTreeMap<String, Arc<Snapshot>>,
     roles: RoleModels,
+    memory: String,
     interrupted_turn: BTreeSet<String>,
     read: BTreeSet<String>,
     signal: Sender<()>,
@@ -297,6 +306,7 @@ impl<'a> Group<'a> {
                 .map(|child| (child.id.clone(), child))
                 .collect(),
             roles: saved.roles,
+            memory: saved.memory,
             interrupted_turn: saved.interrupted_turn,
             read: BTreeSet::new(),
             signal,
@@ -431,6 +441,7 @@ impl<'a> Group<'a> {
             signal: self.signal.clone(),
         };
         let mut instructions = system_prompt(locale(), Some(&files.root), None, &self.tools);
+        memory::append(&mut instructions, &self.memory);
         instructions.push_str("\nYou are a delegated investigator. Work read-only on this independent task. Return concise findings, evidence and any limits. The parent agent coordinates changes.\n");
         for (path, guidance) in context::guidance(files, Path::new(".")) {
             use std::fmt::Write as _;
@@ -452,6 +463,7 @@ impl<'a> Group<'a> {
             mcp: mcp::Plan::default(),
             scope: self.scope.as_read_only(),
             receipts: Vec::new(),
+            hooks: hooks::Plan::default(),
             goal: None,
             delegation: Context::Child(worker::Child::new(self.meter.clone(), control.clone())),
             cancel: control.cancel.clone(),
@@ -656,7 +668,7 @@ impl AgentChat {
                 break;
             }
         }
-        Context::Parent(saved)
+        Context::Parent(saved).with_memory(memory::instructions(self.sessions.directory.as_deref()))
     }
 
     pub(super) fn update_delegation(

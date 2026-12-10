@@ -93,8 +93,33 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         failed.clone(),
     );
     let (action, review) = review::split_request(commands::request(typed.trim())?);
+    let directory = state
+        .as_deref()
+        .and_then(|state| sessions::project_directory(state, &project));
+    let action = match action {
+        Some(commands::Request::Memory(request)) => {
+            let book = memory::apply(directory.as_deref(), request)?;
+            if json {
+                json_event("memory", book.records());
+            } else {
+                println!("{}", book.text());
+            }
+            return Ok(());
+        }
+        Some(commands::Request::Hooks(request)) => {
+            let plan = hooks::apply(directory.as_deref(), request)?;
+            if json {
+                json_event("hooks", plan.encode());
+            } else {
+                println!("{}", plan.text());
+            }
+            return Ok(());
+        }
+        other => other,
+    };
+    let after_hook = retry && journal.is_some_and(Journal::recovering_hook);
     let goal_request = match &action {
-        Some(commands::Request::Goal(request)) => Some(request),
+        Some(commands::Request::Goal(request)) if !after_hook => Some(request),
         _ => None,
     };
     if let Some(request) = goal_request.filter(|request| !request.starts_run()) {
@@ -173,6 +198,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         typed.clone()
     };
     let recorded = journal.filter(|_| retry_turn).map(Journal::recorded_tools);
+    let project_memory = memory::instructions(directory.as_deref());
     let mut external = mcp::Plan::new(&config.ai_mcp_servers, Some(&root));
     let (tools, instructions) = if mcp_action.is_some() || review.is_some() {
         (Vec::new(), String::new())
@@ -198,6 +224,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         });
         external = external.permitted(None, recorded.as_deref());
         let mut instructions = system_prompt(locale(), Some(&root), None, &tools);
+        memory::append(&mut instructions, &project_memory);
         let files = Files::open(&root, Buffers::new())?;
         for (path, text) in context::guidance(&files, Path::new(".")) {
             instructions.push_str(&format!(
@@ -208,6 +235,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         }
         (tools, instructions)
     };
+    let hook_plan = if scope.read_only() || review.is_some() || mcp_action.is_some() {
+        hooks::Plan::default()
+    } else {
+        hooks::Plan::load(directory.as_deref())
+    };
     let turn = match journal {
         Some(journal) => journal.prepare(
             &typed,
@@ -216,8 +248,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
             &tools,
             retry_turn,
             goal.as_ref(),
+            hook_plan,
         )?,
-        None => Turn::once(instructions, prompt),
+        None => Turn::once(instructions, prompt, hook_plan),
     };
     announce(journal, json);
 
@@ -269,8 +302,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         let endpoint = endpoint.expect("model command must resolve a provider");
         if let Some(target) = review {
             let request = match journal {
-                Some(journal) => journal.review_request(target, config.git_path, retry_turn),
-                None => review::Request::new(target, config.git_path),
+                Some(journal) => journal
+                    .review_request(target, config.git_path, retry_turn)
+                    .with_memory(project_memory),
+                None => review::Request::new(target, config.git_path, project_memory),
             };
             let result = request.run(&endpoint, &root, &shell, &turn.cancel, &steering, &emit);
             if let Err(error) = &result {
@@ -299,8 +334,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     mcp: external,
                     scope,
                     receipts: turn.receipts,
+                    hooks: turn.hooks,
                     goal,
-                    delegation: delegation::Context::default().with_roles(child_roles),
+                    delegation: delegation::Context::default()
+                        .with_roles(child_roles)
+                        .with_memory(project_memory),
                     cancel: turn.cancel,
                     steering,
                 },

@@ -77,6 +77,8 @@ Thinking preferences are saved per provider and model. **Default** follows the s
 | --- | --- |
 | Explain code | Select code in the editor, or attach a workspace file or image with `@src/main.rs` or `@"screen shot.png"`. Sent local attachments keep the submitted image in chat. Click the thumbnail for a read-only preview, or choose **Open project file** for the current version. Markdown image links show the referenced project file |
 | Use a skill | Type `/` in the compose field to find installed skills. Use the arrows to choose and Enter or Tab to insert a skill in the draft. Esc dismisses the list. Add your task and send it to use the skill for that turn |
+| Save project guidance | Use `/memory add NOTE` to save a note for future chats and code reviews in this project. Use `/memory` to see notes and `/memory forget ID` to remove one |
+| Run a project hook | Use `/hooks before COMMAND` or `/hooks after COMMAND` to configure one local command at each boundary. Use `/hooks` to view the commands and `/hooks clear before` or `/hooks clear after` to remove one |
 | Plan first | Type `/plan` followed by the task. Send additional instructions during a turn or use Stop. When the agent asks a question, select a suggested answer, type your own, or skip it. Expand the question in history to see your reply |
 | Pursue a goal | Start with `/goal objective` or `/goal --budget 40000 objective`. Use `/goal` to check it, `/goal pause` to pause, `/goal budget 60000` to update the budget, and `/goal resume` to continue after reopening. Click the status above the input for details. Use `/goal clear` to remove it |
 | Continue after a disconnect | If the model service cannot be reached, the chat retries the connection once. Click the status for details. To resume an interrupted turn, click **Continue turn** or use `/retry`. The agent reuses recorded tool results. If an approved operation has no result, enter the observed outcome or use `/unapplied` if it never ran |
@@ -105,11 +107,15 @@ From the composer, press Tab or Shift+Tab to enter the visible history controls.
 
 File tools read and edit the project. On macOS, WiCode applies system command isolation to workspace-scoped commands. `/terminal` opens the local project in the integrated terminal.
 
+Hooks use the project's command approval rules. A before hook must succeed for the model request to start, and an excerpt of its output is included in the request. An after hook runs following a successful turn. Read-only turns skip hooks. Retrying an interrupted turn keeps its original hook commands and reuses recorded results.
+
 Set `"agentRoles": {"review": "review-model"}` in an entry under `ai.providers` to assign a model to a child role. The model must be available on the project's channel. Each role model uses its own thinking and context settings.
 
 The project saves the approval mode for the next turn. **Ask for approval** prompts before edits and commands, and labels requests for broader access. **Approve for me** allows routine workspace file edits and prompts for sensitive edits and commands. **Full access** runs commands with the current user’s file and network permissions. The read-only and workspace write presets in `/permissions` block requests for broader access.
 
 Run a read-only agent with `winc --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to review edits and commands allowed by the project preset.
+
+The CLI shares project notes and hook settings with the desktop app. Pass a quoted command such as `'/memory'` or `'/hooks'` as the prompt to inspect them.
 
 Use `--save` to keep a CLI chat. With `--json`, the `session` event provides the ID. List the project's chats, append a new prompt, or omit the prompt to retry an interrupted turn.
 

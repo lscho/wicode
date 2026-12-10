@@ -547,7 +547,16 @@ impl App {
                 .iter()
                 .any(|tool| tool == goals::builtin::TOOL)
         });
-        let builtin_goal = if retry && recovering_goal {
+        let after_hook = retry
+            && self
+                .agent
+                .chat
+                .recovery
+                .as_ref()
+                .is_some_and(|r| r.hooks.after_ready);
+        let builtin_goal = if after_hook {
+            None
+        } else if retry && recovering_goal {
             Some(&goals::Request::Resume)
         } else {
             goal_action
@@ -693,7 +702,7 @@ impl App {
             );
             return;
         }
-        if action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none()
+        if action.is_some() && builtin_mcp.is_none() && prepared_goal.is_none() && !after_hook
             || web
                 && !endpoint
                     .as_ref()
@@ -886,6 +895,18 @@ impl App {
             .chat
             .delegation_context(preserve_turn)
             .with_roles(child_roles);
+        let hooks = if preserve_turn {
+            self.agent
+                .chat
+                .recovery
+                .as_ref()
+                .map(|recovery| recovery.hooks.clone())
+                .unwrap_or_default()
+        } else if management || review.is_some() || scope.read_only() {
+            hooks::Plan::default()
+        } else {
+            hooks::Plan::load(self.agent.chat.sessions.directory.as_deref())
+        };
         let history = if management {
             Vec::new()
         } else if let Some(r) = &mut self.agent.chat.recovery {
@@ -906,6 +927,7 @@ impl App {
                 .as_ref()
                 .and_then(|request| request.baseline_id())
                 .map(str::to_owned);
+            recovery.hooks = hooks.clone();
             self.agent.chat.recovery = Some(recovery);
             history
         };
@@ -997,6 +1019,7 @@ impl App {
                         mcp: external,
                         scope,
                         receipts,
+                        hooks,
                         goal: builtin_goal,
                         delegation,
                         cancel,
@@ -1133,7 +1156,11 @@ impl App {
         skill: Option<&Skill>,
         tools: &[ToolDef],
     ) -> Vec<ChatMessage> {
-        let prompt = system_prompt(locale(), self.agent_root(), skill, tools);
+        let mut prompt = system_prompt(locale(), self.agent_root(), skill, tools);
+        memory::append(
+            &mut prompt,
+            &memory::instructions(self.agent.chat.sessions.directory.as_deref()),
+        );
         let mut messages = vec![ChatMessage::new("system", prompt)];
         messages.extend_from_slice(&self.agent.chat.wire);
         messages

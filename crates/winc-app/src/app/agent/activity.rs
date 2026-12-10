@@ -94,6 +94,8 @@ impl Activity {
             "search_files" => t!("agent-search"),
             "inspect_symbol" => t!("agent-symbols"),
             "run_command" => t!("agent-run"),
+            hooks::BEFORE => t!("agent-hooks-before"),
+            hooks::AFTER => t!("agent-hooks-after"),
             "update_plan" => t!("agent-plan-action"),
             "report_goal" => t!("agent-goal-result"),
             "collabAgentToolCall" | "subAgentActivity" => t!("agent-subagent"),
@@ -133,6 +135,13 @@ impl Activity {
         self.history.mcp.as_ref().map_or_else(
             || self.call.name.as_str().into(),
             |label| label.heading().into(),
+        )
+    }
+
+    pub(crate) fn is_command(&self) -> bool {
+        matches!(
+            self.call.name.as_str(),
+            "run_command" | hooks::BEFORE | hooks::AFTER
         )
     }
 
@@ -178,7 +187,7 @@ impl Activity {
             "list_files" => StepKind::List,
             "search_files" | "inspect_symbol" => StepKind::Search,
             "write_file" | "edit_file" | "apply_patch" => StepKind::Edit,
-            "run_command" => StepKind::Command,
+            "run_command" | hooks::BEFORE | hooks::AFTER => StepKind::Command,
             "web_search" => StepKind::Web,
             resources::LIST | resources::READ | resources::WATCH => StepKind::Mcp,
             delegation::SPAWN

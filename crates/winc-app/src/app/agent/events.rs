@@ -83,8 +83,12 @@ impl AgentChat {
             AgentEvent::FinalAnswer(message) => {
                 self.update(AgentEvent::Answer(message));
                 self.append_sources();
-                self.final_reply = true;
-                self.recovery = None;
+                if let Some(recovery) = self.recovery.as_mut().filter(|r| r.hooks.after.is_some()) {
+                    recovery.hooks.after_ready = true;
+                } else {
+                    self.final_reply = true;
+                    self.recovery = None;
+                }
             }
             AgentEvent::ReviewReport(report) => {
                 let text = report.text(false);
@@ -129,6 +133,14 @@ impl AgentChat {
                 self.wire.push(message);
             }
             AgentEvent::GoalProgress { progress, report } => {
+                if progress
+                    .as_ref()
+                    .is_some_and(|goal| goal.status == "complete")
+                    && let Some(recovery) = &mut self.recovery
+                    && recovery.hooks.after.is_some()
+                {
+                    recovery.hooks.after_ready = true;
+                }
                 self.goal = progress;
                 if report {
                     self.report_goal();
@@ -202,10 +214,16 @@ impl AgentChat {
                     }
                 }
             }
-            AgentEvent::CommandOutput { id, preview, record } => {
+            AgentEvent::CommandOutput {
+                id,
+                preview,
+                record,
+            } => {
                 if let Some(i) = self.messages[self.turn_start.min(self.messages.len())..]
                     .iter()
-                    .rposition(|m| matches!(&m.role, Role::Tool(t) if t.call.id == id && t.call.name == "run_command"))
+                    .rposition(
+                        |m| matches!(&m.role, Role::Tool(t) if t.call.id == id && t.is_command()),
+                    )
                     .map(|i| i + self.turn_start)
                 {
                     self.layout.content_changed(i);
@@ -306,7 +324,7 @@ impl AgentChat {
                     }
                     if tool.history.log.is_some() {
                         // The worker has already applied the preview for this result.
-                    } else if tool.call.name == "run_command"
+                    } else if tool.is_command()
                         && !message.text.is_empty()
                         && (output.is_empty()
                             || !output.trim().contains('\n')
@@ -321,7 +339,8 @@ impl AgentChat {
                             message.text = truncate(&format!(
                                 "{}\n{output}",
                                 message.text.trim_end_matches('\n')
-                            )).into();
+                            ))
+                            .into();
                         }
                     } else {
                         message.text = output.into();

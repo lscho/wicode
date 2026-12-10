@@ -22,17 +22,19 @@ struct State {
 pub(super) struct Turn {
     pub(super) history: Vec<ChatMessage>,
     pub(super) receipts: Vec<recovery::Receipt>,
+    pub(super) hooks: hooks::Plan,
     pub(super) cancel: Cancel,
 }
 
 impl Turn {
-    pub(super) fn once(system: String, prompt: String) -> Self {
+    pub(super) fn once(system: String, prompt: String, hooks: hooks::Plan) -> Self {
         Self {
             history: vec![
                 ChatMessage::new("system", system),
                 ChatMessage::new("user", prompt),
             ],
             receipts: Vec::new(),
+            hooks,
             cancel: Cancel::default(),
         }
     }
@@ -225,6 +227,18 @@ impl Journal {
             })
     }
 
+    pub(super) fn recovering_hook(&self) -> bool {
+        self.state()
+            .chat
+            .recovery
+            .as_ref()
+            .is_some_and(|recovery| recovery.hooks.after_ready)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Persist the selected tools, hooks and goal with the turn"
+    )]
     pub(super) fn prepare(
         &self,
         typed: &str,
@@ -233,6 +247,7 @@ impl Journal {
         tools: &[ToolDef],
         retry: bool,
         goal: Option<&AgentGoalProgress>,
+        configured_hooks: hooks::Plan,
     ) -> Result<Turn, String> {
         let mut state = self.state();
         let chat = &mut state.chat;
@@ -252,7 +267,7 @@ impl Journal {
         }
         let (_, cancel) = chat.begin();
         let mut receipts = Vec::new();
-        let system = if retry {
+        let (system, hooks) = if retry {
             receipts = chat.receipts();
             let recovery = chat
                 .recovery
@@ -260,14 +275,12 @@ impl Journal {
                 .ok_or(t!("agent-retry-unavailable"))?;
             chat.turn_start = recovery.start;
             recovery.notice = None;
-            &recovery.system
+            (recovery.system.as_str(), recovery.hooks.clone())
         } else {
-            chat.recovery = Some(recovery::Recovery::new(
-                chat.turn_start,
-                system.to_owned(),
-                tools,
-            ));
-            system
+            let mut recovery = recovery::Recovery::new(chat.turn_start, system.to_owned(), tools);
+            recovery.hooks = configured_hooks.clone();
+            chat.recovery = Some(recovery);
+            (system, configured_hooks)
         };
         if let Some(goal) = goal {
             chat.goal = Some(goal.clone());
@@ -278,6 +291,7 @@ impl Journal {
         Ok(Turn {
             history,
             receipts,
+            hooks,
             cancel,
         })
     }

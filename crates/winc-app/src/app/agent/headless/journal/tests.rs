@@ -32,6 +32,7 @@ fn begin(journal: &Journal) -> Turn {
             &tool_defs(),
             false,
             None,
+            hooks::Plan::default(),
         )
         .unwrap()
 }
@@ -90,6 +91,7 @@ fn cli_sessions_restore_context_and_exclude_concurrent_or_other_workspaces() {
             &tool_defs(),
             false,
             None,
+            hooks::Plan::default(),
         )
         .unwrap();
     let content: Vec<_> = turn
@@ -138,6 +140,7 @@ fn cli_retries_include_the_original_result_and_reuse_approved_effects() {
             &tool_defs(),
             true,
             None,
+            hooks::Plan::default(),
         )
         .unwrap();
     assert_eq!(turn.history[0].content, "Original instructions");
@@ -166,7 +169,7 @@ fn cli_recovers_pending_approvals_only_after_the_user_records_an_outcome() {
         assert!(reopened.retry_prompt(None).unwrap_err().contains("marker"));
         assert!(
             reopened
-                .prepare("New task", "", "", &[], false, None)
+                .prepare("New task", "", "", &[], false, None, hooks::Plan::default())
                 .is_err()
         );
         let original = reopened.retry_prompt(Some(outcome)).unwrap();
@@ -175,7 +178,15 @@ fn cli_recovers_pending_approvals_only_after_the_user_records_an_outcome() {
         let reopened = project.open(Some(&id)).unwrap();
         assert_eq!(reopened.retry_prompt(None).unwrap(), original);
         let turn = reopened
-            .prepare(&original, "", "", &tool_defs(), true, None)
+            .prepare(
+                &original,
+                "",
+                "",
+                &tool_defs(),
+                true,
+                None,
+                hooks::Plan::default(),
+            )
             .unwrap();
         let receipt = recovery::Receipt::find(&turn.receipts, &call);
         if outcome == "/unapplied" {
@@ -186,6 +197,63 @@ fn cli_recovers_pending_approvals_only_after_the_user_records_an_outcome() {
             assert!(receipt.output.contains(outcome));
         }
     }
+}
+
+#[test]
+fn cli_keeps_the_final_answer_when_an_after_hook_is_interrupted() {
+    let project = Project::new();
+    let first = project.open(None).unwrap();
+    let id = first.id().to_owned();
+    let command = "printf 'once\\n' >> marker";
+    first
+        .prepare(
+            "Record the marker",
+            "Record the marker",
+            "Original instructions",
+            &tool_defs(),
+            false,
+            None,
+            hooks::Plan {
+                after: Some(command.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    first.update(AgentEvent::FinalAnswer(ChatMessage::new(
+        "assistant",
+        "Ready.",
+    )));
+    let call = ai::ToolCall {
+        id: "append".into(),
+        name: hooks::AFTER.into(),
+        arguments: Json::object([("command", Json::String(command.into()))]).compact(),
+    };
+    first.update(AgentEvent::Started(call.clone()));
+    let approval = approval_request(
+        &ai::ToolCall {
+            name: "run_command".into(),
+            ..call.clone()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(matches!(first.authorize(&approval, false), Decision::Allow));
+    drop(first);
+
+    let reopened = project.open(Some(&id)).unwrap();
+    assert!(reopened.recovering_hook());
+    assert!(reopened.retry_prompt(None).unwrap_err().contains("marker"));
+    let typed = reopened.retry_prompt(Some("Marker exists")).unwrap();
+    let turn = reopened
+        .prepare(&typed, "", "", &[], true, None, hooks::Plan::default())
+        .unwrap();
+    assert!(turn.hooks.after_ready);
+    assert_eq!(turn.history.last().unwrap().content, "Ready.");
+    let receipt = recovery::Receipt::find(&turn.receipts, &call).unwrap();
+    assert_eq!(receipt.status, ToolStatus::Verified);
+    reopened.update(AgentEvent::Done);
+    assert!(!reopened.recovering_hook());
+    assert!(reopened.retry_prompt(None).is_err());
 }
 
 #[test]

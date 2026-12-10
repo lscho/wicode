@@ -409,6 +409,7 @@ fn interrupted_stream_resumes_the_saved_result_once_in_place_and_after_reopening
                     mcp: mcp::Plan::default(),
                     scope: permissions::Scope::default(),
                     receipts: Vec::new(),
+                    hooks: hooks::Plan::default(),
                     goal: None,
                     delegation: delegation::Context::default(),
                     cancel,

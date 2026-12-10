@@ -208,6 +208,7 @@ fn provider_navigates_unsaved_code_and_hierarchies_through_clangd() {
                 mcp: mcp::Plan::default(),
                 scope: permissions::Scope::default(),
                 receipts: Vec::new(),
+                hooks: hooks::Plan::default(),
                 goal: None,
                 delegation: delegation::Context::default(),
                 cancel,

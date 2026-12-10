@@ -894,6 +894,8 @@ agent-command-help = /new · /sessions [search text] · /fork
     /mcp config opens Winc’s user settings · /mcp logout <server> clears a Winc sign-in
     /goal shows the current goal · /goal <objective> starts one · /goal pause, resume, or clear
     /permissions selects permissions for this project
+    /memory shows saved project notes · /memory add <note> · /memory forget ID
+    /hooks shows project hooks · /hooks before <command> · /hooks after <command> · /hooks clear before|after
     /worktree [changes|revision] · /worktree diff · /worktree apply · /worktree open
     /worktree new <branch> [revision] · /worktree archive · /worktree restore
     /handoff local · /handoff worktree
@@ -964,6 +966,23 @@ agent-worktree-path-encoding = Choose a UTF-8 worktree path in Git settings to s
 agent-worktree-busy = Wait for this chat’s current task to finish.
 agent-worktree-ready = The chat is ready in { $path }.
 agent-worktree-clean = The worktree has no changes to bring back.
+agent-memory-label = Project memory
+agent-memory-empty = There are no saved notes for this project.
+agent-memory-usage = Use /memory, /memory add NOTE, or /memory forget ID.
+agent-memory-project-needed = Open a local project to manage its memory.
+agent-memory-invalid = The project’s saved memory could not be read.
+agent-memory-limit = Project memory is full. Remove a note before adding more.
+agent-memory-unknown = No project note has that number.
+agent-memory-saved = Project memory updated.
+agent-hooks-label = Project hooks
+agent-hooks-before = Before-turn hook
+agent-hooks-after = After-turn hook
+agent-hooks-before-failed = The before-turn hook did not complete. The model request was stopped.
+agent-hooks-usage = Use /hooks, /hooks before COMMAND, /hooks after COMMAND, or /hooks clear before|after.
+agent-hooks-empty = There are no hooks for this project.
+agent-hooks-invalid = The saved project hooks could not be read.
+agent-hooks-limit = The project hook commands exceed the storage limit.
+agent-hooks-saved = Project hooks updated.
 agent-worktree-previewed = Worktree changes span { $count } files. Use /worktree apply to bring them back.
 agent-worktree-applied = Applied worktree changes to { $count } files in the local checkout.
 agent-terminal-action = Open project terminal

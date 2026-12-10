@@ -791,6 +791,8 @@ agent-command-help = /new 新建 · /sessions [关键词] 搜索历史正文和�
     /mcp config 打开 Winc 用户配置 · /mcp logout 服务名 清除 Winc 保存的登录
     /goal 查看当前目标 · /goal 目标内容 启动 · /goal pause、resume 或 clear
     /permissions 设置当前项目的权限
+    /memory 查看项目记忆 · /memory add 内容 添加 · /memory forget 编号 删除
+    /hooks 查看项目钩子 · /hooks before 命令 · /hooks after 命令 · /hooks clear before|after
     /worktree [changes|版本] 新建工作树对话 · /worktree diff 预览 · /worktree apply 带回改动 · /worktree open 打开目录
     /worktree new 分支 [版本] 创建分支 · /worktree archive 归档工作树 · /worktree restore 恢复工作树
     /handoff local 在本地继续当前对话 · /handoff worktree 在工作树继续当前对话
@@ -911,6 +913,23 @@ agent-mcp-watch-http-unsupported = 此 MCP 端点未提供资源通知流。
 agent-mcp-resource-list = MCP 资源
 agent-mcp-resource-read = 读取 MCP 资源
 agent-mcp-resource-attach = 附到下条消息
+agent-memory-label = 项目记忆
+agent-memory-empty = 此项目还没有保存的记忆。
+agent-memory-usage = 请使用 /memory、/memory add 内容 或 /memory forget 编号。
+agent-memory-project-needed = 请打开本地项目来管理项目记忆。
+agent-memory-invalid = 无法读取项目记忆。
+agent-memory-limit = 项目记忆已满，请先删除一条再添加。
+agent-memory-unknown = 找不到此编号的项目记忆。
+agent-memory-saved = 项目记忆已更新。
+agent-hooks-label = 项目钩子
+agent-hooks-before = 轮次开始前的钩子
+agent-hooks-after = 轮次结束后的钩子
+agent-hooks-before-failed = 开始前的钩子未成功完成，本轮模型请求已停止。
+agent-hooks-usage = 使用 /hooks、/hooks before 命令、/hooks after 命令或 /hooks clear before|after。
+agent-hooks-empty = 此项目还没有配置钩子。
+agent-hooks-invalid = 无法读取已保存的项目钩子。
+agent-hooks-limit = 项目钩子命令超出存储上限。
+agent-hooks-saved = 项目钩子已更新。
 agent-mcp-resource-template = URI 模板
 agent-mcp-template-fill = 填写参数
 agent-mcp-template-placeholder = 输入 JSON 参数对象

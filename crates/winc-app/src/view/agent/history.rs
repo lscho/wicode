@@ -452,7 +452,7 @@ fn layout(
                     .or_else(|| fence.nth.and_then(|n| nth_match(matcher?, text, n)));
                 let failed_output = i > 0
                     && target.is_none()
-                    && matches!(&message.role, Role::Tool(t) if t.status == ToolStatus::Failed && t.call.name == "run_command");
+                    && matches!(&message.role, Role::Tool(t) if t.status == ToolStatus::Failed && t.is_command());
                 let range = if failed_output {
                     tail_preview(text)
                 } else {
@@ -822,7 +822,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                     .approval
                     .as_ref()
                     .is_some_and(|approval| approval.call_id == tool.call.id);
-                let exit = (tool.call.name == "run_command" && tool.status == ToolStatus::Failed)
+                let exit = (tool.is_command() && tool.status == ToolStatus::Failed)
                     .then(|| crate::app::agent::exit_code(&message.text))
                     .flatten();
                 if !waiting

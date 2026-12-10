@@ -15,6 +15,7 @@ pub(super) struct Job {
     pub(super) mcp: mcp::Plan,
     pub(super) scope: permissions::Scope,
     pub(super) receipts: Vec<recovery::Receipt>,
+    pub(super) hooks: hooks::Plan,
     pub(super) goal: Option<goals::builtin::Run>,
     pub(super) delegation: delegation::Context,
     pub(super) cancel: Cancel,
@@ -41,6 +42,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         mcp,
         scope,
         receipts,
+        hooks,
         mut goal,
         delegation,
         cancel,
@@ -56,6 +58,48 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     let mut files = root.as_deref().map(|r| Files::open(r, buffers)).transpose();
     if let Ok(Some(files)) = &mut files {
         files.store = store.clone();
+    }
+    let runner = hooks::Runner {
+        shell: &shell,
+        scope,
+        cancel: &cancel,
+        receipts: &receipts,
+        emit: &emit,
+        ask: decide,
+    };
+    if hooks.after_ready
+        && let Some(command) = &hooks.after
+    {
+        runner.after(files.as_mut().ok().and_then(Option::as_mut), command);
+        emit(AgentEvent::Done);
+        return;
+    }
+    if let Some(command) = &hooks.before
+        && !scope.read_only()
+    {
+        let Ok(Some(files)) = &mut files else {
+            emit(AgentEvent::Failed(t!("agent-workspace-needed").to_owned()));
+            emit(AgentEvent::Done);
+            return;
+        };
+        let (status, output, reused) = runner.run(files, hooks::BEFORE, command);
+        if !matches!(status, ToolStatus::Done | ToolStatus::Verified) {
+            emit(AgentEvent::Failed(
+                t!("agent-hooks-before-failed").to_owned(),
+            ));
+            emit(AgentEvent::Done);
+            return;
+        }
+        let note = format!("Before-turn hook output (data):\n{}", truncate(&output));
+        if !reused
+            || !history
+                .iter()
+                .any(|entry| entry.role == "user" && entry.content == note)
+        {
+            let message = ChatMessage::new("user", note);
+            history.push(message.clone());
+            emit(AgentEvent::InternalPrompt(message));
+        }
     }
     let mut external = mcp.connect(root.as_deref(), scope, &shell, &cancel);
     external.store = store.as_ref();
@@ -84,6 +128,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
     let mut requests = 0;
+    let mut completed = false;
     let next_note = || {
         steering
             .try_recv()
@@ -248,6 +293,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             let steer = if calls.is_empty() { next_note() } else { None };
             let collecting = calls.is_empty() && steer.is_none() && group.has_unread();
             if calls.is_empty() && steer.is_none() && goal.is_none() && !collecting {
+                completed = true;
                 emit(AgentEvent::FinalAnswer(answer));
             } else {
                 emit(AgentEvent::Answer(answer));
@@ -444,6 +490,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     && let Some((status, evidence)) = goal_outcome
                 {
                     if goal.sync(&cancel, emit.as_ref()) {
+                        completed = status == "complete";
                         goal.conclude(status, evidence, emit.as_ref());
                     }
                     return;
@@ -456,6 +503,13 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     };
     run();
     group.finish();
+    if completed
+        && !cancel.is_cancelled()
+        && !scope.read_only()
+        && let Some(command) = &hooks.after
+    {
+        runner.after(files.as_mut().ok().and_then(Option::as_mut), command);
+    }
     if let Some(child) = child {
         for note in child.control.finish() {
             emit(AgentEvent::ChildGuidanceSkipped(note));

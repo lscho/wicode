@@ -67,7 +67,7 @@ impl Record {
 impl Message {
     pub(crate) fn command_log(&self) -> Option<&Record> {
         match &self.role {
-            Role::Tool(tool) if tool.call.name == "run_command" => tool.history.log.as_deref(),
+            Role::Tool(tool) if tool.is_command() => tool.history.log.as_deref(),
             _ => None,
         }
     }

@@ -604,6 +604,7 @@ fn provider_file_tool_and_approved_shell_revert_together_after_reopening() {
             mcp: mcp::Plan::default(),
             scope: permissions::Scope::default(),
             receipts: Vec::new(),
+            hooks: hooks::Plan::default(),
             goal: None,
             delegation: delegation::Context::default(),
             cancel,

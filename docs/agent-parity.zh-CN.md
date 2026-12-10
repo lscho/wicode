@@ -9,6 +9,8 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 配置模型 | 在「设置 → AI」添加服务商，读取模型目录或手动录入，再选择项目通道。输入框只列出该通道的模型。思考档位按服务商和模型保存，可使用能力元数据或手动配置推理强度、自适应、预算、级别和开关。[项目通道](../crates/winc-config/src/config/ai.rs) · [思考能力](../crates/winc-config/src/config/ai/thinking.rs) |
 | 管理对话 | 顶部的「+」可新建或打开历史。分栏可以并排查看代码和对话，或查看两个对话。各标签独立保留草稿和滚动位置，重开后恢复选中的标签。用 `/sessions 关键词` 搜索，用 `/fork` 分叉，也可点击旧提问的分支图标。[会话标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [分叉](../crates/winc-app/src/app/agent/branching/tests.rs) |
 | 计划、技能与澄清 | `/plan 任务` 以只读方式检查项目。输入框键入 `/` 查找技能。运行途中可以补充要求、回答澄清问题或停止。[命令](../crates/winc-app/src/app/agent/commands.rs) · [澄清](../crates/winc-app/src/app/agent/questions/tests.rs) |
+| 保存项目习惯 | `/memory add 内容` 记录约定，`/memory` 查看编号，`/memory forget 编号` 移除。记忆在项目内共享，桌面对话、CLI、子任务和审查均可读取。[项目记忆](../crates/winc-app/src/app/agent/memory.rs) |
+| 运行本地钩子 | `/hooks before 命令` 和 `/hooks after 命令` 配置轮次前后的命令，`/hooks` 查看，`/hooks clear before` 或 `/hooks clear after` 清除。命令沿用审批和隔离。前置命令成功后将输出摘录传给模型，后置命令在该轮成功后运行。只读轮次跳过，续跑沿用原命令和已记录的回执。[钩子](../crates/winc-app/src/app/agent/hooks.rs) |
 | 决定权限 | 输入框可选「请求批准」「帮我批准」「完全访问权限」。自动审批覆盖常规工作区编辑，敏感编辑和命令需要确认。额外权限在审批卡标明。`/permissions` 提供只读、工作区写入禁网和工作区写入联网预设。macOS 受限命令可写入工作区和本次命令的专用临时目录。[审批](../crates/winc-app/src/app/agent/permissions/tests.rs) · [命令隔离](../crates/winc-editor/src/tools/shell/agent.rs) |
 | 查看改动与撤回 | 文件编辑可预览，打开的文件通过编辑器缓冲区接收改动。`/diff turn` 查看最近一轮，`/undo turn` 可选择文件撤回。撤回前核对已保存的版本，并保留二进制内容、符号链接及权限。[快照](../crates/winc-app/src/app/agent/checkpoint/tests.rs) |
 | 审查代码 | `/review` 可检查未提交修改、基准分支、提交或自定义范围。可按改动片段所处的版本读取其他受跟踪文件，引用关联行。重试复用已读取的片段。发现可以跳转源码或读保存的片段、标记已处理、备注、同范围复查和逐项复核。Git、单文件和整轮差异的行评论随下条消息发送。[审查结果](../crates/winc-app/src/app/agent/review/report.rs) · [差异评论](../crates/winc-app/src/app/agent/comments/tests.rs) |
@@ -57,7 +59,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 能力 | 待完成的本机场景 |
 | --- | --- |
 | 子任务 | 审阅可写子任务的工作树 |
-| 配置与检索 | 项目记忆与本地钩子，为各模型提供带来源的通用检索 |
+| 检索 | 为各模型提供带来源的通用检索 |
 | 辅助功能 | 用 VoiceOver 验收会话、审查、设置和编辑器中的自绘控件 |
 
 ## 上游同步
@@ -73,3 +75,4 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 - 回环模型通过 Apple clangd 21.0.0 检查未保存的 C++ 缓冲区，验证了双向调用层级、父子类型以及含 emoji 的调用行列号。[语言服务器验收](../crates/winc-app/src/app/agent/symbols/tests.rs)
 - 桌面与独立命令行进程都验证了跨文件审查续跑。暂存区与工作区版本不同时，结论记录所选暂存版本的片段，点击会打开原行或只读副本。[跨文件审查](../crates/winc-app/src/app/agent/review/tests.rs)
 - 本地服务验证了模板参数、Unicode 与保留字符编码、订阅断线重连、快照去重和取消订阅。[模板](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) · [订阅](../crates/winc-app/src/app/agent/mcp/tests.rs)
+- 项目记忆通过多个桌面对话和独立 CLI 进程验证编号稳定及项目隔离。回环模型与 CLI 验证了拒绝钩子、只读跳过，以及断线后沿用原计划并复用已完成命令。普通对话和长期目标都实测了在后置命令执行中退出，重开后可核对结果并保留已生成的回答。[项目记忆回归](../crates/winc-app/src/app/agent/memory.rs) · [命令回执](../crates/winc-app/src/app/agent/headless/journal/tests.rs)

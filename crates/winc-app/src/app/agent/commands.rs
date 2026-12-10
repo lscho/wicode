@@ -9,6 +9,8 @@ pub(super) enum Request {
     McpLogout(String),
     McpResource(resources::Action),
     Goal(goals::Request),
+    Memory(memory::Request),
+    Hooks(hooks::Request),
     Compact,
 }
 
@@ -20,6 +22,8 @@ pub(super) fn request(text: &str) -> Result<Option<Request>, String> {
     let args = args.trim();
     let request = match (name, args) {
         ("/goal", args) => Request::Goal(goals::Request::parse(args)?),
+        ("/memory", args) => Request::Memory(memory::Request::parse(args)?),
+        ("/hooks", args) => Request::Hooks(hooks::Request::parse(args)?),
         ("/review", args) => Request::Review(review::Target::parse(args)?),
         ("/mcp", "") => Request::Mcp,
         ("/mcp", "reload") => Request::ReloadMcp,
@@ -72,6 +76,8 @@ impl App {
         }
         if self.editor.root().is_some() {
             actions.push(("/permissions", t!("agent-permissions-action").to_owned()));
+            actions.push(("/memory", t!("agent-memory-label").to_owned()));
+            actions.push(("/hooks", t!("agent-hooks-label").to_owned()));
         }
         if !self.agent.chat.running() {
             actions.push(("/mcp", t!("agent-mcp-action").to_owned()));
@@ -190,6 +196,10 @@ impl App {
         }
         let args = parts.collect::<Vec<_>>();
         let result = match (name, args.as_slice()) {
+            ("/memory", _) => memory::Request::parse(input.trim_start()[name.len()..].trim())
+                .and_then(|request| self.manage_agent_memory(request)),
+            ("/hooks", _) => hooks::Request::parse(input.trim_start()[name.len()..].trim())
+                .and_then(|request| self.manage_agent_hooks(request)),
             ("/help", []) => {
                 self.agent_notice(t!("agent-command-help").to_owned());
                 Ok(())
@@ -512,6 +522,8 @@ pub(super) fn is_local_command(name: &str) -> bool {
             | "/compact"
             | "/context"
             | "/permissions"
+            | "/memory"
+            | "/hooks"
             | "/comments"
     )
 }

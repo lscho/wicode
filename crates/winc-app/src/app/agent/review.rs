@@ -127,10 +127,11 @@ pub(super) struct Request {
     notes: Vec<String>,
     checkout: String,
     baseline: Option<Arc<Report>>,
+    memory: String,
 }
 
 impl Request {
-    pub fn new(target: Target, git_path: Option<String>) -> Self {
+    pub fn new(target: Target, git_path: Option<String>, memory: String) -> Self {
         Self {
             target,
             git_path,
@@ -139,11 +140,17 @@ impl Request {
             notes: Vec::new(),
             checkout: "local".into(),
             baseline: None,
+            memory,
         }
     }
 
     pub fn baseline_id(&self) -> Option<&str> {
         self.baseline.as_ref().map(|r| r.id())
+    }
+
+    pub(super) fn with_memory(mut self, memory: String) -> Self {
+        self.memory = memory;
+        self
     }
 
     pub fn from_chat(
@@ -191,6 +198,7 @@ impl Request {
             notes,
             checkout: checkout(chat).into(),
             baseline,
+            memory: memory::instructions(chat.sessions.directory.as_deref()),
         }
     }
 
@@ -245,6 +253,7 @@ impl Request {
             instructions.push_str("\nThis is a repeat review. The input includes previousFindings from the same scope. When a current finding is the same issue, set its previous field to that earlier finding's id. For a previous issue whose fix is visible, append an object to a resolved array with previous (the earlier id), excerpt, line and reason. Cite the changed line that demonstrates the fix. The absence of a finding alone is insufficient. A staging-area issue needs evidence from the staging area. Leave issues without clear evidence out of resolved.");
         }
         let files = Files::open(root, Buffers::new())?;
+        memory::append(&mut instructions, &self.memory);
         for (path, text) in context::guidance(&files, Path::new(".")) {
             let _ = write!(
                 instructions,

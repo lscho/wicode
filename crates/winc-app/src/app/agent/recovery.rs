@@ -15,6 +15,7 @@ pub(super) struct Recovery {
     pub(super) effects: Vec<usize>,
     pub(super) pending: Option<usize>,
     pub(super) review_baseline: Option<String>,
+    pub(super) hooks: hooks::Plan,
 }
 
 impl Recovery {
@@ -73,6 +74,7 @@ impl Recovery {
             effects: Vec::new(),
             pending: None,
             review_baseline: None,
+            hooks: hooks::Plan::default(),
         }
     }
 
@@ -91,6 +93,8 @@ impl Recovery {
                 Json::Array(self.effects.iter().copied().map(index).collect()),
             ),
             ("pending", self.pending.map_or(Json::Null, index)),
+            ("hooks", self.hooks.encode()),
+            ("after_hook_ready", Json::Bool(self.hooks.after_ready)),
             (
                 "review_baseline",
                 self.review_baseline
@@ -155,12 +159,21 @@ impl Recovery {
             .iter()
             .map(|v| v.as_str().map(str::to_owned).ok_or_else(invalid))
             .collect::<Result<_, _>>()?;
+        let mut hooks = match v.get("hooks") {
+            Some(value) => hooks::Plan::decode(value).ok_or_else(invalid)?,
+            None => hooks::Plan::default(),
+        };
+        hooks.after_ready = v.get("after_hook_ready").and_then(Json::as_bool) == Some(true);
+        if hooks.after_ready && hooks.after.is_none() {
+            return Err(invalid());
+        }
         Ok(Some(Self {
             start,
             notice,
             effects,
             pending,
             tools,
+            hooks,
             review_baseline: v
                 .get("review_baseline")
                 .and_then(Json::as_str)
@@ -188,7 +201,9 @@ fn effect_key(call: &ai::ToolCall) -> Option<Json> {
     }
     let args = ToolArgs::parse(call);
     let (path, fields): (_, &[&str]) = match call.name.as_str() {
-        "run_command" => (args.string("cwd").unwrap_or_default(), &["command"]),
+        "run_command" | hooks::BEFORE | hooks::AFTER => {
+            (args.string("cwd").unwrap_or_default(), &["command"])
+        }
         "write_file" => (args.string("path")?, &["content"]),
         "edit_file" => (args.string("path")?, &["old_text", "new_text"]),
         _ => return None,
@@ -352,6 +367,10 @@ impl AgentChat {
         if !unapplied {
             r.effects.push(row);
         }
+        self.layout.content_changed(row);
+        if matches!(t.call.name.as_str(), hooks::BEFORE | hooks::AFTER) {
+            return Ok(());
+        }
         let id = t.call.id.clone();
         let fallback = || ChatMessage::new("user", format!("Tool {} result: {text}", t.call.name));
         if let Some(result) = self
@@ -371,7 +390,6 @@ impl AgentChat {
             result.tool_call_id = Some(id);
             self.wire.push(result);
         }
-        self.layout.content_changed(row);
         self.invalidate_recovered_history();
         Ok(())
     }
