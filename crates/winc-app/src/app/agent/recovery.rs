@@ -283,22 +283,18 @@ impl AgentChat {
 
     pub(super) fn authorize_effect(
         &mut self,
-        approval: &Approval,
+        id: &str,
+        tool: &str,
         current: bool,
     ) -> std::io::Result<()> {
-        if !(mcp::is_tool(&approval.tool)
-            || matches!(
-                approval.tool.as_str(),
-                "run_command" | "write_file" | "edit_file"
-            ))
-        {
+        if !(mcp::is_tool(tool) || matches!(tool, "run_command" | "write_file" | "edit_file")) {
             return Ok(());
         }
         let Some(r) = &mut self.recovery else {
             return Ok(());
         };
         let row = self.messages[r.start..].iter().rposition(|m| {
-            matches!(&m.role, Role::Tool(t) if t.call.id == approval.call_id && t.status == ToolStatus::Running)
+            matches!(&m.role, Role::Tool(t) if t.call.id == id && t.status == ToolStatus::Running)
         }).ok_or_else(|| std::io::Error::other(t!("agent-retry-missing-call").to_owned()))?;
         r.pending = Some(r.start + row);
         if let Err(error) = self.save(current) {
@@ -328,7 +324,7 @@ impl AgentChat {
         }
     }
 
-    fn resolve_effect(&mut self, row: usize, outcome: &str) -> Result<(), String> {
+    pub(super) fn resolve_effect(&mut self, row: usize, outcome: &str) -> Result<(), String> {
         let Some(r) = &mut self.recovery else {
             return Err(t!("agent-retry-unavailable").to_owned());
         };

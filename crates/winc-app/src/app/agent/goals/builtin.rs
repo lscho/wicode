@@ -66,7 +66,7 @@ impl Progress {
         self.budget.is_some_and(|budget| self.tokens >= budget)
     }
 
-    fn limit(&mut self, budget: u64) {
+    pub(in crate::app::agent) fn limit(&mut self, budget: u64) {
         self.budget = Some(budget);
         self.updated = now();
         if self.resumable() && self.exhausted() {

@@ -107,7 +107,18 @@ The project saves the approval mode for the next turn. **Ask for approval** prom
 
 Run a read-only agent with `winc --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to review edits and commands allowed by the project preset.
 
-The agent sums the model’s reported token usage and marks estimates with `≈`. After the budget is reached, it pauses at the next tool or model boundary. Goals are saved in desktop chats. CLI goals run within one invocation and report `goal` events with `--json`.
+Use `--save` to keep a CLI chat. With `--json`, the `session` event provides the ID. List the project's chats, append a new prompt, or omit the prompt to retry an interrupted turn.
+
+```sh
+winc --agent --cwd . --save --json "Inspect the error handling"
+winc --agent --cwd . --sessions
+winc --agent --cwd . --resume SESSION_ID "Check the callers too"
+winc --agent --cwd . --resume SESSION_ID --interactive
+```
+
+Saved chats belong to a project and its workspace. Retrying a turn reuses its recorded tool results and applies the current project permissions. If an approved operation has no recorded result, verify its effect and use `--resume SESSION_ID --outcome 'observed result'`. Enter `/unapplied` if the operation never ran.
+
+The agent sums reported token usage and marks estimates with `≈`. At the next tool or model boundary after reaching the budget, it pauses. Desktop chats and saved CLI chats retain goals. Use `--resume SESSION_ID '/goal'` to check progress, `/goal budget 60000` to adjust the budget, or `/goal resume` to continue. The CLI emits `goal` events with `--json`.
 
 ### MCP configuration
 

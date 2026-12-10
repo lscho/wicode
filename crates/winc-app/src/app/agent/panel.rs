@@ -195,7 +195,12 @@ impl App {
         let Some(approval) = self.agent.chat.approval.take() else {
             return;
         };
-        if allow && let Err(error) = self.agent.chat.authorize_effect(&approval, true) {
+        if allow
+            && let Err(error) =
+                self.agent
+                    .chat
+                    .authorize_effect(&approval.call_id, &approval.tool, true)
+        {
             settle_approval(approval.ticket, Decision::Error(error.to_string()));
             self.agent_store_error(error);
             return;
@@ -1046,27 +1051,7 @@ impl App {
                 })
                 .unwrap_or_default()
         };
-        let checkpoint = matches!(
-            event,
-            AgentEvent::Answer(_)
-                | AgentEvent::FinalAnswer(_)
-                | AgentEvent::ReviewReport(_)
-                | AgentEvent::McpTools(_)
-                | AgentEvent::McpDiscovery(_)
-                | AgentEvent::McpInventory(_)
-                | AgentEvent::GoalProgress { .. }
-                | AgentEvent::InternalPrompt(_)
-                | AgentEvent::Delegated { .. }
-                | AgentEvent::Changed(_)
-                | AgentEvent::Checkpoint(_)
-                | AgentEvent::CheckpointWarning(_)
-                | AgentEvent::FilesReady
-                | AgentEvent::Result { .. }
-                | AgentEvent::Steered(_)
-                | AgentEvent::Failed(_)
-                | AgentEvent::Compacted(..)
-                | AgentEvent::Done
-        );
+        let checkpoint = event.saves_chat();
         let Some((saved, completed, tab)) = self.with_agent_turn(id, |chat| {
             chat.update(event);
             let previous = checkpoint.then(|| chat.session_id().to_owned());

@@ -321,7 +321,7 @@ impl Sessions {
         self.page = 0;
     }
 
-    fn scan_files(
+    pub(super) fn scan_files(
         dir: &Path,
         show_archived: bool,
         query: &str,
@@ -363,6 +363,17 @@ impl Sessions {
 }
 
 impl AgentChat {
+    pub(super) fn saved_chat(directory: PathBuf, id: String) -> Self {
+        Self {
+            sessions: Sessions {
+                directory: Some(directory),
+                id,
+                ..Sessions::default()
+            },
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn title(&self) -> String {
         if let Some(name) = &self.sessions.name {
             return name.clone();
@@ -598,7 +609,7 @@ impl AgentChat {
         Ok(())
     }
 
-    fn load(&mut self, id: &str) -> io::Result<()> {
+    pub(super) fn load(&mut self, id: &str) -> io::Result<()> {
         if Path::new(id).file_name().is_none_or(|name| name != id) {
             return Err(invalid());
         }

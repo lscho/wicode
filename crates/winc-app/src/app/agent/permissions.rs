@@ -239,7 +239,10 @@ impl App {
                 {
                     tool.history.approved_automatically = true;
                 }
-                Some(chat.authorize_effect(approval, visible).map(|()| true))
+                Some(
+                    chat.authorize_effect(&approval.call_id, &approval.tool, visible)
+                        .map(|()| true),
+                )
             })
             .flatten();
         let Some(authorized) = authorized else {

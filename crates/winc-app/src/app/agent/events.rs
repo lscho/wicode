@@ -1,6 +1,32 @@
 //! Apply turn events to the visible chat and its recovery state.
 use super::*;
 
+impl AgentEvent {
+    pub(super) fn saves_chat(&self) -> bool {
+        matches!(
+            self,
+            Self::Answer(_)
+                | Self::FinalAnswer(_)
+                | Self::ReviewReport(_)
+                | Self::McpTools(_)
+                | Self::McpDiscovery(_)
+                | Self::McpInventory(_)
+                | Self::GoalProgress { .. }
+                | Self::InternalPrompt(_)
+                | Self::Delegated { .. }
+                | Self::Changed(_)
+                | Self::Checkpoint(_)
+                | Self::CheckpointWarning(_)
+                | Self::FilesReady
+                | Self::Result { .. }
+                | Self::Steered(_)
+                | Self::Failed(_)
+                | Self::Compacted(..)
+                | Self::Done
+        )
+    }
+}
+
 impl AgentChat {
     pub(super) fn update(&mut self, event: AgentEvent) {
         let event = event.inline_command_result();

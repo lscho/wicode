@@ -116,7 +116,18 @@ winc --agent --cwd . --json "说明项目的入口"
 winc --agent --interactive --cwd . "修复选定模块并运行测试"
 ```
 
-助手累加模型报告的用量，估算值标记为 `≈`。达到预算后会在下一次工具或模型请求前暂停。桌面项目对话保存目标。命令行可在单次调用中推进目标，用 `--json` 查看 `goal` 事件。
+用 `--save` 保存命令行会话。`--json` 会先输出包含会话 ID 的 `session` 事件。可以按项目列出会话、接着提问，或省略新提问以恢复中断的一轮。
+
+```sh
+winc --agent --cwd . --save --json "检查错误处理"
+winc --agent --cwd . --sessions
+winc --agent --cwd . --resume SESSION_ID "继续检查调用方"
+winc --agent --cwd . --resume SESSION_ID --interactive
+```
+
+会话按项目和工作区保存。续跑会复用该轮已记录的工具结果，并应用当前项目审批权限。如果操作已经批准但缺少结果，核对实际影响后用 `--resume SESSION_ID --outcome '核对结果'` 继续。确认操作从未执行时可以填 `/unapplied`。
+
+助手累加模型报告的用量，估算值标记为 `≈`。达到预算后会在下一次工具或模型请求前暂停。桌面对话和用 `--save` 保存的命令行会话都可以保留目标。用 `--resume SESSION_ID '/goal'` 查看，再用 `/goal budget 60000` 调整预算或用 `/goal resume` 继续。`--json` 会输出 `goal` 事件。
 
 ### MCP 配置
 
