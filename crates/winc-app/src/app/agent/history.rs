@@ -167,6 +167,20 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
         }
         Role::Tool(tool)
             if (tool.expanded || expand_tools)
+                && tool.call.name == super::review::READ_SOURCE
+                && tool.status == ToolStatus::Done
+                && let Some((heading, text, language)) =
+                    super::review::related_source_preview(&message.text) =>
+        {
+            vec![literal(&heading), output(&text, language)]
+        }
+        Role::Tool(tool)
+            if (tool.expanded || expand_tools) && tool.call.name == super::resources::FOLLOW =>
+        {
+            super::resources::blocks(tool, &message.text).unwrap_or_default()
+        }
+        Role::Tool(tool)
+            if (tool.expanded || expand_tools)
                 && tool.status == ToolStatus::Done
                 && matches!(
                     tool.call.name.as_str(),

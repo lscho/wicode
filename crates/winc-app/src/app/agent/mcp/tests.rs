@@ -430,6 +430,125 @@ fn mcp_stdio_resource_watch_unsubscribes_when_stopped() {
 }
 
 #[test]
+#[cfg(unix)]
+fn continuous_resources_reconnect_deduplicate_updates_and_unsubscribe() {
+    let root = tempfile::tempdir().unwrap();
+    let transport = McpTransport::Stdio {
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), r#"
+            if [ -f started ]; then
+                resumed=yes
+            else
+                printf first > started
+                resumed=no
+            fi
+            reads=0
+            while IFS= read -r request; do
+                case "$request" in
+                    *'"method":"initialize"'*)
+                        printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"resources":{"subscribe":true}}}}' ;;
+                    *'"method":"resources/subscribe"'*)
+                        printf '%s\n' 'subscribed' >> trace
+                        printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
+                        printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"uri":"doc://fixture/data"}}' ;;
+                    *'"method":"resources/read"'*)
+                        reads=$((reads + 1))
+                        revision=$reads
+                        [ "$resumed" = yes ] && revision=$((revision + 1))
+                        printf '{"jsonrpc":"2.0","id":%s,"result":{"contents":[{"uri":"doc://fixture/data","text":"Version %s"}]}}\n' "$((reads + 2))" "$revision"
+                        if [ "$resumed" = no ] && [ "$reads" -eq 2 ]; then
+                            exit 0
+                        fi ;;
+                    *'"method":"resources/unsubscribe"'*)
+                        printf '%s\n' 'unsubscribed' >> trace
+                        printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{}}' ;;
+                esac
+            done
+        "#.into()],
+        env_vars: Vec::new(),
+    };
+    let plan = plan("fixture", transport, root.path());
+    let cancel = Cancel::default();
+    let deadline = cancel.clone();
+    let (finished, wait) = std::sync::mpsc::channel();
+    let watchdog = std::thread::spawn(move || {
+        if wait.recv_timeout(Duration::from_secs(7)).is_err() {
+            deadline.cancel();
+        }
+    });
+    let events = std::cell::RefCell::new(Vec::new());
+    let action = Action::Resource(
+        resources::Action::parse("follow fixture doc://fixture/data")
+            .unwrap()
+            .unwrap(),
+    );
+    plan.run_action(
+        action,
+        Some(root.path()),
+        scope(),
+        &Shell::default(),
+        &cancel,
+        &|event| {
+            if matches!(&event, AgentEvent::Result { output, .. } if output.contains("Version 3")) {
+                cancel.cancel();
+            }
+            events.borrow_mut().push(event);
+        },
+        &|_| Decision::Deny,
+        None,
+    )
+    .unwrap();
+    finished.send(()).unwrap();
+    watchdog.join().unwrap();
+
+    let events = events.into_inner();
+    let versions = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Result {
+                status: ToolStatus::Done,
+                output,
+                ..
+            } => {
+                let data = Json::parse(output).unwrap();
+                Some(
+                    data.get("items").unwrap().as_array().unwrap()[0]
+                        .get("text")
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                )
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(versions, ["Version 1", "Version 2", "Version 3"]);
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("trace")).unwrap(),
+        "subscribed\nsubscribed\nunsubscribed\n"
+    );
+    let activity = events
+        .into_iter()
+        .find_map(|event| match event {
+            AgentEvent::Started(call) if call.name == resources::FOLLOW => Some(call),
+            _ => None,
+        })
+        .unwrap();
+    let link = format!("{}{}/follow", resources::LINK, activity.id);
+    let row = Message {
+        role: Role::Tool(Activity {
+            call: activity,
+            status: ToolStatus::Interrupted,
+            expanded: true,
+            history: Default::default(),
+        }),
+        text: "".into(),
+    };
+    assert!(resources::owns_link(&row, &link));
+}
+
+#[test]
 fn http_form_reply_can_arrive_after_the_network_timeout() {
     let mut pending = None;
     let server = Server::spawn(move |_, req, mut conn| {

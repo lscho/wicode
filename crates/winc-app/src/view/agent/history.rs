@@ -1433,41 +1433,7 @@ fn tool_header(
         p.text_muted,
         clip,
     );
-    let verb = match tool.call.name.as_str() {
-        "read_file" => t!("agent-read"),
-        "write_file" | "edit_file" | "apply_patch" => t!("agent-edit"),
-        "list_files" => t!("agent-list"),
-        "search_files" => t!("agent-search"),
-        "inspect_symbol" => t!("agent-symbols"),
-        "run_command" => t!("agent-run"),
-        "update_plan" => t!("agent-plan-action"),
-        "report_goal" => t!("agent-goal-result"),
-        "collabAgentToolCall" | "subAgentActivity" => t!("agent-subagent"),
-        delegation::SPAWN => t!("agent-subagent"),
-        delegation::WAIT => t!("agent-delegation-wait"),
-        delegation::LIST => t!("agent-delegation-list"),
-        delegation::CANCEL => t!("agent-delegation-stop"),
-        delegation::SEND => t!("agent-delegation-guidance"),
-        "compact_context" => t!("agent-summary-tool"),
-        "request_user_input" => t!("agent-question"),
-        "web_search" => t!("agent-web-search"),
-        "worktree_create" => t!("agent-worktree-action"),
-        "worktree_archive" => t!("agent-worktree-archive"),
-        "worktree_restore" => t!("agent-worktree-restore"),
-        "handoff_local" => t!("agent-handoff-local"),
-        "handoff_worktree" => t!("agent-handoff-worktree"),
-        "worktree_apply" => t!("agent-worktree-apply"),
-        "worktree_diff" => t!("agent-worktree-preview"),
-        "code_review" => t!("agent-review-label"),
-        "review_changes" => t!("agent-review-changes"),
-        "mcp_login" => t!("agent-mcp-login-label"),
-        "mcp_logout" => t!("agent-mcp-logout-label"),
-        crate::app::agent::resources::LIST => t!("agent-mcp-resource-list"),
-        crate::app::agent::resources::READ => t!("agent-mcp-resource-read"),
-        crate::app::agent::resources::WATCH => t!("agent-mcp-resource-watch"),
-        "permissions" => t!("agent-permissions-action"),
-        _ => &tool.call.name,
-    };
+    let verb = tool.verb();
     let font = Font::ui(small);
     let with_exit;
     let status = if let Some(code) = exit {

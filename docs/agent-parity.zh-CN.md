@@ -11,12 +11,12 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 计划、技能与澄清 | `/plan 任务` 以只读方式检查项目。输入框键入 `/` 查找技能。运行途中可以补充要求、回答澄清问题或停止。[命令](../crates/winc-app/src/app/agent/commands.rs) · [澄清](../crates/winc-app/src/app/agent/questions/tests.rs) |
 | 决定权限 | 输入框可选「请求批准」「帮我批准」「完全访问权限」。自动审批覆盖常规工作区编辑，敏感编辑和命令需要确认。额外权限在审批卡标明。`/permissions` 提供只读、工作区写入禁网和工作区写入联网预设。macOS 受限命令可写入工作区和本次命令的专用临时目录。[审批](../crates/winc-app/src/app/agent/permissions/tests.rs) · [命令隔离](../crates/winc-editor/src/tools/shell/agent.rs) |
 | 查看改动与撤回 | 文件编辑可预览，打开的文件通过编辑器缓冲区接收改动。`/diff turn` 查看最近一轮，`/undo turn` 可选择文件撤回。撤回前核对已保存的版本，并保留二进制内容、符号链接及权限。[快照](../crates/winc-app/src/app/agent/checkpoint/tests.rs) |
-| 审查代码 | `/review` 可检查未提交修改、基准分支、提交或自定义范围。发现可以跳转源码或读保存的片段、标记已处理、备注、同范围复查和逐项复核。Git、单文件和整轮差异的行评论随下条消息发送。[审查结果](../crates/winc-app/src/app/agent/review/report.rs) · [差异评论](../crates/winc-app/src/app/agent/comments/tests.rs) |
+| 审查代码 | `/review` 可检查未提交修改、基准分支、提交或自定义范围。可按改动片段所处的版本读取其他受跟踪文件，引用关联行。重试复用已读取的片段。发现可以跳转源码或读保存的片段、标记已处理、备注、同范围复查和逐项复核。Git、单文件和整轮差异的行评论随下条消息发送。[审查结果](../crates/winc-app/src/app/agent/review/report.rs) · [差异评论](../crates/winc-app/src/app/agent/comments/tests.rs) |
 | 定位符号 | `inspect_symbol` 读取大纲、定义和引用，优先使用打开文档的语言服务器。连接支持层级的语言服务器后，还可查调用方、被调用方、父类型和子类型。调用处和声明均可跳转。大纲、定义和引用的语法结果标为候选。[符号检查](../crates/winc-app/src/app/agent/symbols.rs) |
 | 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
 | 推进目标 | `/goal` 管理目标、预算、暂停和继续。目标随桌面对话保存。达到预算或模型确认完成、受阻后会停止。[目标](../crates/winc-app/src/app/agent/goals/tests.rs) |
 | 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个只读子任务。服务商的 `agentRoles` 可给角色指定通道内的模型。展开运行卡片可补充要求。子任务可读取未保存的缓冲区，用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
-| 使用项目工具 | `/mcp` 浏览服务、工具、资源与 URI 模板。支持 stdio 和 Streamable HTTP、项目范围、逐次工具审批、OAuth、表单、图片和音频。订阅等待首次相关更新并保存快照。`/web` 使用 Responses 服务商的托管检索。[服务与订阅](../crates/winc-app/src/app/agent/mcp/tests.rs) · [资源](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) |
+| 使用项目工具 | `/mcp` 浏览服务、工具、资源与 URI 模板。可在目录卡片填写模板参数，再读取生成的地址。`/mcp watch` 等待一次更新，`/mcp follow` 持续保存有变化的快照。连接失效时可重连，退出后可从历史卡片重新订阅。支持 stdio 和 Streamable HTTP、项目范围、逐次工具审批、OAuth、表单、图片和音频。`/web` 使用 Responses 服务商的托管检索。[服务与订阅](../crates/winc-app/src/app/agent/mcp/tests.rs) · [资源](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) |
 | 隔离并交接文件 | `/worktree` 从工作区改动或选定版本创建独立对话。`/worktree new 分支 [版本]` 创建命名分支，沿用项目内的 `git.worktreeCopy` 清单。`/worktree diff` 审阅，`/worktree apply` 带回本地。`/handoff worktree` 和 `/handoff local` 在同一对话内往返。可归档工作树并在重开后恢复到原路径，保留分支、暂存区和文件。[交接回归](../crates/winc-app/src/app/agent/worktree/tests.rs) |
 | 脚本调用与续跑 | `winc --agent --cwd . --json` 输出结构化事件，默认只读。用 `--save` 保存命令行会话，`--sessions` 列出本项目会话，`--resume` 接着提问或恢复中断的一轮。重试沿用已完成的工具回执。已批准但结果不明的操作须先记录核对结果。长期目标也可跨进程查看、调预算和继续。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [恢复回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs) |
 
@@ -57,8 +57,6 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 能力 | 待完成的本机场景 |
 | --- | --- |
 | 子任务 | 审阅可写子任务的工作树 |
-| MCP | 持续接收资源更新，在重开或会话失效后恢复，填写模板参数 |
-| 审查 | 跨文件核对审查证据 |
 | 配置与检索 | 项目记忆与本地钩子，为各模型提供带来源的通用检索 |
 | 辅助功能 | 用 VoiceOver 验收会话、审查、设置和编辑器中的自绘控件 |
 
@@ -68,8 +66,10 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 合并 Winc `dev` 的 `3263a7cb` 并加入命令行会话恢复后，全工作区 **3,565 项通过、0 项失败、63 项默认忽略**。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。
+- 基于 Winc `dev` 的 `3263a7cb`，全工作区 **3,571 项通过、0 项失败、63 项默认忽略**。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)
 - 回环模型通过 Apple clangd 21.0.0 检查未保存的 C++ 缓冲区，验证了双向调用层级、父子类型以及含 emoji 的调用行列号。[语言服务器验收](../crates/winc-app/src/app/agent/symbols/tests.rs)
+- 桌面与独立命令行进程都验证了跨文件审查续跑。暂存区与工作区版本不同时，结论记录所选暂存版本的片段，点击会打开原行或只读副本。[跨文件审查](../crates/winc-app/src/app/agent/review/tests.rs)
+- 本地服务验证了模板参数、Unicode 与保留字符编码、订阅断线重连、快照去重和取消订阅。[模板](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) · [订阅](../crates/winc-app/src/app/agent/mcp/tests.rs)

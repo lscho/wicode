@@ -10,7 +10,7 @@ fn commands_distinguish_resources_and_template_literals() {
         matches!(Action::parse("resources docs"), Some(Ok(Action::List(Some(name)))) if name == "docs")
     );
     assert!(
-        matches!(Action::parse("read guides file:///项目/%20guide.md"), Some(Ok(Action::Read { server, uri, watch: false })) if server == "guides" && uri.ends_with("%20guide.md"))
+        matches!(Action::parse("read guides file:///项目/%20guide.md"), Some(Ok(Action::Read { server, uri, mode: ReadMode::Once })) if server == "guides" && uri.ends_with("%20guide.md"))
     );
     for malformed in [
         "read guides",
@@ -27,6 +27,39 @@ fn commands_distinguish_resources_and_template_literals() {
     }
     assert!(valid_uri("{+base}/items{/id}", true));
     assert!(Action::parse("login guides").is_none());
+}
+
+#[test]
+fn expands_template_parameters_and_preserves_encoded_unicode_prefixes() {
+    let address = "doc://{group}{/path*}{?query,list*,opts*}{#heading}";
+    let input = r#"{"group":"guides","path":["配置","10% a"],"query":"a  b","list":[1,2],"opts":{"lang":"中文","mode":""},"heading":"title/a"}"#;
+    assert_eq!(
+        template::expand(address, input).unwrap(),
+        "doc://guides/%E9%85%8D%E7%BD%AE/10%25%20a?query=a%20%20b&list=1&list=2&lang=%E4%B8%AD%E6%96%87&mode=#title/a"
+    );
+    assert_eq!(
+        template::expand(
+            "doc://items/{+part:1}{;flags*}",
+            r#"{"part":"%F0%9F%98%80hello","flags":{"all":"","q":"a/b"}}"#
+        )
+        .unwrap(),
+        "doc://items/%F0%9F%98%80;all;q=a%2Fb"
+    );
+    assert_eq!(
+        template::parameters("doc://guide{/name}{?locale,name}")
+            .unwrap()
+            .compact(),
+        r#"{"locale":null,"name":null}"#
+    );
+    assert!(template::expand("doc://guide{/name}", r#"{"misspelled":"x"}"#).is_err());
+    assert!(template::expand("doc://guide/{name}", r#"{"name":{"nested":{"x":1}}}"#).is_err());
+    assert!(template::expand("doc://guide/{bad:0}", "{}").is_err());
+    assert!(template::expand("{scheme}", r#"{"scheme":"relative"}"#).is_err());
+    assert!(
+        matches!(Action::parse(r#"template guides doc://guide/{name} {"name":"two  spaces"}"#),
+            Some(Ok(Action::Read { server, uri, mode: ReadMode::Once }))
+            if server == "guides" && uri == "doc://guide/two%20%20spaces")
+    );
 }
 
 #[cfg(unix)]
@@ -147,8 +180,34 @@ fn browse_read_and_attach_an_explicit_snapshot_after_reopening() {
     assert_eq!(app.clipboard_text().as_deref(), Some("doc://guides/{name}"));
     tap(
         &mut app,
-        &|hit| matches!(hit, HistoryAction::Link(url) if url.starts_with(LINK) && url.ends_with("/read/0")),
+        &|hit| matches!(hit, HistoryAction::Link(url) if url.starts_with(LINK) && url.ends_with("/template/2")),
     );
+    assert_eq!(
+        app.bars.goto_input.as_ref().unwrap().text(),
+        r#"{"name":null}"#
+    );
+    app.bars
+        .goto_input
+        .as_mut()
+        .unwrap()
+        .set_text(r#"{"typo":"setup.rs"}"#);
+    app.submit_prompt();
+    assert_eq!(
+        app.bars.goto_input.as_ref().unwrap().text(),
+        r#"{"typo":"setup.rs"}"#
+    );
+    assert!(
+        !fs::read_to_string(root.join("resource-requests.jsonl"))
+            .unwrap()
+            .contains("resources/read")
+    );
+    app.bars
+        .goto_input
+        .as_mut()
+        .unwrap()
+        .set_text(r#"{"name":"setup.rs"}"#);
+    shoot_if_asked(&mut app, "agent-mcp-resource-template");
+    app.submit_prompt();
     let read = row_for(&app, READ);
     let content = &app.agent.chat.messages[read].text;
     assert!(content.contains("const LANG") && !content.contains(fixture_secret));

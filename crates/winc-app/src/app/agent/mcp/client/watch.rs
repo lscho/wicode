@@ -33,6 +33,17 @@ impl Client {
         cancel: &Cancel,
         progress: &dyn Fn(&'static str),
     ) -> Result<(), Error> {
+        self.subscribe_resource(uri, cancel, progress, false, &mut |_| Ok(false))
+    }
+
+    pub(in crate::app::agent::mcp) fn subscribe_resource(
+        &mut self,
+        uri: &str,
+        cancel: &Cancel,
+        progress: &dyn Fn(&'static str),
+        read_initial: bool,
+        snapshot: &mut impl FnMut(&mut Client) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
         if !self.supports_subscriptions {
             return Err(Error::Rpc(
                 -32601,
@@ -40,7 +51,7 @@ impl Client {
             ));
         }
         let mut cursor = http::EventCursor::default();
-        let response = match &self.wire {
+        let mut response = match &self.wire {
             Wire::Http(http) => {
                 Some(http.resource_events(self.version, &cursor, self.deadline, cancel)?)
             }
@@ -58,7 +69,15 @@ impl Client {
         );
         let result = subscription.and_then(|_| {
             progress(t!("agent-mcp-watch-waiting"));
-            self.wait_for_update(response, &mut cursor, cancel, progress)
+            if read_initial && !snapshot(self)? {
+                return Ok(());
+            }
+            loop {
+                self.wait_for_update(&mut response, &mut cursor, cancel, progress)?;
+                if !snapshot(self)? {
+                    return Ok(());
+                }
+            }
         });
         self.resource_watch = None;
         // The session owns this subscription even when the acknowledgement was lost.
@@ -77,13 +96,13 @@ impl Client {
 
     fn wait_for_update(
         &self,
-        mut response: Option<http::Response>,
+        response: &mut Option<http::Response>,
         cursor: &mut http::EventCursor,
         cancel: &Cancel,
         progress: &dyn Fn(&'static str),
     ) -> Result<(), Error> {
         let watch = self.resource_watch.as_ref().ok_or(Error::Invalid)?;
-        while !watch.updated.get() {
+        while !watch.updated.replace(false) {
             let until = Instant::now() + self.deadline;
             let message = match &self.wire {
                 Wire::Stdio(stdio) => stdio.receive(cancel, until),
@@ -93,7 +112,7 @@ impl Client {
                         match http.resource_events(self.version, cursor, self.deadline, cancel) {
                             Ok(next) => {
                                 progress(t!("agent-mcp-watch-waiting"));
-                                response = Some(next);
+                                *response = Some(next);
                             }
                             Err(
                                 Error::Disconnected | Error::TimedOut | Error::Http(500..=599, _),
@@ -113,7 +132,7 @@ impl Client {
                 Err(Error::TimedOut) => {}
                 Err(Error::Disconnected) if matches!(&self.wire, Wire::Http(_)) => {
                     progress(t!("agent-mcp-watch-reconnecting"));
-                    response = None;
+                    *response = None;
                 }
                 Err(error) => return Err(error),
             }
@@ -180,7 +199,10 @@ impl Http {
     }
 }
 
-fn wait_to_reconnect(retry: Duration, cancel: &Cancel) -> Result<(), Error> {
+pub(in crate::app::agent::mcp) fn wait_to_reconnect(
+    retry: Duration,
+    cancel: &Cancel,
+) -> Result<(), Error> {
     let start = Instant::now();
     let retry = retry.max(Duration::from_millis(100));
     while let Some(remaining) = retry.checked_sub(start.elapsed()) {

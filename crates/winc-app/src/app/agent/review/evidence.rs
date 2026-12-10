@@ -9,6 +9,7 @@ use winc_editor::git::{Change as GitChange, Git, VersionContent, find_root};
 const FILE_BYTES: usize = 256 << 10;
 const PATCH_BYTES: usize = 48 << 10;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Excerpt {
     pub path: String,
     pub version: String,
@@ -30,7 +31,7 @@ pub(super) fn version_label(version: &str) -> &str {
 }
 
 impl Excerpt {
-    fn json(&self) -> Json {
+    pub(super) fn json(&self) -> Json {
         Json::object([
             ("path", string(&self.path)),
             ("version", string(&self.version)),
@@ -42,7 +43,7 @@ impl Excerpt {
         ])
     }
 
-    fn decode(j: &Json) -> Option<Self> {
+    pub(super) fn decode(j: &Json) -> Option<Self> {
         let path = j.get("path")?.as_str()?;
         files::relative(path).ok()?;
         let start = index(j, "start")?;
@@ -147,7 +148,23 @@ struct Capture<'a> {
     bytes: usize,
 }
 
-impl Capture<'_> {
+impl<'a> Capture<'a> {
+    fn open(project: &'a Path, git: &'a Git, cancel: &'a Cancel) -> Result<Self, String> {
+        let repo = find_root(project).ok_or_else(|| t!("agent-worktree-needs-git").to_owned())?;
+        git.inspect(&repo)?;
+        Ok(Self {
+            project,
+            repo,
+            git,
+            cancel,
+            dir: Dir::open_ambient_dir(project, cap_std::ambient_authority())
+                .map_err(|error| error.to_string())?,
+            evidence: Evidence::default(),
+            bytes: 0,
+            comparisons: 0,
+        })
+    }
+
     fn omit(&mut self, path: &Path) {
         self.evidence.partial = true;
         let paths = &mut self.evidence.omitted_paths;
@@ -173,17 +190,7 @@ impl Capture<'_> {
                 .unwrap_or_default());
         }
         let relative = path.strip_prefix(self.project).map_err(|e| e.to_string())?;
-        let meta = match self.dir.symlink_metadata(relative) {
-            Ok(m) => m,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(VersionContent::Absent),
-            Err(e) => return Err(e.to_string()),
-        };
-        if !meta.is_file() || meta.len() > FILE_BYTES as u64 {
-            return Ok(VersionContent::TooLarge(meta.len()));
-        }
-        files::read_limited(&self.dir, relative, FILE_BYTES)
-            .map(VersionContent::Bytes)
-            .map_err(|e| e.to_string())
+        disk_content(&self.dir, relative)
     }
 
     fn compare(
@@ -321,19 +328,7 @@ pub(super) fn capture(
     git: &Git,
     cancel: &Cancel,
 ) -> Result<Evidence, String> {
-    let repo = find_root(project).ok_or_else(|| t!("agent-worktree-needs-git").to_owned())?;
-    git.inspect(&repo)?;
-    let mut capture = Capture {
-        project,
-        repo,
-        git,
-        cancel,
-        dir: Dir::open_ambient_dir(project, cap_std::ambient_authority())
-            .map_err(|e| e.to_string())?,
-        evidence: Evidence::default(),
-        bytes: 0,
-        comparisons: 0,
-    };
+    let mut capture = Capture::open(project, git, cancel)?;
     let repo = &capture.repo;
     let (base, tip) = match target {
         Target::Uncommitted | Target::Custom(_) => {
@@ -361,4 +356,78 @@ pub(super) fn capture(
         capture.compare(old, base.as_deref().unwrap_or("HEAD"), new, &tip)?;
     }
     Ok(capture.evidence)
+}
+
+pub(super) fn related_source(
+    project: &Path,
+    git: &Git,
+    cancel: &Cancel,
+    relative: &Path,
+    anchor: &Excerpt,
+    lines: std::ops::RangeInclusive<usize>,
+) -> Result<Excerpt, String> {
+    let missing = || t!("agent-review-source-unavailable").to_owned();
+    let version = anchor.version.as_str();
+    if relative
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        || !matches!(version, "index" | "working")
+            && !(matches!(version.len(), 40 | 64) && version.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(missing());
+    }
+    let capture = Capture::open(project, git, cancel)?;
+    let path = project.join(relative);
+    let content = if version == "working" {
+        if matches!(
+            capture.content("index", Some(&path))?,
+            VersionContent::Absent
+        ) {
+            return Err(missing());
+        }
+        let dir = checkpoint::parent_dir(&capture.dir, relative, false)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(missing)?;
+        let name = relative.file_name().ok_or_else(missing)?;
+        disk_content(&dir, Path::new(name))?
+    } else {
+        capture.content(version, Some(&path))?
+    };
+    let VersionContent::Bytes(bytes) = content else {
+        return Err(missing());
+    };
+    let (text, _) = files::decode(&bytes)?;
+    let first = *lines.start();
+    let last = *lines.end();
+    let lines = winc_core::diff::lines(&text);
+    let text = lines
+        .get(first - 1..last)
+        .ok_or_else(missing)?
+        .iter()
+        .map(|line| line.trim_end_matches(['\r', '\n']))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(Excerpt {
+        path: relative.to_str().ok_or_else(missing)?.to_owned(),
+        version: anchor.version.clone(),
+        added: anchor.added,
+        start: first,
+        first,
+        last,
+        text,
+    })
+}
+
+fn disk_content(dir: &Dir, relative: &Path) -> Result<VersionContent, String> {
+    let meta = match dir.symlink_metadata(relative) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(VersionContent::Absent),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !meta.is_file() || meta.len() > FILE_BYTES as u64 {
+        return Ok(VersionContent::TooLarge(meta.len()));
+    }
+    files::read_limited(dir, relative, FILE_BYTES)
+        .map(VersionContent::Bytes)
+        .map_err(|e| e.to_string())
 }

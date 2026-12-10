@@ -12,7 +12,7 @@ use winc_config::{McpServer, McpTransport};
 use winc_editor::shell::{Cancel, Shell};
 use winc_i18n::t;
 
-mod watch;
+pub(super) mod watch;
 
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SHUTDOWN: Duration = Duration::from_millis(500);

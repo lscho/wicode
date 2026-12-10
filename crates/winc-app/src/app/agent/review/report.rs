@@ -3,6 +3,7 @@ use super::{evidence::version_label, *};
 
 const MAX_FINDINGS: usize = 32;
 const MAX_NOTE: usize = 1200;
+const MAX_SUPPORT: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Report {
@@ -10,6 +11,7 @@ pub(crate) struct Report {
     pub(super) target: Target,
     pub(super) checkout: String,
     pub(super) findings: Vec<Finding>,
+    sources: sources::Saved,
     comparison: Vec<Compared>,
     compared: bool,
     partial: bool,
@@ -29,9 +31,29 @@ pub(super) struct Finding {
     line: usize,
     end_line: Option<usize>,
     source_line: String,
+    supporting: Vec<Supporting>,
     previous: Option<usize>,
     addressed: bool,
     note: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Supporting {
+    read: usize,
+    line: usize,
+}
+
+impl Supporting {
+    fn decode(item: &Json) -> Option<Self> {
+        Some(Self {
+            read: index(item, "read")?,
+            line: index(item, "line")?,
+        })
+    }
+
+    fn encode(self) -> Json {
+        Json::object([("read", number(self.read)), ("line", number(self.line))])
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,7 +129,7 @@ impl Finding {
         label
     }
 
-    fn from_model(item: &Json, evidence: &Evidence) -> Option<Self> {
+    fn from_model(item: &Json, evidence: &Evidence, sources: &sources::Saved) -> Option<Self> {
         let priority = field(item, "priority", 2)?;
         if !matches!(priority, "P0" | "P1" | "P2" | "P3") {
             return None;
@@ -115,6 +137,20 @@ impl Finding {
         let excerpt = index(item, "excerpt")?;
         let line = index(item, "line")?;
         let e = excerpt_line(evidence, excerpt, line)?;
+        let supporting = item
+            .get("supporting")
+            .and_then(Json::as_array)
+            .unwrap_or_default()
+            .iter()
+            .take(MAX_SUPPORT)
+            .map(|item| {
+                let citation = Supporting::decode(item)?;
+                let source = sources.get(&citation.read)?;
+                (source.first..=source.last)
+                    .contains(&citation.line)
+                    .then_some(citation)
+            })
+            .collect::<Option<Vec<_>>>()?;
         Some(Self {
             priority: priority.into(),
             title: field(item, "title", 512)?.into(),
@@ -133,6 +169,7 @@ impl Finding {
                 .chars()
                 .take(240)
                 .collect(),
+            supporting,
             previous: index(item, "previous").and_then(|i| i.checked_sub(1)),
             addressed: false,
             note: String::new(),
@@ -152,15 +189,26 @@ impl Finding {
     }
 
     fn encode(&self) -> Json {
-        Json::object(self.diagnostic().into_iter().chain([
-            ("excerpt", self.excerpt.map_or(Json::Null, number)),
-            ("endLine", self.end_line.map_or(Json::Null, number)),
-            ("sourceLine", string(&self.source_line)),
-            (
-                "previous",
-                self.previous.map_or(Json::Null, |i| number(i + 1)),
-            ),
-        ]))
+        Json::object(
+            self.diagnostic().into_iter().chain([
+                ("excerpt", self.excerpt.map_or(Json::Null, number)),
+                ("endLine", self.end_line.map_or(Json::Null, number)),
+                ("sourceLine", string(&self.source_line)),
+                (
+                    "supporting",
+                    Json::Array(
+                        self.supporting
+                            .iter()
+                            .map(|citation| citation.encode())
+                            .collect(),
+                    ),
+                ),
+                (
+                    "previous",
+                    self.previous.map_or(Json::Null, |i| number(i + 1)),
+                ),
+            ]),
+        )
     }
 
     fn decode(item: &Json) -> Option<Self> {
@@ -176,6 +224,14 @@ impl Finding {
             line: index(item, "line")?,
             end_line: index(item, "endLine"),
             source_line: get("sourceLine")?.into(),
+            supporting: item
+                .get("supporting")
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .iter()
+                .take(MAX_SUPPORT)
+                .map(Supporting::decode)
+                .collect::<Option<_>>()?,
             previous: index(item, "previous").map(|i| i - 1),
             addressed: false,
             note: String::new(),
@@ -235,6 +291,7 @@ impl Report {
         target: Target,
         checkout: String,
         evidence: &Evidence,
+        sources: &sources::Saved,
         baseline: Option<&Self>,
     ) -> Result<Self, String> {
         let invalid = || t!("agent-review-invalid-reply").to_owned();
@@ -253,14 +310,20 @@ impl Report {
         let mut findings = items
             .iter()
             .take(MAX_FINDINGS)
-            .map(|item| Finding::from_model(item, evidence).ok_or_else(invalid))
+            .map(|item| Finding::from_model(item, evidence, sources).ok_or_else(invalid))
             .collect::<Result<Vec<_>, _>>()?;
         findings.sort_by(|a, b| a.priority.cmp(&b.priority));
+        let sources = findings
+            .iter()
+            .flat_map(|f| &f.supporting)
+            .map(|citation| (citation.read, sources[&citation.read].clone()))
+            .collect();
         let mut result = Self {
             id,
             target,
             checkout,
             findings,
+            sources,
             comparison: Vec::new(),
             compared: baseline.is_some(),
             partial: evidence.partial || items.len() > MAX_FINDINGS,
@@ -388,6 +451,7 @@ impl Report {
                 "findings",
                 Json::Array(self.findings.iter().map(Finding::encode).collect()),
             ),
+            ("sources", sources::encode(&self.sources)),
             ("partial", Json::Bool(self.partial)),
             ("hasChanges", Json::Bool(self.has_changes)),
             (
@@ -420,7 +484,21 @@ impl Report {
                         .iter()
                         .map(|f| {
                             let range = f.end_line.map(|end| ("endLine", number(end)));
-                            Json::object(f.diagnostic().into_iter().chain(range))
+                            let supporting = f
+                                .supporting
+                                .iter()
+                                .filter_map(|citation| {
+                                    let source = self.sources.get(&citation.read)?;
+                                    Some(Json::object([
+                                        ("path", string(&source.path)),
+                                        ("version", string(&source.version)),
+                                        ("line", number(citation.line)),
+                                    ]))
+                                })
+                                .collect::<Vec<_>>();
+                            let related = (!supporting.is_empty())
+                                .then_some(("supporting", Json::Array(supporting)));
+                            Json::object(f.diagnostic().into_iter().chain(range).chain(related))
                         })
                         .collect(),
                 ),
@@ -441,6 +519,10 @@ impl Report {
                 .iter()
                 .map(Finding::decode)
                 .collect::<Option<_>>()?,
+            sources: match data.get("sources") {
+                Some(sources) => sources::decode(sources)?,
+                None => sources::Saved::new(),
+            },
             compared: comparison.is_some(),
             comparison: comparison
                 .unwrap_or_default()
@@ -573,6 +655,25 @@ impl Report {
                 let _ = write!(out, " · {}", version_label(&finding.version));
             }
             let _ = writeln!(out, "\n\n{}\n", finding.body);
+            for citation in &finding.supporting {
+                if let Some(source) = self.related_source(citation.read, citation.line) {
+                    let label = plain(&format!("{}:{}", source.path, citation.line));
+                    let link = if history {
+                        format!(
+                            "[{label}](winc-review:{}/related/{}/{})",
+                            self.id, citation.read, citation.line
+                        )
+                    } else {
+                        label
+                    };
+                    let _ = writeln!(
+                        out,
+                        "{} · {link} · {}\n",
+                        t!("agent-review-related-source"),
+                        version_label(&source.version)
+                    );
+                }
+            }
             if history {
                 let status = if finding.addressed {
                     let _ = write!(out, "{} · ", t!("agent-review-addressed"));
@@ -653,6 +754,13 @@ impl Report {
 
     pub(crate) fn id(&self) -> &str {
         &self.id
+    }
+
+    pub(super) fn related_source(&self, read: usize, line: usize) -> Option<&evidence::Excerpt> {
+        let source = self.sources.get(&read)?;
+        (source.first..=source.last)
+            .contains(&line)
+            .then_some(source)
     }
 
     pub(crate) fn has_control(&self, url: &str) -> bool {

@@ -103,6 +103,7 @@ fn reviews_reject_invalid_findings_and_preserve_partial_coverage() {
             Target::Uncommitted,
             "local".into(),
             &evidence,
+            &sources::Saved::new(),
             None,
         )
     };
@@ -145,6 +146,7 @@ fn repeat_reviews_distinguish_new_existing_confirmed_and_unverified_findings() {
         Target::Uncommitted,
         "local".into(),
         &before,
+        &sources::Saved::new(),
         None,
     )
     .unwrap();
@@ -157,7 +159,7 @@ fn repeat_reviews_distinguish_new_existing_confirmed_and_unverified_findings() {
             {"previous":2,"excerpt":1,"line":6,"reason":"Unchanged line."},
             {"previous":3,"excerpt":2,"line":1,"reason":"Different layer."}
         ]}"#,
-        "repeat".into(), Target::Uncommitted, "local".into(), &after, Some(&baseline),
+        "repeat".into(), Target::Uncommitted, "local".into(), &after, &sources::Saved::new(), Some(&baseline),
     ).unwrap();
     let encoded = result.encode();
     let comparison = encoded.get("comparison").unwrap().as_array().unwrap();
@@ -171,6 +173,177 @@ fn repeat_reviews_distinguish_new_existing_confirmed_and_unverified_findings() {
     assert_eq!(findings[1].get("previous"), Some(&Json::Null));
     assert!(result.text(true).contains("winc-review:repeat/1/5"));
     assert_eq!(Report::decode(&encoded).unwrap(), result);
+}
+
+#[test]
+fn review_related_sources_use_the_cited_index_version_and_survive_retry() {
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+
+    let temp = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let caller = root.join("caller.rs");
+    let helper = root.join("helper.rs");
+    let original = "pub fn maximum() -> usize {\n    10 // from index\n}\n";
+    fs::write(&caller, "fn run() { check(5); }\n").unwrap();
+    fs::write(&helper, original).unwrap();
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "base"]);
+    fs::write(&caller, "fn run() { check(100); }\n").unwrap();
+    git(&root, &["add", "caller.rs"]);
+    fs::write(
+        &helper,
+        "pub fn maximum() -> usize {\n    100 // working copy\n}\n",
+    )
+    .unwrap();
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let (config, _) = winc_config::Config::parse(&format!(
+        r#"{{"ai":{{"model":"fixture","baseUrl":"http://{}/v1","timeout":10}}}}"#,
+        listener.local_addr().unwrap()
+    ));
+    let (stop, until) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let mut step = 0;
+        let mut anchor = 0;
+        super::super::test_server::serve_requests(listener, until, |conn, body| {
+            let request = Json::parse(&body).unwrap();
+            let messages = request.get("messages").unwrap().as_array().unwrap();
+            let last = messages.last().unwrap();
+            let last_role = last.get("role").and_then(Json::as_str).unwrap();
+            let content = last.get("content").and_then(Json::as_str).unwrap();
+            let finding = |anchor, line| {
+                format!(
+                    r#"{{"findings":[{{"priority":"P1","title":"参数超过允许范围","body":"接收方只接受较小的值。","excerpt":{anchor},"line":1,"supporting":[{{"read":1,"line":{line}}}]}}]}}"#
+                )
+            };
+            let delta = match step {
+                0 => {
+                    let review = Json::parse(content).unwrap();
+                    anchor = review
+                        .get("evidence")
+                        .unwrap()
+                        .get("excerpts")
+                        .unwrap()
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .position(|e| {
+                            e.get("path").and_then(Json::as_str) == Some("caller.rs")
+                                && e.get("version").and_then(Json::as_str) == Some("index")
+                        })
+                        .unwrap()
+                        + 1;
+                    let args =
+                        format!(r#"{{"path":"helper.rs","excerpt":{anchor},"first":1,"last":3}}"#);
+                    format!(
+                        r#"{{"tool_calls":[{{"index":0,"id":"read-helper","type":"function","function":{{"name":"{READ_SOURCE}","arguments":{}}}}}]}}"#,
+                        string(&args).compact(),
+                    )
+                }
+                1 => {
+                    assert_eq!(last_role, "tool");
+                    assert_eq!(
+                        last.get("tool_call_id").and_then(Json::as_str),
+                        Some("read-helper")
+                    );
+                    assert!(content.contains("from index") && !content.contains("working copy"));
+                    format!(r#"{{"content":{}}}"#, string(&finding(anchor, 9)).compact())
+                }
+                2 => {
+                    let review = Json::parse(content).unwrap();
+                    let related = &review.get("relatedSources").unwrap().as_array().unwrap()[0];
+                    assert!(
+                        related
+                            .get("source")
+                            .unwrap()
+                            .get("text")
+                            .unwrap()
+                            .as_str()
+                            .unwrap()
+                            .contains("from index")
+                    );
+                    format!(r#"{{"content":{}}}"#, string(&finding(anchor, 2)).compact())
+                }
+                _ => panic!("unexpected review request"),
+            };
+            let data = format!("data: {{\"choices\":[{{\"delta\":{delta}}}]}}\n\ndata: [DONE]\n\n");
+            write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len()).unwrap();
+            step += 1;
+        });
+        step
+    });
+    let open = || {
+        let mut app = blank_app(true);
+        app.config = config.clone();
+        app.store.state_path = Some(state.path().join("state.json"));
+        app.open_folder_now(&root);
+        app.show_agent_tab();
+        app.terminal.width = 330.0;
+        app
+    };
+    let mut app = open();
+    app.start_agent_action("/review");
+    assert!(app.agent.chat.retry_row().is_some());
+    let id = app.agent.chat.session_id().to_owned();
+    drop(app);
+    git(&root, &["add", "helper.rs"]);
+    let mut app = open();
+    app.open_agent_chat(&id).unwrap();
+    assert!(app.agent_local_command("/retry"));
+    assert!(app.agent.chat.retry_row().is_none());
+    let Role::Review(report) = &app.agent.chat.messages.last().unwrap().role else {
+        panic!("expected a review with supporting evidence")
+    };
+    let encoded = report.cli_data();
+    let supports = encoded.get("findings").unwrap().as_array().unwrap()[0]
+        .get("supporting")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        supports[0].get("version").and_then(Json::as_str),
+        Some("index")
+    );
+    assert_eq!(supports[0].get("line").and_then(Json::as_number), Some(2.0));
+    assert!(
+        Report::decode(&report.encode())
+            .unwrap()
+            .text(true)
+            .contains("/related/1/2")
+    );
+    paint(&mut app);
+    let rect = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find_map(|(rect, action)| {
+            matches!(action, HistoryAction::Link(url) if url.ends_with("/related/1/2"))
+                .then_some(*rect)
+        })
+        .unwrap();
+    crate::app::snapshot::shoot_if_asked(&mut app, "agent-review-related-source");
+    click(&mut app, (rect.x + 2., rect.y + rect.h / 2.));
+    let saved = app.editor.active().unwrap();
+    assert!(saved.readonly_reason().is_some());
+    assert!(
+        saved
+            .text()
+            .rope()
+            .unwrap()
+            .to_string()
+            .contains("from index")
+    );
+    assert_eq!(
+        saved.selection.head,
+        original.lines().next().unwrap().chars().count() + 1
+    );
+    stop.send(()).unwrap();
+    assert_eq!(server.join().unwrap(), 3);
 }
 
 #[test]
@@ -196,11 +369,9 @@ fn panel_review_retries_the_saved_diff_and_opens_current_or_historical_lines() {
         let mut sent = Vec::new();
         super::super::test_server::serve_requests(listener, until, |conn, body| {
             let request = Json::parse(&body).unwrap();
-            assert!(
-                request
-                    .get("tools")
-                    .is_none_or(|tools| tools.as_array().is_some_and(<[_]>::is_empty))
-            );
+            let tools = request.get("tools").unwrap().as_array().unwrap();
+            assert_eq!(tools.len(), 1);
+            assert!(tools[0].compact().contains(READ_SOURCE));
             let content = request
                 .get("messages")
                 .unwrap()

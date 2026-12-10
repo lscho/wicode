@@ -268,14 +268,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     } else {
         let endpoint = endpoint.expect("model command must resolve a provider");
         if let Some(target) = review {
-            let result = review::Request::new(target, config.git_path).run(
-                &endpoint,
-                &root,
-                &shell,
-                &turn.cancel,
-                &steering,
-                &emit,
-            );
+            let request = match journal {
+                Some(journal) => journal.review_request(target, config.git_path, retry_turn),
+                None => review::Request::new(target, config.git_path),
+            };
+            let result = request.run(&endpoint, &root, &shell, &turn.cancel, &steering, &emit);
             if let Err(error) = &result {
                 emit(AgentEvent::Failed(error.clone()));
             }

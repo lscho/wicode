@@ -33,6 +33,11 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("agent-find-placeholder"),
                 String::new(),
             ),
+            crate::app::PromptKind::AgentMcpTemplate { server, .. } => (
+                t!("agent-mcp-template-fill"),
+                t!("agent-mcp-template-placeholder"),
+                server.clone(),
+            ),
             crate::app::PromptKind::AgentChildGuidance { name, .. } => (
                 t!("agent-delegation-guidance"),
                 t!("agent-delegation-note-placeholder"),

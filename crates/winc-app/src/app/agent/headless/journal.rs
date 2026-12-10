@@ -205,6 +205,15 @@ impl Journal {
             .map_or_else(Vec::new, |recovery| recovery.tools.clone())
     }
 
+    pub(super) fn review_request(
+        &self,
+        target: review::Target,
+        git_path: Option<String>,
+        retry: bool,
+    ) -> review::Request {
+        review::Request::from_chat(target, &self.state().chat, git_path, retry, None)
+    }
+
     pub(super) fn recovering_goal(&self) -> bool {
         let state = self.state();
         state.chat.retry_row().is_some()

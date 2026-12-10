@@ -86,6 +86,46 @@ impl Activity {
             .unwrap_or_default()
     }
 
+    pub(crate) fn verb(&self) -> &str {
+        match self.call.name.as_str() {
+            "read_file" => t!("agent-read"),
+            "write_file" | "edit_file" | "apply_patch" => t!("agent-edit"),
+            "list_files" => t!("agent-list"),
+            "search_files" => t!("agent-search"),
+            "inspect_symbol" => t!("agent-symbols"),
+            "run_command" => t!("agent-run"),
+            "update_plan" => t!("agent-plan-action"),
+            "report_goal" => t!("agent-goal-result"),
+            "collabAgentToolCall" | "subAgentActivity" => t!("agent-subagent"),
+            delegation::SPAWN => t!("agent-subagent"),
+            delegation::WAIT => t!("agent-delegation-wait"),
+            delegation::LIST => t!("agent-delegation-list"),
+            delegation::CANCEL => t!("agent-delegation-stop"),
+            delegation::SEND => t!("agent-delegation-guidance"),
+            "compact_context" => t!("agent-summary-tool"),
+            "request_user_input" => t!("agent-question"),
+            "web_search" => t!("agent-web-search"),
+            "worktree_create" => t!("agent-worktree-action"),
+            "worktree_archive" => t!("agent-worktree-archive"),
+            "worktree_restore" => t!("agent-worktree-restore"),
+            "handoff_local" => t!("agent-handoff-local"),
+            "handoff_worktree" => t!("agent-handoff-worktree"),
+            "worktree_apply" => t!("agent-worktree-apply"),
+            "worktree_diff" => t!("agent-worktree-preview"),
+            "code_review" => t!("agent-review-label"),
+            "review_changes" => t!("agent-review-changes"),
+            review::READ_SOURCE => t!("agent-review-read-source"),
+            "mcp_login" => t!("agent-mcp-login-label"),
+            "mcp_logout" => t!("agent-mcp-logout-label"),
+            resources::LIST => t!("agent-mcp-resource-list"),
+            resources::READ => t!("agent-mcp-resource-read"),
+            resources::WATCH => t!("agent-mcp-resource-watch"),
+            resources::FOLLOW => t!("agent-mcp-follow-action"),
+            "permissions" => t!("agent-permissions-action"),
+            _ => &self.call.name,
+        }
+    }
+
     pub(crate) fn tool_heading(&self) -> std::borrow::Cow<'_, str> {
         if let Some(child) = &self.history.delegated {
             return child.name.as_str().into();
@@ -98,7 +138,10 @@ impl Activity {
 
     pub(crate) fn shows_output_when_collapsed(&self) -> bool {
         matches!(self.status, ToolStatus::Failed | ToolStatus::Blocked)
-            || self.call.name == resources::WATCH && self.status == ToolStatus::Running
+            || matches!(
+                self.call.name.as_str(),
+                resources::WATCH | resources::FOLLOW
+            ) && self.status == ToolStatus::Running
             || self.history.mcp.is_some()
                 && matches!(
                     self.status,
@@ -131,7 +174,7 @@ impl Activity {
             });
         }
         Some(match self.call.name.as_str() {
-            "read_file" => StepKind::Read,
+            "read_file" | super::review::READ_SOURCE => StepKind::Read,
             "list_files" => StepKind::List,
             "search_files" | "inspect_symbol" => StepKind::Search,
             "write_file" | "edit_file" | "apply_patch" => StepKind::Edit,

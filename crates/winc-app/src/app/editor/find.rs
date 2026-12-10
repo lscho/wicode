@@ -702,6 +702,14 @@ impl App {
                 self.focus = Focus::AgentInput;
                 self.find_agent_message(&input);
             }
+            PromptKind::AgentMcpTemplate {
+                session,
+                server,
+                address,
+            } => {
+                self.focus = Focus::AgentHistory;
+                self.submit_mcp_template(session, server, address, &input);
+            }
             PromptKind::AgentChildGuidance { session, child, .. } => {
                 self.focus = Focus::AgentHistory;
                 self.submit_child_guidance(&session, &child, &input);

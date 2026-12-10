@@ -5,12 +5,15 @@ use crate::app::agent::history::output;
 use crate::app::agent::{Message, Role};
 use winc_preview::markdown::{self, Block};
 
+mod subscription;
+mod template;
 #[cfg(test)]
 mod tests;
 
 pub(crate) const LIST: &str = "mcp_list_resources";
 pub(crate) const READ: &str = "mcp_read_resource";
 pub(crate) const WATCH: &str = "mcp_watch_resource";
+pub(crate) const FOLLOW: &str = "mcp_follow_resource";
 pub(crate) const LINK: &str = "winc-mcp-resource:";
 pub(in crate::app::agent) const MENTION: &str = "mcp-resource:";
 const ACTIVITY_PREFIX: &str = "resource-";
@@ -23,8 +26,15 @@ pub(in crate::app::agent) enum Action {
     Read {
         server: String,
         uri: String,
-        watch: bool,
+        mode: ReadMode,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::app::agent) enum ReadMode {
+    Once,
+    Next,
+    Follow,
 }
 
 pub(in crate::app::agent) fn valid_name(name: &str) -> bool {
@@ -55,6 +65,7 @@ fn valid_uri(uri: &str, template: bool) -> bool {
 
 impl Action {
     pub(in crate::app::agent) fn parse(args: &str) -> Option<Result<Self, String>> {
+        let args = args.trim_start();
         let mut words = args.split_whitespace();
         let verb = words.next()?;
         let command = match verb {
@@ -63,21 +74,43 @@ impl Action {
                 (words.next().is_none() && server.is_none_or(valid_name))
                     .then(|| Self::List(server.map(str::to_owned)))
             }
-            "read" | "watch" => {
+            "read" | "watch" | "follow" => {
                 let server = words.next().filter(|name| valid_name(name));
                 let uri = words.next().filter(|uri| valid_uri(uri, false));
                 match (server, uri, words.next()) {
                     (Some(server), Some(uri), None) => Some(Self::Read {
                         server: server.into(),
                         uri: uri.into(),
-                        watch: verb == "watch",
+                        mode: match verb {
+                            "watch" => ReadMode::Next,
+                            "follow" => ReadMode::Follow,
+                            _ => ReadMode::Once,
+                        },
                     }),
                     _ => None,
                 }
             }
+            "template" => return Some(Self::expand_command(args["template".len()..].trim())),
             _ => return None,
         };
         Some(command.ok_or_else(|| t!("agent-mcp-resource-help").to_owned()))
+    }
+
+    fn expand_command(args: &str) -> Result<Self, String> {
+        let invalid = || t!("agent-mcp-template-help").to_owned();
+        let (server, rest) = args.split_once(char::is_whitespace).ok_or_else(invalid)?;
+        let (address, input) = rest
+            .trim_start()
+            .split_once(char::is_whitespace)
+            .ok_or_else(invalid)?;
+        if !valid_name(server) {
+            return Err(invalid());
+        }
+        Ok(Self::Read {
+            server: server.to_owned(),
+            uri: template::expand(address, input.trim())?,
+            mode: ReadMode::Once,
+        })
     }
 
     fn server(&self) -> Option<&str> {
@@ -310,8 +343,12 @@ pub(super) fn run(
         let id = format!("{ACTIVITY_PREFIX}{}", sessions::new_id());
         let (name, parameters) = match action {
             Action::List(_) => (LIST, Json::object([("tool", text(&server.name))])),
-            Action::Read { uri, watch, .. } => (
-                if *watch { WATCH } else { READ },
+            Action::Read { uri, mode, .. } => (
+                match mode {
+                    ReadMode::Once => READ,
+                    ReadMode::Next => WATCH,
+                    ReadMode::Follow => FOLLOW,
+                },
                 Json::object([("tool", text(&server.name)), ("uri", text(uri))]),
             ),
         };
@@ -320,23 +357,41 @@ pub(super) fn run(
             name: name.into(),
             arguments: parameters.compact(),
         }));
-        let result = auth::connect(server, root, shell, cancel).and_then(|mut wire| {
-            auth::check_binding(server, wire.binding.as_deref())?;
-            match action {
-                Action::List(_) => list(&mut wire.client, cancel),
-                Action::Read { uri, watch, .. } => {
-                    if *watch {
-                        wire.client.wait_for_resource(uri, cancel, &|status| {
-                            emit(AgentEvent::Log(id.clone(), status.to_owned()));
-                        })?;
-                        auth::check_binding(server, wire.binding.as_deref())?;
-                    }
-                    let mut interaction = elicitation::Exchange::new(&server.name, ask, emit)
-                        .bound(server, wire.binding.as_deref());
-                    read(&mut wire.client, uri, cancel, &mut interaction, store)
-                }
+        let result = if let Action::Read {
+            uri,
+            mode: ReadMode::Follow,
+            ..
+        } = action
+        {
+            subscription::Subscription {
+                server,
+                root,
+                shell,
+                cancel,
+                emit,
+                ask,
+                store,
             }
-        });
+            .run(uri, &id)
+        } else {
+            auth::connect(server, root, shell, cancel).and_then(|mut wire| {
+                auth::check_binding(server, wire.binding.as_deref())?;
+                match action {
+                    Action::List(_) => list(&mut wire.client, cancel),
+                    Action::Read { uri, mode, .. } => {
+                        if *mode == ReadMode::Next {
+                            wire.client.wait_for_resource(uri, cancel, &|status| {
+                                emit(AgentEvent::Log(id.clone(), status.to_owned()));
+                            })?;
+                            auth::check_binding(server, wire.binding.as_deref())?;
+                        }
+                        let mut interaction = elicitation::Exchange::new(&server.name, ask, emit)
+                            .bound(server, wire.binding.as_deref());
+                        read(&mut wire.client, uri, cancel, &mut interaction, store)
+                    }
+                }
+            })
+        };
         let (status, output) = match result {
             Ok(mut output) => {
                 std::mem::take(&mut output.media).emit(&id, emit);
@@ -393,6 +448,19 @@ pub(in crate::app::agent) fn cli_output(id: &str, value: &str) -> Option<String>
 }
 
 pub(in crate::app::agent) fn blocks(tool: &Activity, value: &str) -> Option<Vec<Block>> {
+    if tool.call.name == FOLLOW {
+        let mut blocks = Vec::new();
+        if !value.is_empty() {
+            blocks.push(super::super::history::literal(value));
+        }
+        if matches!(tool.status, ToolStatus::Interrupted | ToolStatus::Failed) {
+            let label = t!("agent-mcp-follow-resume");
+            blocks.extend(
+                markdown::parse(&format!("[{label}]({LINK}{}/follow)", tool.call.id)).blocks,
+            );
+        }
+        return Some(blocks);
+    }
     let data = Json::parse(value)?;
     let items = items(&data)?;
     let mut blocks = Vec::new();
@@ -411,9 +479,16 @@ pub(in crate::app::agent) fn blocks(tool: &Activity, value: &str) -> Option<Vec<
                 format!("`{uri}`")
             };
             let mut line = if item.get("template").and_then(Json::as_bool) == Some(true) {
+                let label = if template::parameters(uri).is_some() {
+                    format!(
+                        "[{}]({LINK}{id}/template/{i})",
+                        t!("agent-mcp-template-fill")
+                    )
+                } else {
+                    t!("agent-mcp-resource-template").to_owned()
+                };
                 format!(
-                    "**{title}** · {} · [{}]({LINK}{id}/copy/{i})",
-                    t!("agent-mcp-resource-template"),
+                    "**{title}** · {label} · [{}]({LINK}{id}/copy/{i})",
                     t!("agent-mcp-resource-copy-uri"),
                 )
             } else {
@@ -423,8 +498,8 @@ pub(in crate::app::agent) fn blocks(tool: &Activity, value: &str) -> Option<Vec<
                 use std::fmt::Write as _;
                 let _ = write!(
                     line,
-                    " · [{}]({LINK}{id}/watch/{i})",
-                    t!("agent-mcp-resource-watch")
+                    " · [{}]({LINK}{id}/follow/{i})",
+                    t!("agent-mcp-follow-action")
                 );
             }
             blocks.extend(markdown::parse(&format!("{line}\n\n{address}\n\n{detail}")).blocks);
@@ -481,9 +556,13 @@ pub(crate) fn owns_link(message: &Message, url: &str) -> bool {
     let Some((id, operation)) = url.strip_prefix(LINK).and_then(|link| link.split_once('/')) else {
         return false;
     };
-    matches!(&message.role, Role::Tool(tool) if tool.call.id == id && tool.status == ToolStatus::Done && (
-        (tool.call.name == LIST && (operation.starts_with("read/") || operation.starts_with("copy/") || operation.starts_with("watch/")))
-        || (matches!(tool.call.name.as_str(), READ | WATCH) && matches!(operation, "open" | "attach"))
+    matches!(&message.role, Role::Tool(tool) if tool.call.id == id && (
+        tool.status == ToolStatus::Done && (
+            (tool.call.name == LIST && (operation.starts_with("read/") || operation.starts_with("copy/") || operation.starts_with("follow/") || operation.starts_with("template/")))
+            || (matches!(tool.call.name.as_str(), READ | WATCH) && matches!(operation, "open" | "attach"))
+        ) || tool.call.name == FOLLOW
+            && matches!(tool.status, ToolStatus::Interrupted | ToolStatus::Failed)
+            && operation == "follow"
     ))
 }
 
@@ -504,6 +583,15 @@ impl App {
         };
         let Role::Tool(tool) = &row.role else { return };
         let server = tool.detail();
+        if tool.call.name == FOLLOW && operation == "follow" {
+            let args = ToolArgs::parse(&tool.call);
+            if valid_name(&server)
+                && let Some(uri) = args.string("uri").filter(|uri| valid_uri(uri, false))
+            {
+                self.start_agent_action(&format!("/mcp follow {server} {uri}"));
+            }
+            return;
+        }
         let Ok(text) = self.agent.chat.read_body(row) else {
             self.notify(
                 crate::app::NoticeKind::Warning,
@@ -524,11 +612,27 @@ impl App {
             let uri = field(item, "uri");
             if verb == "copy" {
                 self.finish_agent_copy(uri.to_owned());
+            } else if verb == "template"
+                && valid_name(&server)
+                && item.get("template").and_then(Json::as_bool) == Some(true)
+                && let Some(parameters) = template::parameters(uri)
+            {
+                let mut field = crate::app::TextField::default();
+                field.set_text(&parameters.compact());
+                field.select_all();
+                self.open_prompt(
+                    crate::app::PromptKind::AgentMcpTemplate {
+                        session: self.agent.chat.session_id().to_owned(),
+                        server,
+                        address: uri.to_owned(),
+                    },
+                    field,
+                );
             } else if valid_name(&server)
                 && valid_uri(uri, false)
                 && item.get("template").and_then(Json::as_bool) == Some(false)
                 && (verb == "read"
-                    || verb == "watch"
+                    || verb == "follow"
                         && item.get("subscribe").and_then(Json::as_bool) == Some(true))
             {
                 self.start_agent_action(&format!("/mcp {verb} {server} {uri}"));
@@ -556,6 +660,34 @@ impl App {
                 }
                 self.focus = crate::app::Focus::AgentInput;
                 self.save_agent_chat();
+            }
+        }
+    }
+
+    pub(in crate::app) fn submit_mcp_template(
+        &mut self,
+        session: String,
+        server: String,
+        address: String,
+        input: &str,
+    ) {
+        if session != self.agent.chat.session_id() || !valid_name(&server) {
+            return;
+        }
+        match template::expand(&address, input.trim()) {
+            Ok(uri) => self.start_agent_action(&format!("/mcp read {server} {uri}")),
+            Err(error) => {
+                self.notify(crate::app::NoticeKind::Warning, error);
+                let mut field = crate::app::TextField::default();
+                field.set_text(input);
+                self.open_prompt(
+                    crate::app::PromptKind::AgentMcpTemplate {
+                        session,
+                        server,
+                        address,
+                    },
+                    field,
+                );
             }
         }
     }

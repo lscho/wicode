@@ -8,6 +8,8 @@ mod evidence;
 use evidence::Evidence;
 mod report;
 pub(crate) use report::Report;
+mod sources;
+pub(crate) use sources::TOOL as READ_SOURCE;
 #[cfg(test)]
 mod tests;
 
@@ -121,6 +123,7 @@ pub(super) struct Request {
     target: Target,
     git_path: Option<String>,
     saved: Option<(String, String)>,
+    saved_sources: sources::Saved,
     notes: Vec<String>,
     checkout: String,
     baseline: Option<Arc<Report>>,
@@ -132,6 +135,7 @@ impl Request {
             target,
             git_path,
             saved: None,
+            saved_sources: sources::Saved::new(),
             notes: Vec::new(),
             checkout: "local".into(),
             baseline: None,
@@ -155,9 +159,16 @@ impl Request {
             .unwrap_or_default();
         let saved = rows.iter().find_map(|m| match &m.role {
             Role::Tool(t) if t.call.name == "review_changes" && t.status == ToolStatus::Done => {
-                Some((t.call.id.clone(), m.text.preview().to_owned()))
+                Some((
+                    t.call.id.clone(),
+                    chat.read_body(m)
+                        .map_or_else(|_| String::new(), |text| text.into_owned()),
+                ))
             }
             _ => None,
+        });
+        let saved_sources = saved.as_ref().map_or_else(sources::Saved::new, |(id, _)| {
+            sources::saved(chat, rows, id)
         });
         let notes = rows
             .iter()
@@ -176,6 +187,7 @@ impl Request {
             target,
             git_path,
             saved,
+            saved_sources,
             notes,
             checkout: checkout(chat).into(),
             baseline,
@@ -226,6 +238,9 @@ impl Request {
                 Locale::EnUs => "English",
             }
         );
+        instructions.push_str(
+            "\nIf understanding a changed line requires another tracked file, call read_review_source with the related path, changed excerpt number and source line range. Existing relatedSources and tool output carry read numbers. Keep the finding's excerpt and line anchored to a changed line. To cite related evidence, add a supporting array of up to three objects with read and line fields. Use only returned read numbers and their line ranges. Finish the review once you have enough evidence.",
+        );
         if self.baseline.is_some() {
             instructions.push_str("\nThis is a repeat review. The input includes previousFindings from the same scope. When a current finding is the same issue, set its previous field to that earlier finding's id. For a previous issue whose fix is visible, append an object to a resolved array with previous (the earlier id), excerpt, line and reason. Cite the changed line that demonstrates the fix. The absence of a finding alone is insufficient. A staging-area issue needs evidence from the staging area. Leave issues without clear evidence out of resolved.");
         }
@@ -238,7 +253,6 @@ impl Request {
                 text.chars().take(8000).collect::<String>()
             );
         }
-        let budget = transcript::Budget::new(Some(endpoint), &[]);
         let mut request = vec![
             ("target", self.target.wire()),
             ("evidence", evidence.json()),
@@ -246,13 +260,31 @@ impl Request {
         if let Some(baseline) = &self.baseline {
             request.push(("previousFindings", baseline.previous_findings()));
         }
+        if !self.saved_sources.is_empty() {
+            request.push(("relatedSources", sources::encode(&self.saved_sources)));
+        }
         let mut input = Json::object(request).compact();
         for note in self.notes {
             let _ = write!(input, "\nAdditional user request: {note}");
         }
+        let mut reader = sources::Reader {
+            review: &id,
+            root,
+            git_path: self.git_path.as_deref(),
+            shell,
+            cancel,
+            evidence: &evidence,
+            sources: self.saved_sources,
+        };
+        let mut history = vec![
+            ChatMessage::new("system", instructions),
+            ChatMessage::new("user", input),
+        ];
+        let read_tool = [sources::definition()];
+        let mut reads = 0;
         loop {
             for note in steering.try_iter() {
-                let _ = write!(input, "\nAdditional user request: {note}");
+                let _ = write!(history[1].content, "\nAdditional user request: {note}");
                 emit(AgentEvent::Steered(note));
             }
             if cancel.is_cancelled() {
@@ -261,18 +293,18 @@ impl Request {
             let reply = if evidence.excerpts.is_empty() {
                 String::from("{\"findings\":[]}")
             } else {
-                let messages = transcript::compact(
-                    &[
-                        ChatMessage::new("system", &instructions),
-                        ChatMessage::new("user", &input),
-                    ],
-                    budget,
-                )?;
+                let tools: &[_] = if reads < sources::MAX_READS {
+                    &read_tool
+                } else {
+                    &[]
+                };
+                let budget = transcript::Budget::new(Some(endpoint), tools);
+                let messages = transcript::compact(&history, budget)?;
                 emit(AgentEvent::Estimate(budget.usage(&messages)));
                 let reply = ai::stream_tools(
                     endpoint,
                     &messages,
-                    &[],
+                    tools,
                     crate::web::curl(),
                     cancel,
                     Arc::new(|_| {}),
@@ -283,21 +315,54 @@ impl Request {
                     emit(AgentEvent::Usage(tokens));
                 }
                 if !reply.calls.is_empty() {
-                    return Err(t!("agent-review-invalid-reply").to_owned());
+                    if reads + reply.calls.len() > sources::MAX_READS
+                        || reply.calls.iter().any(|call| call.name != READ_SOURCE)
+                    {
+                        return Err(t!("agent-review-invalid-reply").to_owned());
+                    }
+                    reads += reply.calls.len();
+                    let mut assistant = ChatMessage::new("assistant", reply.text);
+                    assistant.calls = reply.calls.clone();
+                    assistant.replay_protocol = endpoint.protocol;
+                    assistant.response_items = reply.response_items;
+                    history.push(assistant);
+                    for call in &reply.calls {
+                        if cancel.is_cancelled() {
+                            return Err(t!("agent-turn-interrupted").to_owned());
+                        }
+                        let mut shown = call.clone();
+                        shown.id = sessions::new_id();
+                        let id = shown.id.clone();
+                        emit(AgentEvent::Started(shown));
+                        let (status, output) = match reader.read(call) {
+                            Ok(source) => (ToolStatus::Done, source),
+                            Err(error) => (ToolStatus::Failed, error),
+                        };
+                        history.push(ChatMessage::tool_result(&call.id, &output));
+                        emit(AgentEvent::Result {
+                            id,
+                            status,
+                            output,
+                            wire: ChatMessage::new("assistant", ""),
+                        });
+                    }
+                    continue;
                 }
                 reply.text
             };
             if let Ok(note) = steering.try_recv() {
-                let _ = write!(input, "\nAdditional user request: {note}");
+                let _ = write!(history[1].content, "\nAdditional user request: {note}");
                 emit(AgentEvent::Steered(note));
                 continue;
             }
+            let captured = reader.sources;
             let report = Report::parse(
                 &reply,
                 id,
                 self.target,
                 self.checkout,
                 &evidence,
+                &captured,
                 self.baseline.as_deref(),
             )?;
             emit(AgentEvent::ReviewReport(Arc::new(report)));
@@ -341,16 +406,24 @@ impl App {
     pub(super) fn open_review_location(&mut self, link: &str) -> Option<()> {
         let mut parts = link.strip_prefix("winc-review:")?.split('/');
         let id = parts.next()?;
-        let section = parts.next()?.parse::<usize>().ok()?.checked_sub(1)?;
+        let section = parts.next()?;
+        let related = section == "related";
+        let section = if related { parts.next()? } else { section }
+            .parse::<usize>()
+            .ok()?;
         let line = parts.next()?.parse::<usize>().ok()?;
         if parts.next().is_some() {
             return None;
         }
         let (_, report) = self.review_row(id)?;
         let current_checkout = report.checkout == checkout(&self.agent.chat);
-        let row = self.agent.chat.messages.iter().find(|m| matches!(&m.role, Role::Tool(t) if t.call.id == id && evidence_tool(&t.call.name) && t.status == ToolStatus::Done))?;
-        let evidence = Evidence::decode(&self.agent.chat.read_body(row).ok()?)?;
-        let e = evidence.excerpts.get(section)?;
+        let e = if related {
+            report.related_source(section, line)?.clone()
+        } else {
+            let row = self.agent.chat.messages.iter().find(|m| matches!(&m.role, Role::Tool(t) if t.call.id == id && evidence_tool(&t.call.name) && t.status == ToolStatus::Done))?;
+            let evidence = Evidence::decode(&self.agent.chat.read_body(row).ok()?)?;
+            evidence.excerpts.into_iter().nth(section.checked_sub(1)?)?
+        };
         if line < e.start || line - e.start >= e.text.split('\n').count() {
             return None;
         }
@@ -388,4 +461,8 @@ impl App {
 
 pub(super) fn evidence_tool(name: &str) -> bool {
     matches!(name, "review_changes" | "code_review")
+}
+
+pub(super) fn related_source_preview(text: &str) -> Option<(String, String, &'static str)> {
+    sources::preview(text)
 }
