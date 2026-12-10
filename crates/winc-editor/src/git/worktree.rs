@@ -249,6 +249,18 @@ impl Git {
             {
                 continue;
             }
+            // A different revision can have a symlink where the source has a directory.
+            if target
+                .ancestors()
+                .skip(1)
+                .take_while(|p| *p != to)
+                .any(|p| match winc_backend::fs::symlink_metadata(p) {
+                    Ok(metadata) => !metadata.is_dir(),
+                    Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+                })
+            {
+                continue;
+            }
             entries.push(relative.to_owned());
         }
         let failed = |path: &str, error: String| {

@@ -3,6 +3,19 @@ use super::*;
 use crate::app::agent::{AgentChat, AgentTask, TaskTarget};
 
 impl Shared {
+    pub(crate) fn worktree_is_open(&self, folder: &Path) -> bool {
+        self.roots
+            .borrow()
+            .iter()
+            .chain(self.extra.borrow().iter())
+            .any(|(_, path)| path.starts_with(folder))
+            || self
+                .documents
+                .borrow()
+                .iter()
+                .any(|(_, path, _)| path.starts_with(folder))
+    }
+
     /// A saved-file handoff also needs to account for edits in a sibling window.
     pub(crate) fn unsaved_elsewhere(
         &self,

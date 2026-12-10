@@ -276,7 +276,7 @@ impl App {
         }
         let next = self.agent.chat.fork_before(row)?;
         if let Some(source) = self.agent.chat.active_worktree().cloned() {
-            self.create_chat_checkout(None, Some(source), next)?;
+            self.create_chat_checkout(None, Some(source), next, None)?;
         } else {
             self.switch_agent_chat(next);
             self.write_agent_chat().map_err(|e| e.to_string())?;

@@ -782,6 +782,7 @@ agent-command-help = /new 新建 · /sessions [关键词] 搜索历史正文和�
     /goal 查看当前目标 · /goal 目标内容 启动 · /goal pause、resume 或 clear
     /permissions 设置当前项目的权限
     /worktree [changes|版本] 新建工作树对话 · /worktree diff 预览 · /worktree apply 带回改动 · /worktree open 打开目录
+    /worktree new 分支 [版本] 创建分支 · /worktree archive 归档工作树 · /worktree restore 恢复工作树
     /handoff local 在本地继续当前对话 · /handoff worktree 在工作树继续当前对话
     /compact 压缩 · /context [token 数|auto] 设置模型窗口 · /terminal 终端
 agent-hunks = { $count } 处改动
@@ -817,6 +818,15 @@ agent-actions = 操作
 agent-changes-action = 审查改动
 agent-plan-action = 规划任务
 agent-worktree-action = 新建工作树对话
+agent-worktree-named = 新建工作树分支
+agent-worktree-name-needed = 请使用 /worktree new 分支 [版本]。
+agent-worktree-archive = 归档此工作树
+agent-worktree-restore = 恢复此工作树
+agent-worktree-archived = 工作树已移至 { $path }。可用 /worktree restore 恢复。
+agent-worktree-restored = 工作树已恢复到 { $path }。
+agent-worktree-restore-needed = 此工作树已归档。请先使用 /worktree restore。
+agent-worktree-close-first = 请先关闭此工作树和其中已打开的文件，再移动目录。
+agent-worktree-path-exists = 目标路径 { $path } 已存在。
 agent-handoff-local = 在本地继续当前对话
 agent-handoff-worktree = 在工作树继续当前对话
 agent-table-scroll = 横向滚动表格

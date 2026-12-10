@@ -1,4 +1,4 @@
-//! Detached checkouts used by a chat. A worktree-local Git ref keeps its handoff
+//! Checkouts used by a chat. A worktree-local Git ref keeps its handoff
 //! baseline reachable, including uncommitted files copied into a new checkout.
 #![allow(
     clippy::disallowed_methods,
@@ -76,6 +76,26 @@ fn root_of(project: &Path) -> Result<PathBuf, String> {
 }
 
 impl ChatWorktree {
+    /// The sibling path used to archive this checkout.
+    pub fn archive_path(&self) -> Option<PathBuf> {
+        let name = self.checkout.file_name()?;
+        let mut hidden = OsString::from(".");
+        hidden.push(name);
+        hidden.push(".archived");
+        Some(self.checkout.with_file_name(hidden))
+    }
+
+    fn archived(&self, project: &Path) -> Result<Self, String> {
+        let path = self.archive_path().ok_or("Missing worktree name")?;
+        Self::at(project, path, self.id.clone())
+    }
+
+    /// Whether the original registration can be restored from its archive location.
+    pub fn is_archived(&self, project: &Path) -> bool {
+        self.archived(project)
+            .is_ok_and(|archive| archive.validate(project).is_ok())
+    }
+
     /// Reserve an isolated checkout for a single running chat or handoff.
     ///
     /// # Errors
@@ -284,8 +304,8 @@ impl Git {
         Ok(())
     }
 
-    /// Start at a named revision or copy the saved working files. Forking an isolated
-    /// chat copies its files while retaining the parent's outstanding handoff changes.
+    /// Start a named branch or detached checkout at a revision or with the saved
+    /// working files. Forking an isolated chat retains outstanding handoff changes.
     ///
     /// # Errors
     /// Returns Git, trust, cancellation or filesystem errors during creation.
@@ -295,8 +315,12 @@ impl Git {
         tree: &ChatWorktree,
         source: Option<&ChatWorktree>,
         revision: Option<&str>,
+        branch: Option<&str>,
         cancel: &Cancel,
     ) -> Result<(), String> {
+        if branch.is_some_and(|name| name.is_empty() || name.starts_with('-')) {
+            return Err(winc_i18n::t!("agent-worktree-name-needed").to_owned());
+        }
         let local = root_of(project)?;
         let from = source.map_or(local.as_path(), |s| s.checkout.as_path());
         let _source_reservation = source.map(|s| s.reserve(project)).transpose()?;
@@ -331,23 +355,17 @@ impl Git {
             baseline
         };
         let target = native_path(&tree.checkout);
-        if tree.checkout.exists() {
-            return Err(format!(
-                "Directory already exists: {}",
-                tree.checkout.display()
-            ));
+        require_vacant(&tree.checkout)?;
+        let mut args = vec!["worktree", "add"];
+        if let Some(branch) = branch {
+            args.extend(["-b", branch]);
+        } else {
+            args.push("--detach");
         }
-        self.operate(
-            from,
-            &[
-                OsStr::new("worktree"),
-                OsStr::new("add"),
-                OsStr::new("--detach"),
-                OsStr::new("--end-of-options"),
-                &target,
-                OsStr::new(&commit),
-            ],
-        )?;
+        args.push("--end-of-options");
+        let mut args: Vec<&OsStr> = args.into_iter().map(OsStr::new).collect();
+        args.extend([target.as_os_str(), OsStr::new(&commit)]);
+        self.operate(from, &args)?;
         let setup = || -> Result<(), String> {
             self.chat_trust(&local, &tree.checkout)?;
             if !initial.patch.is_empty() {
@@ -388,6 +406,49 @@ impl Git {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Move the registered checkout to its archive path or back. Git retains
+    /// the branch, index, worktree refs and every file. Repeating a completed
+    /// move verifies the saved owner before reporting success.
+    ///
+    /// # Errors
+    /// Fails if the checkout is in use, Git refuses the move, or the destination exists.
+    pub fn relocate_chat_worktree(
+        &self,
+        project: &Path,
+        tree: &ChatWorktree,
+        archive: bool,
+        cancel: &Cancel,
+    ) -> Result<PathBuf, String> {
+        let archived = tree.archived(project)?;
+        let (from, to) = if archive {
+            (tree, &archived)
+        } else {
+            (&archived, tree)
+        };
+        if to.validate(project).is_ok() && require_vacant(&from.checkout).is_ok() {
+            return Ok(to.checkout.clone());
+        }
+        let _reservation = from.reserve(project)?;
+        let local = root_of(project)?;
+        self.chat_trust(&local, &from.checkout)?;
+        require_vacant(&to.checkout)?;
+        if cancel.is_cancelled() {
+            return Err(winc_i18n::t!("agent-turn-interrupted").to_owned());
+        }
+        self.operate(
+            &local,
+            &[
+                OsStr::new("worktree"),
+                OsStr::new("move"),
+                OsStr::new("--end-of-options"),
+                &native_path(&from.checkout),
+                &native_path(&to.checkout),
+            ],
+        )?;
+        to.validate(project)?;
+        Ok(to.checkout.clone())
     }
 
     /// Capture a reviewable patch scoped to the project folder.
@@ -545,6 +606,17 @@ impl Git {
             &["update-ref", "--no-deref", BASE, &update.tip, &update.base],
         )?;
         Ok(())
+    }
+}
+
+fn require_vacant(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+        Ok(_) => Err(winc_i18n::t!(
+            "agent-worktree-path-exists",
+            path = path.display().to_string()
+        )),
     }
 }
 

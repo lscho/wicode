@@ -113,18 +113,40 @@ impl App {
                 actions.push(("/goal ", t!("agent-goal-new").to_owned()));
             }
         }
-        if self.agent.chat.active_worktree().is_some() {
+        let checkout_exists = self
+            .agent
+            .chat
+            .worktree
+            .as_ref()
+            .map(|tree| winc_backend::fs::is_dir(&tree.checkout));
+        if let Some(exists) = checkout_exists {
+            actions.push(if exists {
+                ("/worktree archive", t!("agent-worktree-archive").to_owned())
+            } else {
+                ("/worktree restore", t!("agent-worktree-restore").to_owned())
+            });
+        }
+        if self.agent.chat.active_worktree().is_some() && checkout_exists == Some(true) {
             actions.extend([
                 ("/handoff local", t!("agent-handoff-local").to_owned()),
                 ("/worktree diff", t!("agent-worktree-preview").to_owned()),
                 ("/worktree apply", t!("agent-worktree-apply").to_owned()),
             ]);
-        } else if self
+        } else if self.agent.chat.active_worktree().is_none()
+            && checkout_exists != Some(false)
+            && self
+                .editor
+                .root()
+                .is_some_and(|p| !winc_backend::is_remote(p))
+        {
+            actions.push(("/handoff worktree", t!("agent-handoff-worktree").to_owned()));
+        }
+        if self
             .editor
             .root()
             .is_some_and(|p| !winc_backend::is_remote(p))
         {
-            actions.push(("/handoff worktree", t!("agent-handoff-worktree").to_owned()));
+            actions.push(("/worktree new ", t!("agent-worktree-named").to_owned()));
         }
         actions.extend([
             ("/worktree", t!("agent-worktree-action").to_owned()),
@@ -303,8 +325,15 @@ impl App {
             ("/worktree", ["diff"]) => self.review_agent_worktree(false),
             ("/worktree", ["apply"]) => self.review_agent_worktree(true),
             ("/worktree", ["open"]) => self.open_agent_worktree(),
-            ("/worktree", [] | ["changes"]) => self.create_agent_worktree(None, false),
-            ("/worktree", [revision]) => self.create_agent_worktree(Some(revision), false),
+            ("/worktree", ["archive"]) => self.relocate_agent_worktree(true),
+            ("/worktree", ["restore"]) => self.relocate_agent_worktree(false),
+            ("/worktree", ["new", branch]) => self.create_agent_worktree(None, false, Some(branch)),
+            ("/worktree", ["new", branch, revision]) => {
+                self.create_agent_worktree(Some(revision), false, Some(branch))
+            }
+            ("/worktree", ["new"]) => Err(t!("agent-worktree-name-needed").to_owned()),
+            ("/worktree", [] | ["changes"]) => self.create_agent_worktree(None, false, None),
+            ("/worktree", [revision]) => self.create_agent_worktree(Some(revision), false, None),
             ("/handoff", ["local"]) => self.handoff_agent_chat(ChatCheckout::Local),
             ("/handoff", ["worktree"]) => self.handoff_agent_chat(ChatCheckout::Worktree),
             ("/terminal", []) => self.open_agent_terminal(),

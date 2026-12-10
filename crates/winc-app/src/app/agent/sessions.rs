@@ -414,6 +414,10 @@ impl AgentChat {
         }
     }
 
+    pub(super) fn set_session_name(&mut self, name: &str) {
+        self.sessions.name = Some(name.chars().take(100).collect());
+    }
+
     fn write(&mut self, current: bool) -> io::Result<()> {
         let Some(dir) = self.sessions.directory.clone() else {
             return Ok(());
@@ -975,7 +979,7 @@ impl App {
     pub(super) fn new_agent_chat(&mut self, fork: bool) {
         let next = if fork {
             if self.agent.chat.active_worktree().is_some() {
-                if let Err(e) = self.create_agent_worktree(None, true) {
+                if let Err(e) = self.create_agent_worktree(None, true, None) {
                     self.notify(crate::app::NoticeKind::Warning, e);
                 }
                 return;
@@ -1146,7 +1150,7 @@ impl App {
     }
 
     pub(super) fn rename_agent_chat(&mut self, name: &str) -> Result<(), String> {
-        self.agent.chat.sessions.name = Some(name.chars().take(100).collect());
+        self.agent.chat.set_session_name(name);
         self.write_agent_chat().map_err(|e| e.to_string())
     }
 

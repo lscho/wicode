@@ -76,6 +76,88 @@ fn choose_handoff(app: &mut App, command: &str) {
 }
 
 #[test]
+fn named_worktree_archives_and_restores_the_same_checkout_and_index() {
+    let project = Project::new();
+    let local = &project.folder;
+    fs::write(local.join("code.txt"), "staged\n").unwrap();
+    git(&project.repo, &["add", "src/code.txt"]);
+    fs::write(local.join("code.txt"), "working\n").unwrap();
+    fs::write(local.join("ignored"), "project settings\n").unwrap();
+    fs::write(project.repo.join("ignored"), "outside project\n").unwrap();
+    let staged = git(&project.repo, &["diff", "--cached", "--binary"]);
+
+    let mut app = project.open();
+    app.config.git_worktree_copy = vec!["ignored".into()];
+    assert!(app.agent_local_command("/worktree new feature/整理"));
+    let tree = app.agent.chat.active_worktree().cloned().unwrap();
+    let id = app.agent.chat.session_id().to_owned();
+    tree.validate(local).unwrap();
+    assert_eq!(app.agent.chat.title(), "feature/整理");
+    assert_eq!(
+        git(&tree.cwd, &["branch", "--show-current"]).trim(),
+        "feature/整理"
+    );
+    assert_eq!(git(&tree.cwd, &["diff", "--cached", "--binary"]), staged);
+    assert_eq!(
+        fs::read_to_string(tree.cwd.join("ignored")).unwrap(),
+        "project settings\n"
+    );
+    assert!(!tree.checkout.join("ignored").exists());
+    fs::write(tree.cwd.join("untracked"), "preserve me\n").unwrap();
+
+    choose_handoff(&mut app, "/worktree archive");
+    assert!(!tree.checkout.exists());
+    assert!(tree.is_archived(local));
+    assert_eq!(
+        app.check_agent_worktree(),
+        Err(t!("agent-worktree-restore-needed").to_owned())
+    );
+    drop(app);
+
+    let mut app = project.open();
+    assert_eq!(app.agent.chat.session_id(), id);
+    assert_eq!(app.agent.chat.worktree.as_ref(), Some(&tree));
+    // A new path at the original location must survive a failed restore.
+    fs::create_dir(&tree.checkout).unwrap();
+    fs::write(tree.checkout.join("other"), "leave in place").unwrap();
+    assert!(app.agent_local_command("/worktree restore"));
+    assert_eq!(
+        fs::read_to_string(tree.checkout.join("other")).unwrap(),
+        "leave in place"
+    );
+    assert!(tree.is_archived(local));
+    fs::remove_file(tree.checkout.join("other")).unwrap();
+    fs::remove_dir(&tree.checkout).unwrap();
+
+    choose_handoff(&mut app, "/worktree restore");
+    assert!(app.agent_local_command("/worktree restore"));
+    tree.validate(local).unwrap();
+    assert!(!tree.is_archived(local));
+    assert_eq!(app.agent_root(), Some(tree.cwd.as_path()));
+    assert_eq!(
+        git(&tree.cwd, &["branch", "--show-current"]).trim(),
+        "feature/整理"
+    );
+    assert_eq!(git(&tree.cwd, &["diff", "--cached", "--binary"]), staged);
+    assert_eq!(
+        git(&project.repo, &["diff", "--cached", "--binary"]),
+        staged
+    );
+    for (name, expected) in [
+        ("code.txt", "working\n"),
+        ("ignored", "project settings\n"),
+        ("untracked", "preserve me\n"),
+    ] {
+        assert_eq!(fs::read_to_string(tree.cwd.join(name)).unwrap(), expected);
+    }
+    app.open_path(&tree.cwd.join("code.txt"));
+    assert_eq!(
+        app.relocate_agent_worktree(true),
+        Err(t!("agent-worktree-close-first").to_owned())
+    );
+}
+
+#[test]
 fn handoff_round_trip_keeps_chat_draft_model_history_and_both_indexes() {
     let project = Project::new();
     let local = &project.folder;
@@ -275,7 +357,7 @@ fn interrupted_first_handoff_finds_the_owned_checkout_and_rechecks_the_source() 
         .chat_checkout_path(&project.folder, app.agent.chat.session_id())
         .unwrap();
     let git = Git::find(app.format.formatter.shell()).unwrap();
-    git.create_chat_worktree(&project.folder, &tree, None, None, &Cancel::default())
+    git.create_chat_worktree(&project.folder, &tree, None, None, None, &Cancel::default())
         .unwrap();
     drop(app);
     fs::write(project.folder.join("code.txt"), "after interruption\n").unwrap();
@@ -402,7 +484,8 @@ fn background_handoff_checks_the_original_window_and_writes_only_the_reviewed_ch
         let app = winc.app(owner);
         app.open_folder_now(&a);
         if create {
-            app.create_agent_worktree(Some("HEAD"), false).unwrap();
+            app.create_agent_worktree(Some("HEAD"), false, None)
+                .unwrap();
             create = false;
         }
         let tree = app.agent.chat.worktree.clone().unwrap();

@@ -145,6 +145,32 @@ fn configured_roots_on_another_system_are_not_used() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn ignores_a_destination_directory_replaced_with_a_symlink() {
+    let Some(git) = super::super::tests::real_git() else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let from = scratch.path().join("from");
+    let to = scratch.path().join("to");
+    let outside = scratch.path().join("outside");
+    std::fs::create_dir_all(from.join("settings")).unwrap();
+    std::fs::create_dir(&to).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    init_repo(&from);
+    std::fs::write(from.join(".gitignore"), "*.local\n").unwrap();
+    std::fs::write(from.join("settings/README"), "tracked").unwrap();
+    std::fs::write(from.join("settings/prefs.local"), "private").unwrap();
+    git.operate(&from, &["add", "."]).unwrap();
+    std::os::unix::fs::symlink(&outside, to.join("settings")).unwrap();
+    assert_eq!(
+        git.copy_ignored(&from, &to, &["**/*.local".into()], &Cancel::default()),
+        Ok(0)
+    );
+    assert!(!outside.join("prefs.local").exists());
+}
+
 /// 新建的工作树复制被忽略、匹配 glob 的文件；移除前数出改动、判断分支是否已合并。
 #[test]
 fn copies_ignored_files_and_checks_before_removing() {

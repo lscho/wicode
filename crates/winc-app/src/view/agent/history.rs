@@ -1439,6 +1439,8 @@ fn tool_header(
         "request_user_input" => t!("agent-question"),
         "web_search" => t!("agent-web-search"),
         "worktree_create" => t!("agent-worktree-action"),
+        "worktree_archive" => t!("agent-worktree-archive"),
+        "worktree_restore" => t!("agent-worktree-restore"),
         "handoff_local" => t!("agent-handoff-local"),
         "handoff_worktree" => t!("agent-handoff-worktree"),
         "worktree_apply" => t!("agent-worktree-apply"),

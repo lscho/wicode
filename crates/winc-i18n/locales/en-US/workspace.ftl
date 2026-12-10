@@ -885,6 +885,7 @@ agent-command-help = /new · /sessions [search text] · /fork
     /goal shows the current goal · /goal <objective> starts one · /goal pause, resume, or clear
     /permissions selects permissions for this project
     /worktree [changes|revision] · /worktree diff · /worktree apply · /worktree open
+    /worktree new <branch> [revision] · /worktree archive · /worktree restore
     /handoff local · /handoff worktree
     /compact · /context [tokens|auto] · /terminal
 agent-hunks = { $count } hunks
@@ -923,6 +924,15 @@ agent-actions = Actions
 agent-changes-action = Review changes
 agent-plan-action = Plan a task
 agent-worktree-action = New worktree chat
+agent-worktree-named = New worktree branch
+agent-worktree-name-needed = Use /worktree new BRANCH [REVISION].
+agent-worktree-archive = Archive this worktree
+agent-worktree-restore = Restore this worktree
+agent-worktree-archived = Moved the worktree to { $path }. Use /worktree restore to bring it back.
+agent-worktree-restored = Restored the worktree to { $path }.
+agent-worktree-restore-needed = This worktree is archived. Use /worktree restore before continuing.
+agent-worktree-close-first = Close the worktree and its open files before moving it.
+agent-worktree-path-exists = The destination already exists at { $path }.
 agent-handoff-local = Continue this chat locally
 agent-handoff-worktree = Continue this chat in a worktree
 agent-table-scroll = Scroll table horizontally

@@ -7,9 +7,10 @@ mod tests;
 
 #[derive(Debug)]
 pub(super) enum Outcome {
-    Located(ChatWorktree, ChatCheckout),
+    Located(ChatWorktree, Option<String>),
     Patch(ChatWorktree, ChatPatch, Transfer),
     Applied(ChatWorktree, Transfer, Vec<PathBuf>),
+    Relocated(PathBuf, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +81,20 @@ impl App {
 
     pub(super) fn check_agent_worktree(&self) -> Result<(), String> {
         if let Some(tree) = self.agent.chat.active_worktree() {
-            tree.validate(self.agent_local_project()?)?;
+            self.require_agent_worktree(tree)?;
         }
         Ok(())
+    }
+
+    fn require_agent_worktree(&self, tree: &ChatWorktree) -> Result<(), String> {
+        let project = self.agent_local_project()?;
+        tree.validate(project).map_err(|error| {
+            if tree.is_archived(project) {
+                t!("agent-worktree-restore-needed").to_owned()
+            } else {
+                error
+            }
+        })
     }
 
     fn check_saved_agent_files(&self, folder: &Path) -> Result<(), String> {
@@ -105,6 +117,7 @@ impl App {
         &mut self,
         revision: Option<&str>,
         fork: bool,
+        branch: Option<&str>,
     ) -> Result<(), String> {
         let source = if fork {
             self.agent.chat.active_worktree().cloned()
@@ -116,7 +129,7 @@ impl App {
         } else {
             self.agent.chat.sibling()
         };
-        self.create_chat_checkout(revision, source, next)
+        self.create_chat_checkout(revision, source, next, branch)
     }
 
     pub(super) fn create_chat_checkout(
@@ -124,6 +137,7 @@ impl App {
         revision: Option<&str>,
         source: Option<ChatWorktree>,
         mut next: AgentChat,
+        branch: Option<&str>,
     ) -> Result<(), String> {
         let project = self.agent_local_project()?.to_owned();
         if let Some(s) = &source {
@@ -137,17 +151,30 @@ impl App {
         let shown = tree.cwd.display().to_string();
         next.worktree = Some(tree.clone());
         next.checkout = ChatCheckout::Worktree;
+        if let Some(branch) = branch {
+            next.set_session_name(branch);
+        }
         self.switch_agent_chat(next);
         let revision = revision.map(str::to_owned);
+        let branch = branch.map(str::to_owned);
+        let globs = self.config.git_worktree_copy.clone();
         self.start_agent_git("worktree_create", &shown, move |git, cancel| {
             git.create_chat_worktree(
                 &project,
                 &tree,
                 source.as_ref(),
                 revision.as_deref(),
+                branch.as_deref(),
                 cancel,
             )?;
-            Ok(Outcome::Located(tree, ChatCheckout::Worktree))
+            let copied =
+                copy_worktree_files(&git, &project, &tree, source.as_ref(), &globs, cancel);
+            let note = match copied {
+                Ok(0) => None,
+                Ok(count) => Some(t!("git-worktree-copied-ignored", count = count)),
+                Err(error) => Some(error),
+            };
+            Ok(Outcome::Located(tree, note))
         });
         Ok(())
     }
@@ -182,8 +209,47 @@ impl App {
             .worktree
             .as_ref()
             .ok_or_else(|| t!("agent-worktree-needed").to_owned())?;
-        tree.validate(self.agent_local_project()?)?;
+        self.require_agent_worktree(tree)?;
         self.open_in_new_window(&tree.cwd.clone());
+        Ok(())
+    }
+
+    pub(super) fn relocate_agent_worktree(&mut self, archive: bool) -> Result<(), String> {
+        if self.agent.chat.running() {
+            return Err(t!("agent-worktree-busy").to_owned());
+        }
+        let project = self.agent_local_project()?.to_owned();
+        let tree = self
+            .agent
+            .chat
+            .worktree
+            .clone()
+            .ok_or_else(|| t!("agent-worktree-needed").to_owned())?;
+        let archived = tree.archive_path();
+        let from = if archive {
+            Some(tree.checkout.as_path())
+        } else {
+            archived.as_deref()
+        };
+        if from.is_some_and(|from| {
+            self.editor
+                .documents
+                .iter()
+                .any(|doc| doc.path.as_ref().is_some_and(|p| p.starts_with(from)))
+                || self.link.shared.worktree_is_open(from)
+        }) {
+            return Err(t!("agent-worktree-close-first").to_owned());
+        }
+        let name = if archive {
+            "worktree_archive"
+        } else {
+            "worktree_restore"
+        };
+        let shown = tree.cwd.display().to_string();
+        self.start_agent_git(name, &shown, move |git, cancel| {
+            let path = git.relocate_chat_worktree(&project, &tree, archive, cancel)?;
+            Ok(Outcome::Relocated(path, archive))
+        });
         Ok(())
     }
 
@@ -198,6 +264,7 @@ impl App {
             .active_worktree()
             .cloned()
             .ok_or_else(|| t!("agent-worktree-needed").to_owned())?;
+        self.require_agent_worktree(&tree)?;
         self.check_saved_agent_files(&tree.cwd)?;
         let action = if apply {
             Transfer::Apply
@@ -213,6 +280,10 @@ impl App {
             return Err(t!("agent-worktree-busy").to_owned());
         }
         let project = self.agent_local_project()?.to_owned();
+        let existing = self.agent.chat.worktree.clone();
+        if let Some(tree) = &existing {
+            self.require_agent_worktree(tree)?;
+        }
         if self.agent.chat.checkout == destination {
             let path = self.agent_root().unwrap().display().to_string();
             self.notify(
@@ -222,7 +293,6 @@ impl App {
             return Ok(());
         }
         self.check_saved_agent_files(self.agent_root().unwrap())?;
-        let existing = self.agent.chat.worktree.clone();
         let create = existing.is_none();
         let tree = match existing {
             Some(tree) => tree,
@@ -257,11 +327,15 @@ impl App {
         }
         .display()
         .to_string();
+        let globs = self.config.git_worktree_copy.clone();
         self.start_agent_git(name, &shown, move |git, cancel| {
             // A previous attempt can have finished creating this checkout just
             // before cancellation or process exit. Its owner is verified below.
-            if create && !tree.checkout.exists() {
-                git.create_chat_worktree(&project, &tree, None, None, cancel)?;
+            if create {
+                if !tree.checkout.exists() {
+                    git.create_chat_worktree(&project, &tree, None, None, None, cancel)?;
+                }
+                copy_worktree_files(&git, &project, &tree, None, &globs, cancel)?;
             }
             let diff = git.chat_handoff_patch(&project, &tree, action.destination(), cancel)?;
             Ok(Outcome::Patch(tree, diff, action))
@@ -370,7 +444,29 @@ impl App {
         };
         let result = rx.recv().map_err(|e| e.to_string()).and_then(|r| r);
         let status = match result {
-            Ok(Outcome::Located(tree, to)) => Ok(self.finish_agent_handoff(id, &project, tree, to)),
+            Ok(Outcome::Located(tree, note)) => {
+                let mut detail =
+                    self.finish_agent_handoff(id, &project, tree, ChatCheckout::Worktree);
+                if let Some(note) = note {
+                    detail.push('\n');
+                    detail.push_str(&note);
+                }
+                Ok(detail)
+            }
+            Ok(Outcome::Relocated(path, archive)) => {
+                if self.editor.root() == Some(project.as_path()) {
+                    self.git_refresh();
+                }
+                if visible {
+                    self.refresh_agent_skills();
+                }
+                let path = path.display().to_string();
+                Ok(if archive {
+                    t!("agent-worktree-archived", path = path)
+                } else {
+                    t!("agent-worktree-restored", path = path)
+                })
+            }
             Ok(Outcome::Patch(_, diff, action))
                 if action != Transfer::Preview
                     && action.destination() == ChatCheckout::Local
@@ -511,4 +607,21 @@ impl App {
         }
         t!("agent-worktree-ready", path = cwd)
     }
+}
+
+fn copy_worktree_files(
+    git: &Git,
+    project: &Path,
+    tree: &ChatWorktree,
+    source: Option<&ChatWorktree>,
+    globs: &[String],
+    cancel: &Cancel,
+) -> Result<usize, String> {
+    if globs.is_empty() {
+        return Ok(0);
+    }
+    let _target = tree.reserve(project)?;
+    let _source = source.map(|source| source.reserve(project)).transpose()?;
+    let from = source.map_or(project, |source| &source.cwd);
+    git.copy_ignored(from, &tree.cwd, globs, cancel)
 }
