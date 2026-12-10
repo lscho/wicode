@@ -7,6 +7,7 @@ impl AgentEvent {
             self,
             Self::Answer(_)
                 | Self::FinalAnswer(_)
+                | Self::AwaitingChildren(_)
                 | Self::ReviewReport(_)
                 | Self::McpTools(_)
                 | Self::McpDiscovery(_)
@@ -30,6 +31,7 @@ impl AgentEvent {
 impl AgentChat {
     pub(super) fn update(&mut self, event: AgentEvent) {
         let event = event.inline_command_result();
+        let awaiting_children = matches!(&event, AgentEvent::AwaitingChildren(_));
         if self
             .running
             .as_ref()
@@ -55,6 +57,7 @@ impl AgentChat {
             AgentEvent::Delta(_)
                 | AgentEvent::Answer(_)
                 | AgentEvent::FinalAnswer(_)
+                | AgentEvent::AwaitingChildren(_)
                 | AgentEvent::ReviewReport(_)
                 | AgentEvent::Started(_)
                 | AgentEvent::McpStarted(..)
@@ -100,8 +103,12 @@ impl AgentChat {
                 self.final_reply = true;
                 self.recovery = None;
             }
-            AgentEvent::Answer(message) => {
-                let text = visible_text(&message.content, false);
+            AgentEvent::Answer(message) | AgentEvent::AwaitingChildren(message) => {
+                let text = if awaiting_children {
+                    String::new()
+                } else {
+                    visible_text(&message.content, false)
+                };
                 if let Some(at) = self.streaming.take() {
                     if text.is_empty() {
                         self.messages.remove(at);

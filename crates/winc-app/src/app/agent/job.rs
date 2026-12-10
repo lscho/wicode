@@ -326,7 +326,9 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             }
             let steer = if calls.is_empty() { next_note() } else { None };
             let collecting = calls.is_empty() && steer.is_none() && group.has_unread();
-            if calls.is_empty() && steer.is_none() && goal.is_none() && !collecting {
+            if collecting {
+                emit(AgentEvent::AwaitingChildren(answer));
+            } else if calls.is_empty() && steer.is_none() && goal.is_none() {
                 completed = true;
                 emit(AgentEvent::FinalAnswer(answer));
             } else {

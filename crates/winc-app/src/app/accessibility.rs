@@ -17,11 +17,14 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::NamedKey;
 use winit::window::Window;
 
+use super::agent::AgentMenuKind;
 use super::input::context_menu::MenuTarget;
 use super::{App, Focus, PopupRow, UserEvent};
 use crate::layout::agent::HistoryAction;
 use crate::winc::WindowProxy;
 
+mod documents;
+mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -93,6 +96,9 @@ pub(crate) enum ChatAction {
     Read,
     Scroll,
     Draft,
+    Picker(AgentMenuKind),
+    MenuRow(AgentMenuKind, usize),
+    MenuScroll(AgentMenuKind),
     Send {
         stop: bool,
     },
@@ -105,6 +111,8 @@ pub(crate) enum Target {
     NewTab(PaneId),
     TabList(PaneId),
     TabMenu(PaneId, isize, String),
+    Settings(settings::Control),
+    Document(PaneId, DocumentId),
 }
 
 /// Namespace local keys by their parent. IDs remain stable through scrolling
@@ -288,23 +296,14 @@ impl App {
             None,
         );
         for hit in &self.hits.tabs {
-            let Some(doc) = self
-                .editor
-                .documents
-                .get(hit.index)
-                .filter(|doc| doc.agent_chat.is_some())
-            else {
+            let Some(doc) = self.editor.documents.get(hit.index) else {
                 continue;
             };
             let area = hit.tab.intersect(self.tabs.view);
             if area.h <= 1.0 || area.w <= 1.0 {
                 continue;
             }
-            let mut node = frame.node(
-                Role::Tab,
-                area,
-                doc.title.as_deref().unwrap_or(t!("agent-title")),
-            );
+            let mut node = frame.node(Role::Tab, area, doc.name());
             node.set_selected(self.editor.active == Some(hit.index));
             node.add_action(Action::Click);
             frame.add(
@@ -337,9 +336,8 @@ impl App {
     }
 
     pub(in crate::app) fn accessibility_blocked(&self) -> bool {
-        self.settings.open
-            || self.overlays.alert.is_some()
-            || (self.popup().is_some() && !self.accessible_tab_menu_open())
+        self.overlays.alert.is_some()
+            || (self.popup().is_some() && !self.settings.open && !self.accessible_tab_menu_open())
             || self.overlays.picker.open
             || self.overlays.form_dialog.is_some()
             || (self.git.panel.full && self.git_panel_shown())
@@ -354,8 +352,9 @@ impl App {
                 .is_some_and(|menu| matches!(menu.target, MenuTarget::NewTab | MenuTarget::TabList))
     }
 
-    pub(crate) fn capture_accessible_tab_menu(&mut self) {
-        if !self.accessible_tab_menu_open() {
+    pub(crate) fn capture_accessible_menu(&mut self) {
+        let settings = self.settings.open;
+        if self.popup().is_none() || !settings && !self.accessible_tab_menu_open() {
             return;
         }
         let Some(mut frame) = self.window.accessibility.frame.take() else {
@@ -364,8 +363,13 @@ impl App {
         let list = &self.popup().unwrap().levels[0];
         frame.root_only();
         let pane = self.editor.panes.focused;
-        let menu = node_id(ROOT, ("tabs-menu", pane));
-        let mut group = frame.node(Role::Menu, list.rect, t!("agent-ax-tabs"));
+        let menu = node_id(ROOT, ("menu", pane, settings));
+        let title = if settings {
+            self.settings.selected.label()
+        } else {
+            t!("agent-ax-tabs")
+        };
+        let mut group = frame.node(Role::Menu, list.rect, title);
         group.add_action(Action::Focus);
         frame.add(ROOT, menu, group, None);
         frame.focus = menu;
@@ -387,7 +391,17 @@ impl App {
             let mut item = frame.node(Role::MenuItem, area, label.title.as_str());
             let target = if *enabled {
                 item.add_action(Action::Click);
-                Some(Target::TabMenu(pane, *tag, label.title.clone()))
+                if settings {
+                    self.overlays.context_menu.as_ref().map(|menu| {
+                        Target::Settings(settings::Control::Choice(
+                            menu.target.clone(),
+                            *tag,
+                            label.title.clone(),
+                        ))
+                    })
+                } else {
+                    Some(Target::TabMenu(pane, *tag, label.title.clone()))
+                }
             } else {
                 item.set_disabled();
                 None
@@ -413,6 +427,13 @@ impl App {
         else {
             return;
         };
+        if let Target::Settings(control) = target {
+            self.accessible_setting_action(control, request);
+            return;
+        }
+        if self.settings.open {
+            return;
+        }
         if let Target::TabMenu(pane, tag, ref label) = target {
             if request.action == Action::Click
                 && self.editor.panes.focused == pane
@@ -434,8 +455,11 @@ impl App {
         }
         let pane = match &target {
             Target::Chat(chat, _) => chat.pane,
-            Target::Tab(pane, _) | Target::NewTab(pane) | Target::TabList(pane) => *pane,
-            Target::TabMenu(..) => return,
+            Target::Tab(pane, _)
+            | Target::NewTab(pane)
+            | Target::TabList(pane)
+            | Target::Document(pane, _) => *pane,
+            Target::TabMenu(..) | Target::Settings(_) => return,
         };
         if !self.editor.panes.tree.panes().contains(&pane) {
             return;
@@ -451,6 +475,7 @@ impl App {
             }
             (Target::NewTab(_), Action::Click) => self.press_new_tab(),
             (Target::TabList(_), Action::Click) => self.open_tab_list_menu(),
+            (Target::Document(_, doc), action) => self.accessible_document_action(doc, action),
             (Target::Chat(chat, action), _)
                 if self.agent_tab_shown()
                     && self.agent_hits_current()
@@ -533,6 +558,46 @@ impl App {
                 ) {
                     let chat = &mut self.agent.chat;
                     chat.scroll = (chat.scroll_max - value as f32).clamp(0.0, chat.scroll_max);
+                }
+            }
+            (ChatAction::Picker(kind), Action::Click | Action::Expand | Action::Collapse) => {
+                let open = self.agent.menu.is_some_and(|menu| menu.kind == kind);
+                if self
+                    .hits
+                    .agent
+                    .pickers
+                    .iter()
+                    .any(|(_, picker)| *picker == kind)
+                    && (request.action == Action::Click
+                        || request.action == Action::Expand && !open
+                        || request.action == Action::Collapse && open)
+                {
+                    self.toggle_agent_menu(kind);
+                }
+            }
+            (ChatAction::MenuRow(kind, index), Action::Click) => {
+                if self.agent.menu.is_some_and(|menu| menu.kind == kind)
+                    && self
+                        .hits
+                        .agent
+                        .menu
+                        .iter()
+                        .any(|(_, row)| *row == (kind, index))
+                {
+                    self.choose_agent_menu_row(kind, index);
+                }
+            }
+            (ChatAction::MenuScroll(kind), Action::ScrollUp | Action::ScrollDown) => {
+                if self.agent.menu.is_some_and(|menu| menu.kind == kind) {
+                    let count = self.hits.agent.menu.len().max(1);
+                    self.agent.menu_scroll = if request.action == Action::ScrollUp {
+                        self.agent.menu_scroll.saturating_sub(count)
+                    } else {
+                        self.agent
+                            .menu_scroll
+                            .saturating_add(count)
+                            .min(self.hits.agent.menu_scroll_max)
+                    };
                 }
             }
             (ChatAction::Draft, Action::Focus | Action::SetValue) => {

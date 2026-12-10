@@ -28,7 +28,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 - 成功的调用折为一行，可同时摘要读取、编辑、命令、网页检索和 MCP。展开分组再查看单次调用的参数与结果。等待审批、运行中和失败的调用保留现场状态，失败命令显示诊断与退出码。[工具摘要](../crates/winc-app/src/app/agent/activity/tests.rs)
 - Markdown 支持详情、列表、引用、脚注和横向滚动的宽表格。代码围栏支持语法高亮、折叠、复制与打开全文。查找能展开包含命中的父级并定位代码或表格。[Markdown 交互](../crates/winc-app/src/app/snapshot/agent_panel/markdown.rs)
-- 可跨消息拖选，macOS 可对选区查找释义及翻译。Tab、F6 和 Esc 可在输入框与历史之间移动。会话标签、可见历史、工具折叠、审批及输入框提供读屏操作。[划词](../crates/winc-app/src/app/snapshot/agent_panel/selection.rs) · [辅助功能](../crates/winc-app/src/app/accessibility/tests.rs)
+- 可跨消息拖选，macOS 可对选区查找释义及翻译。Tab、F6 和 Esc 可在输入框与历史之间移动。辅助功能可操作顶部标签、工具折叠、审批模式、模型和思考档位、技能菜单与 AI 设置，也可阅读编辑器和差异正文。[划词](../crates/winc-app/src/app/snapshot/agent_panel/selection.rs) · [辅助功能](../crates/winc-app/src/app/accessibility/tests.rs)
 - 长回复和成功工具结果按需读取并校验。剪贴板及只读编辑器使用保存的全文，查找覆盖归档内容。旧格式会话可读，保存时会归档长正文。图片可查看发送时的版本，也可打开当前项目文件。[长正文](../crates/winc-app/src/app/agent/history/text.rs) · [图片](../crates/winc-app/src/app/agent/images/sent/tests.rs)
 - 长日志回归分段送入输出，在浅色和深色侧栏搜索命中、复制、打开全文、重开及分叉。归档缺失时仍可查看预览。[命令日志](../crates/winc-app/src/app/agent/logs/tests.rs)
 
@@ -56,19 +56,13 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 合计取三次成对计时的中位数。临时内容按文件长度统计，操作系统缓存和块分配会影响实际磁盘 I/O。每次计时后都执行撤回并逐字节核对。独立回归覆盖跨批次文件、重复内容、大文件及刻意保留原修改时间的等长改动。[计时与撤回回归](../crates/winc-app/src/app/agent/checkpoint/tests.rs)
 
-## 后续工作
-
-| 能力 | 待完成的本机场景 |
-| --- | --- |
-| 辅助功能 | 用 VoiceOver 验收会话、审查、设置和编辑器中的自绘控件 |
-
 ## 上游同步
 
 Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通过合并 `upstream/dev` 接收更新。[同步命令](../README.zh-CN.md#同步-winc-上游)
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `3263a7cb`，全工作区 **3,573 项通过、0 项失败、63 项默认忽略**。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。
+- 基于 Winc `dev` 的 `3263a7cb`，macOS 分批覆盖全工作区，合计 **3,578 项通过、0 项失败、63 项默认忽略**。LSP 文件监听用例在全仓运行中偶发超时，LSP 库单独运行时 63 项全部通过。格式检查、全工作区全目标 Clippy 和 Winc 构建通过。
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)
@@ -78,3 +72,4 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 - 项目记忆通过多个桌面对话和独立 CLI 进程验证编号稳定及项目隔离。回环模型与 CLI 验证了拒绝钩子、只读跳过，以及断线后沿用原计划并复用已完成命令。普通对话和长期目标都实测了在后置命令执行中退出，重开后可核对结果并保留已生成的回答。[项目记忆回归](../crates/winc-app/src/app/agent/memory.rs) · [命令回执](../crates/winc-app/src/app/agent/headless/journal/tests.rs)
 - 四种模型协议通过本地 MCP 和回环模型验证了同一来源格式。断线后复用已批准的检索，桌面重开后保留折叠状态及来源链接。[检索回归](../crates/winc-app/src/app/agent/web_search/tests.rs)
 - 回环模型在真实 Git 工作树内完成写入和本地命令。验收涵盖拒绝派发、拦截扩大权限、跨重开审阅、过期补丁、冲突和保留暂存区。[可写子任务回归](../crates/winc-app/src/app/agent/delegation/tests.rs)
+- 辅助功能回归覆盖模型通道选择、检索工具配置、审批模式、代码与差异阅读，并核对旧控件无法操作已切换的对话或审批。原生 AppKit 验收窗口通过系统辅助功能接口切换了通道、填写检索配置、展开工具卡并读取补丁和 Unicode 选区。VoiceOver 的实际语音播报仍待验收。[读屏回归](../crates/winc-app/src/app/accessibility/tests.rs)

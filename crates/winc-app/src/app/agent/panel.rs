@@ -2,6 +2,31 @@
 use super::*;
 
 impl App {
+    pub(in crate::app) fn choose_agent_menu_row(&mut self, kind: AgentMenuKind, index: usize) {
+        match kind {
+            AgentMenuKind::Model => {
+                if let Some(model) = self.agent_models().get(index).cloned() {
+                    self.set_agent_model(model);
+                }
+            }
+            AgentMenuKind::Thinking => {
+                if let Some(level) = self.agent_thinking_choices().get(index).cloned() {
+                    self.set_agent_thinking(level);
+                }
+            }
+            AgentMenuKind::Skill => self.choose_agent_skill(index),
+            AgentMenuKind::Actions => self.choose_agent_action(index),
+            AgentMenuKind::Permissions | AgentMenuKind::ApprovalModes => {
+                self.choose_agent_permission(index)
+            }
+            AgentMenuKind::Sessions => self.choose_agent_chat(index),
+            AgentMenuKind::DiffComments => self.choose_agent_diff_comment(index),
+            AgentMenuKind::Tasks => self.choose_agent_task(index),
+            AgentMenuKind::Subagents => self.choose_agent_child(index),
+            AgentMenuKind::Context => {}
+        }
+    }
+
     /// Agent 模块是否可用：配置了模型即可。
     pub(crate) fn agent_enabled(&self) -> bool {
         self.editor.root().is_some()

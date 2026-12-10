@@ -254,6 +254,17 @@ fn writable_child_changes_stay_in_the_worktree_until_a_current_patch_is_applied(
     assert_eq!(fixture.join().unwrap(), 4);
     assert_eq!(approvals.get(), 2);
     assert_eq!(
+        app.agent
+            .chat
+            .messages
+            .iter()
+            .filter(|message| {
+                message.text == "子任务已完成，可以审阅工作树补丁。"
+            })
+            .count(),
+        1
+    );
+    assert_eq!(
         git(&["worktree", "list", "--porcelain"])
             .matches("worktree ")
             .count(),

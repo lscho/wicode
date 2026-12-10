@@ -87,6 +87,9 @@ pub(crate) fn draw_cached(app: &mut App, frame: &mut Frame<'_>) -> bool {
     if !fresh {
         return false;
     }
+    if app.settings.open {
+        app.capture_accessible_settings(&layout);
+    }
     draw_motion(app, frame, &layout);
     true
 }
@@ -109,6 +112,9 @@ fn draw_motion(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 
 /// 绘制设置卡片：两栏、标题和当前页的内容。
 fn draw_dialog(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
+    if app.settings.open {
+        app.capture_accessible_settings(layout);
+    }
     let p = &*app.palette;
 
     // 分为两栏：左侧用分组的底色，右侧用编辑区底色，中间不绘制分隔线。阴影和细边另行绘制。

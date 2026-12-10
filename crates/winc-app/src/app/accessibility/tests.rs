@@ -56,6 +56,189 @@ fn tool(name: &str, status: ToolStatus, text: &str) -> Message {
 }
 
 #[test]
+fn a_reader_configures_the_project_channel_and_search_tool_without_exposing_the_key() {
+    use crate::layout::{Setting, SettingsPage};
+    use winc_config::{AiProtocol, AiProvider};
+    let fixture = tempfile::tempdir().unwrap();
+    let mut app = open(fixture.path());
+    app.store.config_path = Some(fixture.path().join("config.json"));
+    let mut provider = AiProvider::new(
+        "Project fixture".into(),
+        AiProtocol::ChatCompletions,
+        "https://example.test/v1".into(),
+    );
+    let private_value = "key value used only in this fixture";
+    provider.api_key = Some(private_value.into());
+    provider.models = vec!["text-model".into()];
+    provider.model = Some("text-model".into());
+    app.config.ai_providers = vec![provider];
+    app.open_settings();
+    app.settings.motion = None;
+    app.window
+        .accessibility
+        .state
+        .store(INITIAL, Ordering::Relaxed);
+
+    let page = update(&mut app);
+    let ai = page
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::Tab && node.label() == Some(SettingsPage::Ai.title()))
+                .then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, ai, Action::Click, None);
+    let selected = update(&mut app);
+    assert!(visible(&selected, Setting::AiApiKey.label()));
+    assert!(!visible(&selected, private_value));
+    let channel = selected
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.label() == Some(Setting::AiProjectProvider.label())).then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, channel, Action::Click, None);
+    let menu = update(&mut app);
+    let provider = menu
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::MenuItem && node.label() == Some("Project fixture"))
+                .then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, provider, Action::Click, None);
+    assert_eq!(app.agent_model(), Some("text-model"));
+    let settings = update(&mut app);
+    let search = settings
+        .nodes
+        .iter()
+        .find_map(|(id, node)| (node.role() == Role::SearchInput).then_some(*id))
+        .unwrap();
+    request(
+        &mut app,
+        search,
+        Action::SetValue,
+        Some(ActionData::Value(Setting::AiWebSearch.label().into())),
+    );
+    let settings = update(&mut app);
+    let web = settings
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::TextInput && node.label() == Some(Setting::AiWebSearch.label()))
+                .then_some(*id)
+        })
+        .unwrap();
+    request(
+        &mut app,
+        web,
+        Action::SetValue,
+        Some(ActionData::Value("docs/search".into())),
+    );
+    assert_eq!(app.config.ai_web_search.as_deref(), Some("docs/search"));
+    assert!(visible(&update(&mut app), "docs/search"));
+
+    app.close_settings();
+    request(
+        &mut app,
+        web,
+        Action::SetValue,
+        Some(ActionData::Value("other/search".into())),
+    );
+    assert_eq!(app.config.ai_web_search.as_deref(), Some("docs/search"));
+}
+
+#[test]
+fn the_reader_can_choose_an_approval_mode_from_the_composer() {
+    use crate::app::agent::AgentPermission;
+    let fixture = tempfile::tempdir().unwrap();
+    let mut app = open(fixture.path());
+    app.window
+        .accessibility
+        .state
+        .store(INITIAL, Ordering::Relaxed);
+    let tree = update(&mut app);
+    let picker = tree
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::Button && node.value() == Some(AgentPermission::Default.label()))
+                .then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, picker, Action::Expand, None);
+    let menu = update(&mut app);
+    let options = menu
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::MenuItem)
+        .count();
+    assert_eq!(options, AgentPermission::MODES.len());
+    let choice = menu
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.role() == Role::MenuItem
+                && node.label() == Some(AgentPermission::AutoReview.label()))
+            .then_some(*id)
+        })
+        .unwrap();
+    request(&mut app, choice, Action::Click, None);
+    assert_eq!(app.agent_permission().unwrap(), AgentPermission::AutoReview);
+    request(&mut app, choice, Action::Click, None);
+    assert!(app.agent.menu.is_none());
+}
+
+#[test]
+fn the_reader_can_page_through_read_only_code_and_inspect_both_sides_of_a_diff() {
+    use winc_editor::diff_view::{DiffSide, DiffView};
+    let fixture = tempfile::tempdir().unwrap();
+    let mut app = open(fixture.path());
+    app.window
+        .accessibility
+        .state
+        .store(INITIAL, Ordering::Relaxed);
+    let mut text = String::new();
+    for i in 0..600 {
+        use std::fmt::Write as _;
+        writeln!(&mut text, "Saved patch line {i:04}").unwrap();
+    }
+    let output = app.editor.show_output("Saved patch", &text);
+    app.editor.documents[output].set_language("patch.diff");
+    app.focus = Focus::Editor;
+    app.relayout();
+    let tree = update(&mut app);
+    let node = tree.focus;
+    assert!(visible(&tree, "Saved patch line 0000"));
+    assert!(!visible(&tree, "Saved patch line 0599"));
+    request(&mut app, node, Action::ScrollDown, None);
+    let tree = update(&mut app);
+    assert_eq!(tree.focus, node);
+    assert!(!visible(&tree, "Saved patch line 0000"));
+
+    let language = winc_syntax::detect("main.rs");
+    app.show_compare(
+        "Reviewed changes",
+        DiffView::new(
+            DiffSide::new("Saved original", "let state = 1;", None, language),
+            DiffSide::new("Reviewed revision", "let state = 2;", None, language),
+        ),
+    );
+    let tree = update(&mut app);
+    assert!(visible(&tree, "let state = 1;") && visible(&tree, "let state = 2;"));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.role() == Role::Tab && node.label() == Some("Reviewed changes"))
+    );
+    request(&mut app, node, Action::ScrollDown, None);
+    assert_eq!(update(&mut app).focus, tree.focus);
+}
+
+#[test]
 fn a_reader_expands_the_same_tool_and_code_controls_as_the_keyboard() {
     let fixture = tempfile::tempdir().unwrap();
     let mut app = open(fixture.path());

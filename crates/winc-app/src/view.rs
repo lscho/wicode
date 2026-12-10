@@ -98,6 +98,7 @@ fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
         terminal::draw_editor_terminal(app, frame);
     } else {
         editor::draw_editor(app, frame);
+        app.capture_accessible_document();
     }
     for (rect, _) in &mut app.hits.diff {
         *rect = rect.intersect(app.layout.editor);
@@ -346,7 +347,7 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
 /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。
 fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
     popup_menu::draw(app, frame);
-    app.capture_accessible_tab_menu();
+    app.capture_accessible_menu();
     alert::draw(app, frame);
 }
 

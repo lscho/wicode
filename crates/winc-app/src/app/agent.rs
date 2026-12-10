@@ -241,6 +241,7 @@ pub(crate) enum AgentEvent {
     Delta(String),
     Answer(ChatMessage),
     FinalAnswer(ChatMessage),
+    AwaitingChildren(ChatMessage),
     Started(ai::ToolCall),
     McpStarted(ai::ToolCall, McpToolLabel),
     McpMedia(String, mcp::media::Media),

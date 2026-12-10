@@ -91,7 +91,157 @@ pub(super) fn capture(app: &mut App, body: Rect, tab: bool) {
             frame.add(id, node_id(id, ("send", stop)), node, None);
         }
     }
+    if current.approval.is_none() {
+        composer_controls(&mut frame, app, &chat, id);
+    }
     app.window.accessibility.frame = Some(frame);
+}
+
+fn composer_controls(frame: &mut Frame, app: &App, chat: &Chat, parent: NodeId) {
+    use crate::layout::Setting;
+    let permission = app.agent_permission().ok();
+    let current = app.agent.menu.map(|menu| menu.kind);
+    for &(area, kind) in &app.hits.agent.pickers {
+        let (title, value) = match kind {
+            AgentMenuKind::ApprovalModes => (
+                t!("agent-permissions-action"),
+                permission.map(AgentPermission::label),
+            ),
+            AgentMenuKind::Model => (Setting::AiModelPick.label(), app.agent_model()),
+            AgentMenuKind::Thinking => (
+                Setting::AiThinking.label(),
+                Some(app.agent_thinking().label()),
+            ),
+            AgentMenuKind::Actions => (t!("agent-actions"), None),
+            _ => continue,
+        };
+        if area.w <= 1.0 {
+            continue;
+        }
+        let mut node = frame.node(Role::Button, area, title);
+        if let Some(value) = value {
+            node.set_value(value);
+        }
+        node.set_expanded(current == Some(kind));
+        node.add_action(Action::Click);
+        node.add_action(Action::Expand);
+        node.add_action(Action::Collapse);
+        frame.add(
+            parent,
+            node_id(parent, ("picker", discriminant(&kind))),
+            node,
+            Some(Target::Chat(chat.clone(), ChatAction::Picker(kind))),
+        );
+    }
+    let (Some(kind), Some(area)) = (current, app.hits.agent.popup) else {
+        return;
+    };
+    let mut description = None;
+    let (label, choices, active) = match kind {
+        AgentMenuKind::ApprovalModes | AgentMenuKind::Permissions => {
+            let profiles: &[AgentPermission] = if kind == AgentMenuKind::ApprovalModes {
+                &AgentPermission::MODES
+            } else {
+                &AgentPermission::ALL
+            };
+            description = Some(profiles);
+            (
+                t!("agent-permissions-action"),
+                profiles.iter().map(|p| p.label().to_owned()).collect(),
+                profiles
+                    .iter()
+                    .position(|profile| Some(*profile) == permission),
+            )
+        }
+        AgentMenuKind::Model => {
+            let models = app.agent_models();
+            let selected = models
+                .iter()
+                .position(|model| Some(model.as_str()) == app.agent_model());
+            (Setting::AiModelPick.label(), models, selected)
+        }
+        AgentMenuKind::Thinking => {
+            let levels = app.agent_thinking_choices();
+            let selected = levels
+                .iter()
+                .position(|level| level == &app.agent_thinking());
+            (
+                Setting::AiThinking.label(),
+                levels
+                    .iter()
+                    .map(|level| level.label().to_owned())
+                    .collect(),
+                selected,
+            )
+        }
+        AgentMenuKind::Actions => (
+            t!("agent-actions"),
+            app.agent_actions()
+                .into_iter()
+                .map(|(_, title)| title)
+                .collect(),
+            None,
+        ),
+        AgentMenuKind::Skill => (
+            t!("agent-ax-skills"),
+            app.agent_skill_choices()
+                .into_iter()
+                .map(|(title, _)| title)
+                .collect(),
+            Some(app.agent.skill_cursor),
+        ),
+        AgentMenuKind::Sessions => (
+            t!("agent-ax-tabs"),
+            app.agent_chat_choices(),
+            app.selected_chat_row(),
+        ),
+        AgentMenuKind::DiffComments => (t!("agent-diff-comment"), app.diff_comment_choices(), None),
+        AgentMenuKind::Subagents => (
+            t!("agent-delegation-list"),
+            app.agent_child_choices()
+                .into_iter()
+                .map(|(title, _)| title)
+                .collect(),
+            None,
+        ),
+        _ => return,
+    };
+    let group = node_id(parent, ("menu", discriminant(&kind)));
+    let mut menu = frame.node(Role::Menu, area, label);
+    if app.hits.agent.menu_scroll_max > 0 {
+        menu.add_action(Action::ScrollDown);
+        menu.add_action(Action::ScrollUp);
+    }
+    frame.add(
+        parent,
+        group,
+        menu,
+        Some(Target::Chat(chat.clone(), ChatAction::MenuScroll(kind))),
+    );
+    if matches!(app.focus, Focus::AgentInput | Focus::AgentHistory) && kind != AgentMenuKind::Skill
+    {
+        frame.focus = group;
+    }
+    for &(area, (row_kind, index)) in &app.hits.agent.menu {
+        if row_kind != kind {
+            continue;
+        }
+        let Some(label) = choices.get(index) else {
+            continue;
+        };
+        let mut item = frame.node(Role::MenuItem, area, label.as_str());
+        item.add_action(Action::Click);
+        item.set_selected(active == Some(index));
+        if let Some(profiles) = description {
+            item.set_description(profiles[index].description());
+        }
+        frame.add(
+            group,
+            node_id(group, (index, label)),
+            item,
+            Some(Target::Chat(chat.clone(), ChatAction::MenuRow(kind, index))),
+        );
+    }
 }
 
 fn transcript(

@@ -554,7 +554,7 @@ workspace-recent-more = 更多…
 workspace-recent-remote = { $name }（{ $host }）
 
 agent-title = 智能助手
-agent-ax-tabs = 对话标签
+agent-ax-tabs = 编辑器标签
 agent-ax-new-tab = 新建标签
 agent-ax-tab-list = 查看所有标签
 agent-ax-draft = 对话输入
@@ -564,6 +564,8 @@ agent-ax-approval = 等待答复
 agent-ax-scroll = 滚动对话历史
 agent-ax-open = 已展开
 agent-ax-closed = 已折叠
+agent-ax-diff-fold = 已折叠 { $count } 行
+agent-ax-skills = 技能
 agent-ax-copy-code = 复制代码
 agent-ax-copy-message = 复制消息
 agent-show = 显示智能助手

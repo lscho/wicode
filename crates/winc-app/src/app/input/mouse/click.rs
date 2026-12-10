@@ -461,34 +461,7 @@ impl App {
                 }
             }
             Target::AgentPicker(kind) => self.toggle_agent_menu(kind),
-            Target::AgentMenuRow(kind, index) => match kind {
-                crate::app::agent::AgentMenuKind::Model => {
-                    if let Some(model) = self.agent_models().get(index).cloned() {
-                        self.set_agent_model(model);
-                    }
-                }
-                crate::app::agent::AgentMenuKind::Thinking => {
-                    if let Some(level) = self.agent_thinking_choices().get(index).cloned() {
-                        self.set_agent_thinking(level);
-                    }
-                }
-                crate::app::agent::AgentMenuKind::Skill => {
-                    self.choose_agent_skill(index);
-                }
-                // 上下文只有说明，没有可选的项。
-                crate::app::agent::AgentMenuKind::Actions => self.choose_agent_action(index),
-                crate::app::agent::AgentMenuKind::Permissions
-                | crate::app::agent::AgentMenuKind::ApprovalModes => {
-                    self.choose_agent_permission(index)
-                }
-                crate::app::agent::AgentMenuKind::Sessions => self.choose_agent_chat(index),
-                crate::app::agent::AgentMenuKind::DiffComments => {
-                    self.choose_agent_diff_comment(index)
-                }
-                crate::app::agent::AgentMenuKind::Tasks => self.choose_agent_task(index),
-                crate::app::agent::AgentMenuKind::Subagents => self.choose_agent_child(index),
-                crate::app::agent::AgentMenuKind::Context => {}
-            },
+            Target::AgentMenuRow(kind, index) => self.choose_agent_menu_row(kind, index),
             Target::StatusMessage => {}
             Target::Status(item) => self.open_status_menu(item),
             Target::TitleBar => self.click_title_bar(x, y),

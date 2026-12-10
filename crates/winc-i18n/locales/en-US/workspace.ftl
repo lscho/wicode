@@ -657,7 +657,7 @@ workspace-recent-more = More…
 workspace-recent-remote = { $name } ({ $host })
 
 agent-title = Agent
-agent-ax-tabs = Chat tabs
+agent-ax-tabs = Editor tabs
 agent-ax-new-tab = New tab
 agent-ax-tab-list = Show all tabs
 agent-ax-draft = Chat input
@@ -667,6 +667,8 @@ agent-ax-approval = Waiting for a response
 agent-ax-scroll = Scroll chat history
 agent-ax-open = Expanded
 agent-ax-closed = Collapsed
+agent-ax-diff-fold = { $count } folded lines
+agent-ax-skills = Skills
 agent-ax-copy-code = Copy code
 agent-ax-copy-message = Copy message
 agent-show = Show Agent
