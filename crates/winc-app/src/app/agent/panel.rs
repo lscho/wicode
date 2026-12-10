@@ -457,6 +457,7 @@ impl App {
             }
             HistoryAction::ReviewControl(url) => self.apply_review_control(&url),
             HistoryAction::CancelChild(id) => self.cancel_delegated_child(&id),
+            HistoryAction::GuideChild(id) => self.guide_delegated_child(&id),
         }
         self.request_redraw();
     }
@@ -643,6 +644,7 @@ impl App {
         };
         let service = self.agent_service();
         let endpoint = service.and_then(Endpoint::from_service);
+        let child_roles = delegation::configured_roles(service);
         let key_reference = service
             .and_then(|service| service.key_reference())
             .map(str::to_owned);
@@ -879,7 +881,11 @@ impl App {
         } else {
             Vec::new()
         };
-        let delegation = self.agent.chat.delegation_context(preserve_turn);
+        let delegation = self
+            .agent
+            .chat
+            .delegation_context(preserve_turn)
+            .with_roles(child_roles);
         let history = if management {
             Vec::new()
         } else if let Some(r) = &mut self.agent.chat.recovery {

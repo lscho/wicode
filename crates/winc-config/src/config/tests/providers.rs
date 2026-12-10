@@ -7,6 +7,7 @@ fn providers_and_thinking_round_trip() {
         "providers":[
             {"name":"A","protocol":"messages","baseUrl":"https://a.example/v1","apiKey":"ka",
              "models":["m1","m2"],"model":"m1","thinking":"high",
+             "agentRoles":{"审查":"m2"},"contextWindows":{"m2":16000},
              "importedEfforts":{"m2":"provider-specific"}},
             {"name":"B","protocol":"chatCompletions","baseUrl":"https://b.example/v1","models":["x"]}
         ]}}"#;
@@ -19,6 +20,13 @@ fn providers_and_thinking_round_trip() {
     assert_eq!(a.protocol, AiProtocol::Messages);
     assert_eq!(a.models, ["m1", "m2"]);
     assert_eq!(a.thinking, Some(ThinkingLevel::High));
+    let service = config.ai_named_service("A").unwrap();
+    let role = service.for_model(&a.agent_roles["审查"]).unwrap();
+    assert_eq!(role.context_window(), Some(16000));
+    assert_eq!(role.thinking_request(), None);
+    assert_eq!(role.imported_effort(), Some("provider-specific"));
+    assert_eq!(service.model(), Some("m1"));
+    assert!(service.for_model("x").is_none());
 
     let written = config.to_json();
     let (again, problems) = Config::parse(&written);

@@ -83,6 +83,242 @@ fn calls(calls: &[(&str, &str, &str)]) -> Json {
 }
 
 #[test]
+fn configured_models_and_guidance_reach_the_child_from_a_narrow_history_card() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (entered, child_entered) = mpsc::channel();
+    let (stop, until) = mpsc::channel();
+    let fixture = std::thread::spawn(move || {
+        let mut parent = 0;
+        let mut child = 0;
+        crate::app::agent::test_server::serve_requests(listener, until, |conn, body| {
+            let request = Json::parse(&body).unwrap();
+            let messages = request.get("messages").unwrap().as_array().unwrap();
+            if child_task(messages).is_some() {
+                assert_eq!(
+                    request.get("model").and_then(Json::as_str),
+                    Some("child-model")
+                );
+                assert_eq!(
+                    request.get("reasoning_effort").and_then(Json::as_str),
+                    Some("high")
+                );
+                let tools = request.get("tools").unwrap().compact();
+                assert!(!tools.contains(SEND) && !tools.contains("run_command"));
+                if child == 0 {
+                    entered.send(conn.try_clone().unwrap()).unwrap();
+                } else {
+                    assert!(
+                        messages
+                            .iter()
+                            .any(|m| payload(m) == "Compare the assertions too.")
+                    );
+                    assert!(messages.iter().any(|m| payload(m) == "检查边界条件。"));
+                    send(conn, &answer("Both instructions checked."), 8, true);
+                }
+                child += 1;
+                return;
+            }
+            assert_eq!(
+                request.get("model").and_then(Json::as_str),
+                Some("child-fixture")
+            );
+            let tools = request.get("tools").unwrap().compact();
+            assert!(tools.contains("审查") && !tools.contains("other-channel"));
+            match parent {
+                0 => send(
+                    conn,
+                    &calls(&[
+                        (
+                            "start",
+                            SPAWN,
+                            r#"{"task":"Inspect the fixture","role":"审查"}"#,
+                        ),
+                        (
+                            "other",
+                            SPAWN,
+                            r#"{"task":"Check elsewhere","role":"other-channel"}"#,
+                        ),
+                    ]),
+                    11,
+                    true,
+                ),
+                1 => {
+                    let tool_result = |id| {
+                        messages
+                            .iter()
+                            .find(|m| m.get("tool_call_id").and_then(Json::as_str) == Some(id))
+                            .map(payload)
+                            .unwrap()
+                    };
+                    assert_eq!(
+                        tool_result("other"),
+                        t!("agent-delegation-role-unavailable")
+                    );
+                    let work = Json::parse(tool_result("start")).unwrap();
+                    let args = Json::object([
+                        ("id", work.get("id").unwrap().clone()),
+                        (
+                            "message",
+                            Json::String("Compare the assertions too.".into()),
+                        ),
+                    ])
+                    .compact();
+                    send(conn, &calls(&[("guide", SEND, &args)]), 12, true);
+                }
+                2 => send(
+                    conn,
+                    &calls(&[("wait", WAIT, r#"{"timeout_seconds":10}"#)]),
+                    9,
+                    true,
+                ),
+                3 => {
+                    assert!(body.contains("Both instructions checked."));
+                    send(conn, &answer("Findings received."), 9, true);
+                }
+                _ => panic!("unexpected parent request"),
+            }
+            parent += 1;
+        });
+        (parent, child)
+    });
+
+    let mut app = open(&root, state.path(), address);
+    let mut provider = winc_config::AiProvider::new(
+        "project".into(),
+        winc_config::AiProtocol::ChatCompletions,
+        format!("http://{address}/v1"),
+    );
+    provider.models = vec!["child-fixture".into(), "child-model".into()];
+    provider.model = Some("child-fixture".into());
+    provider
+        .agent_roles
+        .insert("审查".into(), "child-model".into());
+    provider
+        .agent_roles
+        .insert("other-channel".into(), "unlisted-model".into());
+    provider
+        .model_efforts
+        .insert("child-model".into(), ThinkingLevel::High);
+    let mut other = winc_config::AiProvider::new(
+        "other".into(),
+        winc_config::AiProtocol::ChatCompletions,
+        "https://example.invalid/v1".into(),
+    );
+    other.models.push("unlisted-model".into());
+    app.config.ai_providers = vec![other, provider];
+    app.config
+        .ai_project_providers
+        .insert(root.to_str().unwrap().into(), "project".into());
+    let service = app.agent_service();
+    let endpoint = Endpoint::from_service(service.unwrap()).unwrap();
+    let roles = configured_roles(service);
+    assert_eq!(roles.keys().collect::<Vec<_>>(), ["审查"]);
+    let (turn, cancel) = app.agent.chat.begin();
+    let (emit, events) = mpsc::channel();
+    let mut tools = tool_defs();
+    tools.extend(definitions());
+    let history = vec![
+        ChatMessage::new("system", system_prompt(locale(), Some(&root), None, &tools)),
+        ChatMessage::new("user", "Delegate the inspection."),
+    ];
+    let worker = std::thread::spawn(move || {
+        agent_job(
+            job::Job {
+                endpoint,
+                history,
+                root: Some(root),
+                buffers: Buffers::new(),
+                store: None,
+                shell: Shell::default(),
+                tools,
+                mcp: mcp::Plan::default(),
+                scope: permissions::Scope::default(),
+                receipts: vec![],
+                goal: None,
+                delegation: Context::default().with_roles(roles),
+                cancel,
+                steering: mpsc::channel().1,
+            },
+            move |event| emit.send(event).unwrap(),
+            |_| Decision::Deny,
+        )
+    });
+    let mut pending = child_entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let queued = matches!(&event, AgentEvent::Result { id, status: ToolStatus::Done, .. } if id == "guide");
+        app.agent_update(turn, event);
+        if queued {
+            break;
+        }
+    }
+    let row = app.agent.chat.messages.iter().position(|message| {
+        matches!(&message.role, Role::Tool(tool) if tool.call.id == "start" && !tool.expanded)
+    }).unwrap();
+    app.agent.chat.input.set_text("keep my unsent draft");
+    paint(&mut app);
+    let rect = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find_map(|(rect, action)| (*action == HistoryAction::Toggle(row)).then_some(*rect))
+        .unwrap();
+    click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+    paint(&mut app);
+    let rect = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find_map(|(rect, action)| matches!(action, HistoryAction::GuideChild(_)).then_some(*rect))
+        .unwrap();
+    shoot_if_asked(&mut app, "agent-child-guidance");
+    click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+    assert!(matches!(
+        app.bars.prompt_kind,
+        crate::app::PromptKind::AgentChildGuidance { .. }
+    ));
+    app.bars
+        .goto_input
+        .as_mut()
+        .unwrap()
+        .set_text("检查边界条件。");
+    app.submit_prompt();
+    assert_eq!(app.agent.chat.input.text(), "keep my unsent draft");
+    send(
+        &mut pending,
+        &answer("Waiting for further details."),
+        7,
+        true,
+    );
+
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let done = matches!(event, AgentEvent::Done);
+        app.agent_update(turn, event);
+        if done {
+            break;
+        }
+    }
+    let Role::Tool(tool) = &app.agent.chat.messages[row].role else {
+        panic!("expected child")
+    };
+    let child = Snapshot::decode(&tool.history.delegated.as_ref().unwrap().encode()).unwrap();
+    assert_eq!(child.status, Status::Completed);
+    assert_eq!(child.role_label().as_deref(), Some("审查 · child-model"));
+    assert!(child.preview().contains("检查边界条件。"));
+    assert!(app.agent.chat.child_controls.is_empty());
+    worker.join().unwrap();
+    stop.send(()).unwrap();
+    assert_eq!(fixture.join().unwrap(), (4, 2));
+}
+
+#[test]
 fn parallel_delegation_uses_unsaved_buffers_and_survives_retry_and_reopen() {
     let project = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();

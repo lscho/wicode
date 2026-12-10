@@ -1,6 +1,7 @@
 //! Parallel read-only investigations owned by one built-in model run.
 use super::*;
 use crate::app::agent::goals::builtin::Meter;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -15,19 +16,22 @@ pub(crate) const SPAWN: &str = "spawn_agent";
 pub(crate) const WAIT: &str = "wait_agent";
 pub(crate) const LIST: &str = "list_agents";
 pub(crate) const CANCEL: &str = "cancel_agent";
+pub(crate) const SEND: &str = "send_agent_message";
 pub(crate) const LINK: &str = "winc-delegated:";
 pub(crate) const STOP_LINK: &str = "winc-delegated-stop:";
+pub(crate) const GUIDE_LINK: &str = "winc-delegated-guide:";
 const MAX_ACTIVE: usize = 4;
 const MAX_CHILDREN: usize = 8;
 const MAX_TASK: usize = 8 * 1024;
+const MAX_PENDING_NOTES: usize = 16;
 const MAX_SAVED_IDS: usize = 128;
 const POLL: Duration = Duration::from_millis(60);
 
 pub(in crate::app::agent) fn is_tool(name: &str) -> bool {
-    matches!(name, SPAWN | WAIT | LIST | CANCEL)
+    matches!(name, SPAWN | WAIT | LIST | CANCEL | SEND)
 }
 
-pub(in crate::app::agent) fn definitions() -> [ToolDef; 4] {
+pub(in crate::app::agent) fn definitions() -> [ToolDef; 5] {
     [
         (
             SPAWN,
@@ -48,6 +52,11 @@ pub(in crate::app::agent) fn definitions() -> [ToolDef; 4] {
             CANCEL,
             "Stop a running child investigation by its id. Completed results are preserved.",
             r#"{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}"#,
+        ),
+        (
+            SEND,
+            "Queue follow-up guidance for a running child investigation. It receives the message at its next model request.",
+            r#"{"type":"object","properties":{"id":{"type":"string"},"message":{"type":"string"}},"required":["id","message"]}"#,
         ),
     ].map(|(name, description, schema)| ToolDef {
         name: name.into(),
@@ -73,10 +82,82 @@ fn missing() -> String {
     t!("agent-delegation-unknown").to_owned()
 }
 
+pub(super) type RoleModels = BTreeMap<String, Endpoint>;
+
+pub(super) fn configured_roles(service: Option<winc_config::AiService<'_>>) -> RoleModels {
+    let Some(service) = service else {
+        return RoleModels::new();
+    };
+    let Some(provider) = service.provider else {
+        return RoleModels::new();
+    };
+    provider
+        .agent_roles
+        .iter()
+        .filter_map(|(role, model)| {
+            let endpoint = Endpoint::from_service(service.for_model(model)?)?;
+            Some((role.clone(), endpoint))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Control {
+    cancel: Cancel,
+    notes: Arc<Mutex<Option<VecDeque<String>>>>,
+}
+
+impl Control {
+    fn new() -> Self {
+        Self {
+            cancel: Cancel::default(),
+            notes: Arc::new(Mutex::new(Some(VecDeque::new()))),
+        }
+    }
+
+    pub(super) fn stop(&self) {
+        self.cancel.cancel();
+    }
+
+    fn send(&self, message: &str) -> Result<(), String> {
+        let message = message.trim();
+        if message.is_empty() || message.len() > MAX_TASK {
+            return Err(t!("agent-delegation-note-size").to_owned());
+        }
+        let mut queue = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        let notes = queue
+            .as_mut()
+            .filter(|_| !self.cancel.is_cancelled())
+            .ok_or_else(|| t!("agent-delegation-finished").to_owned())?;
+        if notes.len() == MAX_PENDING_NOTES {
+            return Err(t!("agent-delegation-note-queue").to_owned());
+        }
+        notes.push_back(message.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn next_note(&self) -> Option<String> {
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()?
+            .pop_front()
+    }
+
+    pub(super) fn finish(&self) -> VecDeque<String> {
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Saved {
     children: Vec<Arc<Snapshot>>,
     interrupted_turn: BTreeSet<String>,
+    roles: RoleModels,
 }
 
 pub(super) enum Context {
@@ -91,6 +172,35 @@ impl Default for Context {
 }
 
 impl Context {
+    pub(super) fn with_roles(mut self, roles: RoleModels) -> Self {
+        if let Self::Parent(saved) = &mut self {
+            saved.roles = roles;
+        }
+        self
+    }
+
+    pub(super) fn describe_roles(&self, tools: &mut [ToolDef]) {
+        if let Self::Parent(saved) = self
+            && !saved.roles.is_empty()
+            && let Some(tool) = tools.iter_mut().find(|tool| tool.name == SPAWN)
+            && let Json::Object(schema) = &mut tool.schema
+            && let Some(Json::Object(properties)) = schema.get_mut("properties")
+        {
+            let choices = saved.roles.keys().cloned().map(Json::String).collect();
+            properties.insert(
+                "role".into(),
+                Json::object([
+                    ("type", Json::String("string".into())),
+                    (
+                        "description",
+                        Json::String("Use a configured role model. Omit to use your model.".into()),
+                    ),
+                    ("enum", Json::Array(choices)),
+                ]),
+            );
+        }
+    }
+
     pub(super) fn child(&self) -> Option<worker::Child> {
         match self {
             Self::Child(child) => Some(child.clone()),
@@ -102,7 +212,7 @@ impl Context {
 struct Worker {
     call: String,
     current: Arc<Mutex<worker::Recording>>,
-    cancel: Cancel,
+    control: Control,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -126,7 +236,7 @@ impl Worker {
             emit(AgentEvent::Delegated {
                 call: self.call.clone(),
                 snapshot: recording.state.clone(),
-                cancel: None,
+                control: None,
             });
         }
     }
@@ -141,6 +251,7 @@ pub(super) struct Group<'a> {
     meter: Option<Meter>,
     workers: BTreeMap<String, Worker>,
     saved: BTreeMap<String, Arc<Snapshot>>,
+    roles: RoleModels,
     interrupted_turn: BTreeSet<String>,
     read: BTreeSet<String>,
     signal: Sender<()>,
@@ -185,6 +296,7 @@ impl<'a> Group<'a> {
                 .into_iter()
                 .map(|child| (child.id.clone(), child))
                 .collect(),
+            roles: saved.roles,
             interrupted_turn: saved.interrupted_turn,
             read: BTreeSet::new(),
             signal,
@@ -203,6 +315,7 @@ impl<'a> Group<'a> {
             SPAWN => self.spawn(call, &args.0, files),
             WAIT => self.wait(&args, cancel),
             CANCEL => self.stop(&text(&args.0, "id"), cancel),
+            SEND => self.send(&text(&args.0, "id"), &text(&args.0, "message")),
             LIST => Ok(self.inventory()),
             _ => unreachable!(),
         };
@@ -238,13 +351,31 @@ impl<'a> Group<'a> {
         if task.is_empty() || task.len() > MAX_TASK {
             return Err(t!("agent-delegation-task").to_owned());
         }
+        let role = args
+            .get("role")
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|r| !r.is_empty());
+        let mut endpoint = if let Some(role) = role {
+            self.roles
+                .get(role)
+                .cloned()
+                .ok_or_else(|| t!("agent-delegation-role-unavailable").to_owned())?
+        } else {
+            self.endpoint.clone()
+        };
+        endpoint.api_key.clone_from(&self.endpoint.api_key);
         if args.get("restart").and_then(Json::as_bool) != Some(true)
             && let Some(old) = self
                 .interrupted_turn
                 .iter()
                 .rev()
                 .filter_map(|id| self.saved.get(id))
-                .find(|child| child.task == task)
+                .find(|child| {
+                    child.task == task
+                        && child.role.as_deref() == role
+                        && (role.is_none() || child.model.as_deref() == Some(&endpoint.model))
+                })
         {
             let mut reused = (**old).clone();
             reused.reused = true;
@@ -252,7 +383,7 @@ impl<'a> Group<'a> {
             (self.emit)(AgentEvent::Delegated {
                 call: call.id.clone(),
                 snapshot: Arc::new(reused),
-                cancel: None,
+                control: None,
             });
             return Ok(result);
         }
@@ -282,13 +413,16 @@ impl<'a> Group<'a> {
             single_line(&requested)
         };
         let id = sessions::new_id();
-        let snapshot = Arc::new(Snapshot::new(id.clone(), name, task));
-        let child_cancel = Cancel::default();
+        let mut snapshot = Snapshot::new(id.clone(), name, task);
+        snapshot.role = role.map(str::to_owned);
+        snapshot.model = Some(endpoint.model.clone());
+        let snapshot = Arc::new(snapshot);
+        let control = Control::new();
         let current = Arc::new(Mutex::new(worker::Recording::new(snapshot.clone())));
         (self.emit)(AgentEvent::Delegated {
             call: call.id.clone(),
             snapshot: snapshot.clone(),
-            cancel: Some(child_cancel.clone()),
+            control: Some(control.clone()),
         });
         let worker = worker::Launch {
             call: call.id.clone(),
@@ -305,7 +439,7 @@ impl<'a> Group<'a> {
         }
         let (_, steering) = mpsc::channel();
         let job = job::Job {
-            endpoint: self.endpoint.clone(),
+            endpoint,
             history: vec![
                 ChatMessage::new("system", instructions),
                 ChatMessage::new("user", &snapshot.task),
@@ -319,8 +453,8 @@ impl<'a> Group<'a> {
             scope: self.scope.as_read_only(),
             receipts: Vec::new(),
             goal: None,
-            delegation: Context::Child(worker::Child::new(self.meter.clone())),
-            cancel: child_cancel.clone(),
+            delegation: Context::Child(worker::Child::new(self.meter.clone(), control.clone())),
+            cancel: control.cancel.clone(),
             steering,
         };
         let thread = std::thread::Builder::new()
@@ -334,7 +468,7 @@ impl<'a> Group<'a> {
                 (self.emit)(AgentEvent::Delegated {
                     call: call.id.clone(),
                     snapshot: state.state.clone(),
-                    cancel: None,
+                    control: None,
                 });
                 None
             }
@@ -349,7 +483,7 @@ impl<'a> Group<'a> {
             Worker {
                 call: call.id.clone(),
                 current,
-                cancel: child_cancel,
+                control,
                 thread,
             },
         );
@@ -439,11 +573,26 @@ impl<'a> Group<'a> {
         if let Some(worker) = self.workers.get(id)
             && state.status == Status::Running
         {
-            worker.cancel.cancel();
+            worker.control.stop();
             let ids = BTreeSet::from([id.to_owned()]);
             self.results(&ids, false, None, parent_cancel);
         }
         Ok(self.get(id).unwrap_or(state).wire(true))
+    }
+
+    fn send(&self, id: &str, message: &str) -> Result<Json, String> {
+        let worker = self.workers.get(id).ok_or_else(|| {
+            if self.saved.contains_key(id) {
+                t!("agent-delegation-finished").to_owned()
+            } else {
+                missing()
+            }
+        })?;
+        worker.control.send(message)?;
+        Ok(Json::object([
+            ("id", Json::String(id.into())),
+            ("queued", Json::Bool(true)),
+        ]))
     }
 
     pub(super) fn has_unread(&self) -> bool {
@@ -471,7 +620,7 @@ impl<'a> Group<'a> {
             .values()
             .filter(|work| work.snapshot().status == Status::Running)
         {
-            worker.cancel.cancel();
+            worker.control.stop();
         }
         for worker in self.workers.values_mut() {
             worker.join(self.emit);
@@ -514,7 +663,7 @@ impl AgentChat {
         &mut self,
         call: &str,
         snapshot: Arc<Snapshot>,
-        cancel: Option<Cancel>,
+        control: Option<Control>,
     ) {
         let Some(row) = self.messages.iter().rposition(|message| {
             let Role::Tool(tool) = &message.role else {
@@ -529,11 +678,11 @@ impl AgentChat {
         }) else {
             return;
         };
-        if let Some(cancel) = cancel {
-            self.child_cancels.insert(snapshot.id.clone(), cancel);
+        if let Some(control) = control {
+            self.child_controls.insert(snapshot.id.clone(), control);
         }
         if snapshot.status != Status::Running {
-            self.child_cancels.remove(&snapshot.id);
+            self.child_controls.remove(&snapshot.id);
         }
         if let Role::Tool(tool) = &mut self.messages[row].role {
             tool.history.delegated = Some(snapshot);
@@ -542,8 +691,8 @@ impl AgentChat {
     }
 
     pub(super) fn interrupt_delegation(&mut self) {
-        for cancel in std::mem::take(&mut self.child_cancels).into_values() {
-            cancel.cancel();
+        for control in std::mem::take(&mut self.child_controls).into_values() {
+            control.stop();
         }
         let mut changed = false;
         for (row, message) in self.messages.iter_mut().enumerate() {
@@ -616,8 +765,64 @@ impl App {
     }
 
     pub(super) fn cancel_delegated_child(&mut self, id: &str) {
-        if let Some(cancel) = self.agent.chat.child_cancels.get(id) {
-            cancel.cancel();
+        if let Some(control) = self.agent.chat.child_controls.get(id) {
+            control.stop();
         }
+    }
+
+    pub(super) fn guide_delegated_child(&mut self, id: &str) {
+        let Some(child) = self
+            .agent
+            .chat
+            .messages
+            .iter()
+            .rev()
+            .find_map(|message| {
+                let Role::Tool(tool) = &message.role else {
+                    return None;
+                };
+                tool.history
+                    .delegated
+                    .as_ref()
+                    .filter(|child| child.id == id)
+            })
+            .filter(|_| self.agent.chat.child_controls.contains_key(id))
+        else {
+            return;
+        };
+        self.open_prompt(
+            crate::app::PromptKind::AgentChildGuidance {
+                session: self.agent.chat.session_id().to_owned(),
+                child: id.to_owned(),
+                name: child.name.clone(),
+            },
+            TextField::default(),
+        );
+    }
+
+    pub(in crate::app) fn submit_child_guidance(&mut self, session: &str, id: &str, text: &str) {
+        let result = if self.agent.chat.session_id() == session {
+            self.send_child_guidance(id, text)
+        } else {
+            Err(missing())
+        };
+        if let Err(error) = result {
+            self.notify(crate::app::NoticeKind::Warning, error);
+        }
+    }
+
+    pub(super) fn send_child_guidance(&mut self, id: &str, text: &str) -> Result<(), String> {
+        let control = self
+            .agent
+            .chat
+            .child_controls
+            .get(id)
+            .ok_or_else(|| t!("agent-delegation-finished").to_owned())?;
+        control.send(text)?;
+        self.notify(
+            crate::app::NoticeKind::Info,
+            t!("agent-delegation-note-queued").to_owned(),
+        );
+        Ok(())
     }
 }

@@ -59,6 +59,8 @@ struct Entry {
 pub(crate) struct Snapshot {
     pub(crate) id: String,
     pub(crate) name: String,
+    pub(super) role: Option<String>,
+    pub(super) model: Option<String>,
     pub(super) task: String,
     pub(crate) status: Status,
     pub(crate) reused: bool,
@@ -83,6 +85,8 @@ impl Snapshot {
         Self {
             id,
             name,
+            role: None,
+            model: None,
             task,
             status: Status::Running,
             reused: false,
@@ -97,6 +101,14 @@ impl Snapshot {
 
     pub(crate) fn task(&self) -> &str {
         &self.task
+    }
+
+    pub(in crate::app::agent) fn role_label(&self) -> Option<String> {
+        Some(format!(
+            "{} · {}",
+            self.role.as_deref()?,
+            self.model.as_deref()?
+        ))
     }
 
     pub(crate) fn answer(&self) -> &str {
@@ -155,6 +167,12 @@ impl Snapshot {
         if !self.activity.is_empty() {
             data.push(("activity", Json::String(self.activity.clone())));
         }
+        if let Some(role) = &self.role {
+            data.push(("role", Json::String(role.clone())));
+        }
+        if let Some(model) = &self.model {
+            data.push(("model", Json::String(model.clone())));
+        }
         if self.reused {
             data.push(("reused", Json::Bool(true)));
         }
@@ -205,6 +223,14 @@ impl Snapshot {
             status
         };
         state.reused = summary.get("reused").and_then(Json::as_bool) == Some(true);
+        state.role = summary
+            .get("role")
+            .and_then(Json::as_str)
+            .map(|role| bounded(role, 512).to_owned());
+        state.model = summary
+            .get("model")
+            .and_then(Json::as_str)
+            .map(|model| bounded(model, 512).to_owned());
         state.activity = summary
             .get("activity")
             .and_then(Json::as_str)
@@ -240,6 +266,9 @@ impl Snapshot {
         );
         if self.omitted {
             let _ = writeln!(text, "{}\n", t!("agent-delegation-history-omitted"));
+        }
+        if let Some(role) = self.role_label() {
+            let _ = writeln!(text, "{}\n", review::plain(&role));
         }
         for item in &self.entries {
             let heading = review::plain(&item.heading);

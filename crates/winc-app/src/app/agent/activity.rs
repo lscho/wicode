@@ -142,6 +142,7 @@ impl Activity {
             | delegation::WAIT
             | delegation::LIST
             | delegation::CANCEL
+            | delegation::SEND
             | "collabAgentToolCall"
             | "subAgentActivity" => StepKind::Child,
             _ => StepKind::Other,

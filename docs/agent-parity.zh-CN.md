@@ -15,7 +15,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 定位符号 | `inspect_symbol` 读取大纲、定义和引用，优先使用打开文档的语言服务器。语法搜索明确标记为候选。结果里的文件、行与列可以点击。[符号检查](../crates/winc-app/src/app/agent/symbols.rs) |
 | 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
 | 推进目标 | `/goal` 管理目标、预算、暂停和继续。目标随桌面对话保存。达到预算或模型确认完成、受阻后会停止。[目标](../crates/winc-app/src/app/agent/goals/tests.rs) |
-| 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个只读子任务。子任务可读取未保存的缓冲区，用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
+| 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个只读子任务。服务商的 `agentRoles` 可给角色指定通道内的模型。展开运行卡片可补充要求。子任务可读取未保存的缓冲区，用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
 | 使用项目工具 | `/mcp` 浏览服务、工具、资源与 URI 模板。支持 stdio 和 Streamable HTTP、项目范围、逐次工具审批、OAuth、表单、图片和音频。订阅等待首次相关更新并保存快照。`/web` 使用 Responses 服务商的托管检索。[服务与订阅](../crates/winc-app/src/app/agent/mcp/tests.rs) · [资源](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) |
 | 隔离并交接文件 | `/worktree` 从工作区改动或选定版本创建独立对话。`/worktree new 分支 [版本]` 创建命名分支，沿用项目内的 `git.worktreeCopy` 清单。`/worktree diff` 审阅，`/worktree apply` 带回本地。`/handoff worktree` 和 `/handoff local` 在同一对话内往返。可归档工作树并在重开后恢复到原路径，保留分支、暂存区和文件。[交接回归](../crates/winc-app/src/app/agent/worktree/tests.rs) |
 | 脚本调用与续跑 | `winc --agent --cwd . --json` 输出结构化事件，默认只读。用 `--save` 保存命令行会话，`--sessions` 列出本项目会话，`--resume` 接着提问或恢复中断的一轮。重试沿用已完成的工具回执。已批准但结果不明的操作须先记录核对结果。长期目标也可跨进程查看、调预算和继续。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [恢复回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs) |
@@ -56,7 +56,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 | 能力 | 待完成的本机场景 |
 | --- | --- |
-| 子任务 | 按角色选模型，给运行中的子任务补充要求，审阅可写子任务的工作树 |
+| 子任务 | 审阅可写子任务的工作树 |
 | MCP | 持续接收资源更新，在重开或会话失效后恢复，填写模板参数 |
 | 导航与审查 | 调用和类型层级，跨文件核对审查证据 |
 | 配置与检索 | 项目记忆与本地钩子，为各模型提供带来源的通用检索 |

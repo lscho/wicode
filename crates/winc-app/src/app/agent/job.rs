@@ -46,6 +46,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         cancel,
         steering,
     } = job;
+    delegation.describe_roles(&mut tools);
     let child = delegation.child();
     let meter = goal.as_ref().map(goals::builtin::Run::meter);
     let mut group =
@@ -83,6 +84,12 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
     let mut requests = 0;
+    let next_note = || {
+        steering
+            .try_recv()
+            .ok()
+            .or_else(|| child.as_ref()?.control.next_note())
+    };
     let mut run = || {
         loop {
             if let Some(goal) = &mut goal
@@ -95,7 +102,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             {
                 return;
             }
-            for text in steering.try_iter() {
+            while let Some(text) = next_note() {
                 history.push(ChatMessage::new("user", &text));
                 emit(AgentEvent::Steered(text));
             }
@@ -238,11 +245,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 sources.dedup();
                 emit(AgentEvent::Sources(sources));
             }
-            let steer = if calls.is_empty() {
-                steering.try_recv().ok()
-            } else {
-                None
-            };
+            let steer = if calls.is_empty() { next_note() } else { None };
             let collecting = calls.is_empty() && steer.is_none() && group.has_unread();
             if calls.is_empty() && steer.is_none() && goal.is_none() && !collecting {
                 emit(AgentEvent::FinalAnswer(answer));
@@ -453,6 +456,11 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     };
     run();
     group.finish();
+    if let Some(child) = child {
+        for note in child.control.finish() {
+            emit(AgentEvent::ChildGuidanceSkipped(note));
+        }
+    }
     if let Some(goal) = &mut goal {
         goal.finish(&cancel, emit.as_ref());
     }

@@ -712,6 +712,14 @@ agent-delegation-reused-label = 已复用
 agent-delegation-reused = 已复用中断前保存的子任务结果。
 agent-delegation-no-results = 暂无子任务结果。
 agent-delegation-wait-timeout = 还有子任务在运行。
+agent-delegation-guidance = 补充要求
+agent-delegation-note-placeholder = 需要这个子任务进一步检查什么？
+agent-delegation-note-queued = 要求已排队，将在子任务下次请求模型时发送。
+agent-delegation-note-skipped = 子任务结束前未收到这条要求
+agent-delegation-note-size = 请填写补充要求，最多 8 KiB。
+agent-delegation-note-queue = 请等待子任务读取已排队的要求。
+agent-delegation-finished = 此子任务已停止运行。
+agent-delegation-role-unavailable = 当前项目通道中没有该角色可用的模型。
 agent-tool-running = 执行中
 agent-tool-waiting = 待批准
 agent-tool-done = 已完成
@@ -772,7 +780,7 @@ agent-command-help = /new 新建 · /sessions [关键词] 搜索历史正文和�
     /retry 从中断处继续，沿用已保存的工具结果
     /find 关键词 在当前对话中查找匹配消息
     /tasks [标题或项目] 查看各项目的运行任务和待审批项 · /rename 标题 · /archive 归档 · /archived [关键词] 选择后恢复
-    /subagents 查看当前对话的子任务 · /subagents stop 停止内置子任务
+    /subagents 查看子任务 · /subagents send ID 要求 追加要求 · /subagents stop [ID] 停止
     /plan 任务 · @文件 · @"含空格的文件"
     /changes 列出改动 · /diff [序号|turn] · /undo 改动序号 [块序号] · /undo turn [all|文件序号]
     /review 审查未提交代码 · /review branch 分支 · /review commit SHA · /review custom 审查要求

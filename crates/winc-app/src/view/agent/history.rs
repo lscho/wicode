@@ -35,6 +35,7 @@ impl HistoryAction {
             Self::Retry => t!("agent-retry").to_owned(),
             Self::GoalDetails => t!("agent-goal-label").to_owned(),
             Self::CancelChild(_) => t!("agent-delegation-stop").to_owned(),
+            Self::GuideChild(_) => t!("agent-delegation-guidance").to_owned(),
             Self::RetryDetails => app
                 .agent
                 .chat
@@ -1078,12 +1079,23 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                                 continue;
                             }
                             HistoryAction::ReviewControl(url.clone())
-                        } else if let Some(id) = url.strip_prefix(delegation::STOP_LINK) {
+                        } else if let Some((id, stop)) = url
+                            .strip_prefix(delegation::STOP_LINK)
+                            .map(|id| (id, true))
+                            .or_else(|| {
+                                url.strip_prefix(delegation::GUIDE_LINK)
+                                    .map(|id| (id, false))
+                            })
+                        {
                             if !matches!(&message.role, Role::Tool(tool) if tool.history.delegated.as_ref().is_some_and(|child| child.id == id && child.status == delegation::Status::Running))
                             {
                                 continue;
                             }
-                            HistoryAction::CancelChild(Arc::from(id))
+                            if stop {
+                                HistoryAction::CancelChild(Arc::from(id))
+                            } else {
+                                HistoryAction::GuideChild(Arc::from(id))
+                            }
                         } else if url.starts_with(crate::app::agent::resources::LINK) {
                             if !crate::app::agent::resources::owns_link(message, url) {
                                 continue;
@@ -1435,6 +1447,7 @@ fn tool_header(
         delegation::WAIT => t!("agent-delegation-wait"),
         delegation::LIST => t!("agent-delegation-list"),
         delegation::CANCEL => t!("agent-delegation-stop"),
+        delegation::SEND => t!("agent-delegation-guidance"),
         "compact_context" => t!("agent-summary-tool"),
         "request_user_input" => t!("agent-question"),
         "web_search" => t!("agent-web-search"),

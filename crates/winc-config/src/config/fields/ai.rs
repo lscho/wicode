@@ -196,6 +196,7 @@ pub(super) const AI: &[Field] = &[
                         .map(str::to_owned),
                     headers,
                     models,
+                    agent_roles: read_agent_roles(item, &entry, problems),
                     context_windows: item
                         .get("contextWindows")
                         .map(|v| read_windows(v, &format!("{entry}.contextWindows"), problems))
@@ -269,6 +270,9 @@ pub(super) const AI: &[Field] = &[
                         let models = provider.models.iter().map(|m| Json::String(m.clone()));
                         fields.push(("models", Json::Array(models.collect())));
                     }
+                    if let Some(value) = write_model_map(&provider.agent_roles, Clone::clone) {
+                        fields.push(("agentRoles", value));
+                    }
                     if let Some(value) = write_windows(&provider.context_windows) {
                         fields.push(("contextWindows", value));
                     }
@@ -332,6 +336,39 @@ pub(super) const AI: &[Field] = &[
         },
     },
 ];
+
+fn read_agent_roles(
+    item: &Json,
+    entry: &str,
+    problems: &mut Vec<String>,
+) -> BTreeMap<String, String> {
+    let Some(value) = item.get("agentRoles") else {
+        return BTreeMap::new();
+    };
+    let name = format!("{entry}.agentRoles");
+    let Some(values) = value.as_object() else {
+        problems.push(t!("config-not-string-map", name = name));
+        return BTreeMap::new();
+    };
+    let mut roles = BTreeMap::new();
+    for (role, model) in values {
+        let role = role.trim();
+        if let Some(model) = model
+            .as_str()
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+            && !role.is_empty()
+            && !role.chars().any(char::is_control)
+            && !roles.contains_key(role)
+        {
+            roles.insert(role.to_owned(), model.to_owned());
+        } else {
+            let name = format!("{name}.{role}");
+            problems.push(t!("config-ai-role-invalid", name = name));
+        }
+    }
+    roles
+}
 
 fn read_model_map<T>(
     item: &Json,

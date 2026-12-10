@@ -101,6 +101,7 @@ config-label-ai-timeout = 等待模型响应的秒数
 config-label-lines = 行数
 config-label-contrast = 对比度
 config-ai-provider-invalid = { $name } 需要不重复的名称，已忽略
+config-ai-role-invalid = { $name } 需要不重复的角色名称和模型 ID。
 config-mcp-servers-object = { $name } 需要包含以服务名为键的对象
 config-mcp-server-invalid = { $name } 的服务设置无效。请指定可执行程序或 HTTP 地址，并检查字段类型。
 

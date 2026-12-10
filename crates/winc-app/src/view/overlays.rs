@@ -33,6 +33,11 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("agent-find-placeholder"),
                 String::new(),
             ),
+            crate::app::PromptKind::AgentChildGuidance { name, .. } => (
+                t!("agent-delegation-guidance"),
+                t!("agent-delegation-note-placeholder"),
+                name.clone(),
+            ),
             crate::app::PromptKind::AgentToolOutcome { detail, .. } => (
                 t!("agent-retry-outcome"),
                 t!("agent-retry-outcome-hint"),

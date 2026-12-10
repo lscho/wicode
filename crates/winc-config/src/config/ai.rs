@@ -21,6 +21,8 @@ pub struct AiProvider {
     pub headers: BTreeMap<String, String>,
     /// 可选的模型名单；从供应商获取或手动添加。
     pub models: Vec<String>,
+    /// Role names mapped to models on this service for delegated agent tasks.
+    pub agent_roles: BTreeMap<String, String>,
     /// User-specified token limits take precedence over discovery.
     pub context_windows: BTreeMap<String, u32>,
     /// Model limits advertised when fetching this provider's model list.
@@ -50,6 +52,7 @@ impl AiProvider {
             key_reference: None,
             headers: BTreeMap::new(),
             models: Vec::new(),
+            agent_roles: BTreeMap::new(),
             context_windows: BTreeMap::new(),
             reported_windows: BTreeMap::new(),
             model_thinking: BTreeMap::new(),
@@ -142,6 +145,7 @@ impl Config {
         AiService {
             config: self,
             provider: self.ai_current_provider(),
+            model_override: None,
         }
     }
 
@@ -150,6 +154,7 @@ impl Config {
         Some(AiService {
             config: self,
             provider: Some(self.ai_providers.iter().find(|p| p.name == name)?),
+            model_override: None,
         })
     }
 
@@ -265,6 +270,7 @@ pub struct AiService<'a> {
     pub config: &'a Config,
     /// The named provider, if this service uses provider-based configuration.
     pub provider: Option<&'a AiProvider>,
+    model_override: Option<&'a str>,
 }
 
 impl<'a> AiService<'a> {
@@ -278,8 +284,23 @@ impl<'a> AiService<'a> {
 
     /// The selected model ID.
     pub fn model(self) -> Option<&'a str> {
-        self.provider
-            .map_or_else(|| self.config.ai_model.as_deref(), |p| p.model.as_deref())
+        self.model_override.or_else(|| {
+            self.provider
+                .map_or_else(|| self.config.ai_model.as_deref(), |p| p.model.as_deref())
+        })
+    }
+
+    /// Resolve a model available on the same service without changing the selection.
+    pub fn for_model(self, model: &'a str) -> Option<Self> {
+        (!model.is_empty()
+            && (self.model() == Some(model)
+                || self
+                    .provider
+                    .is_some_and(|p| p.models.iter().any(|id| id == model))))
+        .then_some(Self {
+            model_override: Some(model),
+            ..self
+        })
     }
 
     /// Models available on this service.
@@ -345,9 +366,16 @@ impl<'a> AiService<'a> {
             |p| {
                 self.model()
                     .and_then(|m| p.model_efforts.get(m).copied())
-                    .unwrap_or_else(|| p.thinking.unwrap_or_default().legacy())
+                    .unwrap_or_else(|| self.legacy_thinking().unwrap_or_default().legacy())
             },
         )
+    }
+
+    fn legacy_thinking(self) -> Option<ThinkingLevel> {
+        let provider = self.provider?;
+        provider
+            .thinking
+            .filter(|_| self.model() == provider.model.as_deref())
     }
 
     /// Resolve the selected model's capabilities from configuration or discovery.
@@ -368,7 +396,7 @@ impl<'a> AiService<'a> {
             .unwrap_or_else(|| {
                 let migrated = self.provider.map_or_else(
                     || self.config.ai_thinking.is_some(),
-                    |p| p.thinking.is_some() || p.model_efforts.contains_key(model),
+                    |p| self.legacy_thinking().is_some() || p.model_efforts.contains_key(model),
                 );
                 if migrated {
                     ModelThinking::legacy(protocol)
@@ -393,7 +421,7 @@ impl<'a> AiService<'a> {
         let value = match self.provider {
             Some(provider) => {
                 let model = self.model()?;
-                if provider.model_efforts.contains_key(model) || provider.thinking.is_some() {
+                if provider.model_efforts.contains_key(model) || self.legacy_thinking().is_some() {
                     return None;
                 }
                 provider.imported_efforts.get(model)?.as_str()

@@ -7,11 +7,12 @@ const PARTIAL_BYTES: usize = 8 * 1024;
 #[derive(Clone)]
 pub(in crate::app::agent) struct Child {
     meter: Option<Meter>,
+    pub(in crate::app::agent) control: Control,
 }
 
 impl Child {
-    pub(super) fn new(meter: Option<Meter>) -> Self {
-        Self { meter }
+    pub(super) fn new(meter: Option<Meter>, control: Control) -> Self {
+        Self { meter, control }
     }
 
     pub(in crate::app::agent) fn allow_request(
@@ -145,6 +146,13 @@ impl Recording {
                 state.account(count, estimated);
                 return false;
             }
+            AgentEvent::Steered(note) => {
+                state.entry(t!("agent-delegation-guidance"), &note, false);
+            }
+            AgentEvent::ChildGuidanceSkipped(note) => {
+                state.entry(t!("agent-delegation-note-skipped"), &note, false);
+                return false;
+            }
             AgentEvent::Done => {
                 if let Some(answer) = self.completed.take() {
                     state.complete(&answer);
@@ -191,7 +199,7 @@ impl Launch {
                 (self.parent)(AgentEvent::Delegated {
                     call: self.call.clone(),
                     snapshot: current.state.clone(),
-                    cancel: None,
+                    control: None,
                 });
                 if current.state.status != Status::Running {
                     let _ = self.signal.send(());

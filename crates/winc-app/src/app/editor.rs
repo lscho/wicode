@@ -68,6 +68,11 @@ pub(crate) struct InputBars {
 pub enum PromptKind {
     /// 查找当前智能助手对话中的消息。
     AgentHistory,
+    AgentChildGuidance {
+        session: String,
+        child: String,
+        name: String,
+    },
     AgentToolOutcome {
         session: String,
         row: usize,
@@ -107,6 +112,7 @@ impl PromptKind {
         matches!(
             self,
             Self::AgentHistory
+                | Self::AgentChildGuidance { .. }
                 | Self::AgentToolOutcome { .. }
                 | Self::AgentReviewNote { .. }
                 | Self::AgentDiffComment { .. }

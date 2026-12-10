@@ -245,38 +245,43 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
 
 fn delegated_blocks(child: &delegation::Snapshot, args: &str, result: &str) -> Vec<Block> {
     use winc_i18n::t;
-    let open = t!("agent-child-open");
-    let mut inline = Inline {
-        text: open.to_owned(),
-        links: vec![format!("{}{}", delegation::LINK, child.id)],
-        runs: vec![Run {
-            end: open.len(),
-            style: markdown::Style {
-                link: 1,
-                ..Default::default()
-            },
-        }],
-        ..Default::default()
+    let actions = [
+        (t!("agent-child-open"), delegation::LINK),
+        (t!("agent-delegation-guidance"), delegation::GUIDE_LINK),
+        (t!("agent-delegation-stop"), delegation::STOP_LINK),
+    ];
+    let count = if child.status == delegation::Status::Running {
+        3
+    } else {
+        1
     };
-    if child.status == delegation::Status::Running {
-        inline.text.push_str(" · ");
-        inline.runs.push(Run {
-            end: inline.text.len(),
-            style: Default::default(),
-        });
-        inline.text.push_str(t!("agent-delegation-stop"));
-        inline
-            .links
-            .push(format!("{}{}", delegation::STOP_LINK, child.id));
+    let mut inline = Inline::default();
+    for (label, prefix) in actions.into_iter().take(count) {
+        if !inline.text.is_empty() {
+            inline.text.push_str(" · ");
+            inline.runs.push(Run {
+                end: inline.text.len(),
+                style: Default::default(),
+            });
+        }
+        inline.text.push_str(label);
+        inline.links.push(format!("{prefix}{}", child.id));
         inline.runs.push(Run {
             end: inline.text.len(),
             style: markdown::Style {
-                link: 2,
+                link: inline.links.len() as u16,
                 ..Default::default()
             },
         });
     }
-    let mut blocks = vec![literal(child.task()), Block::Paragraph(inline)];
+    let mut blocks = Vec::new();
+    if child.task() != child.name {
+        blocks.push(literal(child.task()));
+    }
+    if let Some(role) = child.role_label() {
+        blocks.push(literal(&role));
+    }
+    blocks.push(Block::Paragraph(inline));
     if child.reused {
         blocks.push(literal(t!("agent-delegation-reused")));
     }

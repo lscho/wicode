@@ -220,9 +220,9 @@ impl AgentChat {
             AgentEvent::Delegated {
                 call,
                 snapshot,
-                cancel,
-            } => self.update_delegation(&call, snapshot, cancel),
-            AgentEvent::ChildUsage(..) => {}
+                control,
+            } => self.update_delegation(&call, snapshot, control),
+            AgentEvent::ChildUsage(..) | AgentEvent::ChildGuidanceSkipped(_) => {}
             AgentEvent::Started(call) => {
                 let before_answer = self.streaming.filter(|_| call.name == "web_search");
                 let row = Message {

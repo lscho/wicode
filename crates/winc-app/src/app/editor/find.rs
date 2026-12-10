@@ -702,6 +702,10 @@ impl App {
                 self.focus = Focus::AgentInput;
                 self.find_agent_message(&input);
             }
+            PromptKind::AgentChildGuidance { session, child, .. } => {
+                self.focus = Focus::AgentHistory;
+                self.submit_child_guidance(&session, &child, &input);
+            }
             PromptKind::AgentToolOutcome { session, row, .. } => {
                 self.focus = Focus::AgentInput;
                 self.confirm_agent_tool_outcome(&session, row, &input);

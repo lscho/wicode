@@ -801,6 +801,14 @@ agent-subagent = Subagent
 agent-delegation-wait = Wait for subagents
 agent-delegation-list = List subagents
 agent-delegation-stop = Stop subagent
+agent-delegation-guidance = Add guidance
+agent-delegation-note-placeholder = What should this subagent check?
+agent-delegation-note-queued = Guidance queued for the subagent’s next request.
+agent-delegation-note-skipped = Guidance arrived after the last request
+agent-delegation-note-size = Enter guidance of up to 8 KiB.
+agent-delegation-note-queue = Wait for the subagent to read its queued guidance.
+agent-delegation-finished = This subagent is no longer running.
+agent-delegation-role-unavailable = That role has no available model on the project’s channel.
 agent-delegation-cancelled = Cancelled
 agent-delegation-checking = Checking the findings…
 agent-delegation-unknown = A requested subagent does not belong to this chat.
@@ -875,7 +883,7 @@ agent-command-help = /new · /sessions [search text] · /fork
     /retry continues the interrupted request with its recorded tool results
     /find <text> finds matching messages in this chat
     /tasks [title or project] for running tasks and approvals across projects · /rename <title> · /archive · /archived [search text] (select to restore)
-    /subagents opens the current chat's child tasks · /subagents stop stops the built-in children
+    /subagents opens this chat’s child tasks · /subagents send ID <guidance> · /subagents stop [ID]
     /plan <task> · @file · @"file with spaces"
     /changes · /diff [N|turn] · /undo N [hunk] · /undo turn [all|file numbers]
     /review · /review branch <branch> · /review commit <SHA> · /review custom <instructions>

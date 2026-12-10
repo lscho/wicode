@@ -147,7 +147,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let plan = typed.starts_with("/plan ");
     let profile = AgentPermission::load(state.as_deref(), Some(&root))?;
     let scope = permissions::Scope::new(profile, plan || !approve);
-    let endpoint = if mcp_action.is_none() {
+    let (endpoint, child_roles) = if mcp_action.is_none() {
         let service = config
             .ai_project_service(Some(&project))
             .ok_or(t!("agent-not-configured"))?;
@@ -156,9 +156,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         if web && endpoint.protocol != winc_config::AiProtocol::Responses {
             return Err(t!("agent-web-provider").to_owned());
         }
-        Some(endpoint)
+        (Some(endpoint), delegation::configured_roles(Some(service)))
     } else {
-        None
+        (None, delegation::RoleModels::new())
     };
     if matches!(action, Some(commands::Request::Compact)) {
         return Err(t!("agent-cli-help").to_owned());
@@ -303,7 +303,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     scope,
                     receipts: turn.receipts,
                     goal,
-                    delegation: delegation::Context::default(),
+                    delegation: delegation::Context::default().with_roles(child_roles),
                     cancel: turn.cancel,
                     steering,
                 },

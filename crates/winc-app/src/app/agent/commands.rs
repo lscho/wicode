@@ -230,10 +230,23 @@ impl App {
                 Ok(())
             }
             ("/subagents", ["stop"]) => {
-                for cancel in self.agent.chat.child_cancels.values() {
-                    cancel.cancel();
+                for control in self.agent.chat.child_controls.values() {
+                    control.stop();
                 }
                 Ok(())
+            }
+            ("/subagents", ["stop", id]) => {
+                if let Some(control) = self.agent.chat.child_controls.get(*id) {
+                    control.stop();
+                    Ok(())
+                } else {
+                    Err(t!("agent-delegation-finished").to_owned())
+                }
+            }
+            ("/subagents", ["send", id, ..]) => {
+                let action = input.trim_start()[name.len()..].trim_start();
+                let target = action["send".len()..].trim_start();
+                self.send_child_guidance(id, &target[id.len()..])
             }
             ("/context", []) => {
                 self.toggle_agent_menu(AgentMenuKind::Context);
