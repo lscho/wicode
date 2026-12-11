@@ -42,6 +42,31 @@ fn ai_keys_stored_under_the_old_name_can_still_be_unlocked() {
     imp::delete(LEGACY_AI, id);
 }
 
+#[test]
+fn saving_and_forgetting_credentials_leaves_winc_entries_intact() {
+    let origin = "https://isolated.credentials.test";
+    let previous = "legacy-user\nlegacy-test-key";
+    assert!(imp::set("Winc Git", origin, previous));
+    let current = credential("wicode-user");
+    assert!(save(origin, &current));
+    assert!(find(origin, None).as_ref() == Some(&current));
+    forget(origin, Some(&current.username));
+    assert!(find(origin, None).is_none());
+    assert_eq!(imp::get("Winc Git", origin).as_deref(), Some(previous));
+    imp::delete("Winc Git", origin);
+
+    let account = "isolated-mcp-test";
+    assert!(imp::set("Winc MCP", account, "legacy-token"));
+    assert!(save_mcp(account, "new-token"));
+    assert_eq!(find_mcp(account).as_deref(), Some("new-token"));
+    assert!(forget_mcp(account));
+    assert_eq!(
+        imp::get("Winc MCP", account).as_deref(),
+        Some("legacy-token")
+    );
+    imp::delete("Winc MCP", account);
+}
+
 /// 同一地址的第二个用户名不影响第一个；不指定用户名时取最近保存的。
 #[test]
 fn two_usernames_on_one_host_are_kept_apart() {

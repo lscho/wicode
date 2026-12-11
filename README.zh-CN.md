@@ -169,7 +169,9 @@ cargo xtask app   # target/release/bundle/WiCode.app
 cargo xtask dmg   # target/release/ 中的 WiCode 安装映像
 ```
 
-新用户数据保存在 `~/Library/Application Support/wicode`。已有 `winc` 数据目录时，应用会继续读取其中的配置、窗口状态和会话。新建工作区项目文件使用 `.wicode-project`，旧的 `.winc-project` 也可以打开。
+WiCode 的用户数据保存在 `~/Library/Application Support/wicode`。首次启动时，如果 WiCode 尚无数据目录，会从同级的 `winc` 目录复制配置、窗口状态、自定义主题、编辑备份、终端输出和会话。此后，两款应用各自保存用户数据。项目内的 `.winc/config.json` 和 `.winc/run.json` 由打开同一项目的应用共用。新建工作区项目文件使用 `.wicode-project`，旧的 `.winc-project` 也可以打开。
+
+WiCode 使用独立的钥匙串服务保存凭据。导入配置中的旧 AI 密钥引用仍可读取。原先由 Winc 保存的 Git 和 MCP 凭据需在 WiCode 中单独保存。
 
 ## 命令行
 

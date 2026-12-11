@@ -1388,7 +1388,7 @@ fn private_if(secret: bool, path: &Path) -> std::io::Result<()> {
 
 /// 返回用户级配置文件的路径；无法确定用户目录时返回 `None`。
 ///
-/// - macOS：`~/Library/Application Support/wicode/config.json`。已有 `winc` 数据目录时可继续使用。
+/// - macOS：`~/Library/Application Support/wicode/config.json`
 /// - Linux：`$XDG_CONFIG_HOME/winc/config.json`，未设置时为 `~/.config/winc/config.json`
 /// - Windows：`%APPDATA%\winc\config.json`，未设置时使用 `HOME` 环境变量指向的目录；便携版放在
 ///   便携数据目录中（见 [`crate::files::portable_dir`]）

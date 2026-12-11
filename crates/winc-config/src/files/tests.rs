@@ -11,19 +11,6 @@ fn scratch(name: &str) -> PathBuf {
     crate::files::canonicalize(dir).unwrap()
 }
 
-#[test]
-fn macos_chooses_the_branded_directory_or_reads_existing_data() {
-    let root = scratch("macos-brand");
-    let current = root.join("wicode");
-    let legacy = root.join("winc");
-    assert_eq!(macos_data_dir(&root), current);
-    std::fs::create_dir(&legacy).unwrap();
-    assert_eq!(macos_data_dir(&root), legacy);
-    std::fs::create_dir(&current).unwrap();
-    assert_eq!(macos_data_dir(&root), current);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 /// 回归：保存配置曾把符号链接替换成普通文件，权限也恢复成默认值。
 #[cfg(unix)]
 #[test]

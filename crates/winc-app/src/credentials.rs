@@ -61,14 +61,14 @@ mod imp {
 }
 
 /// Git 的 HTTP(S) 凭据在系统凭据存储中所属的服务名，用户在系统的钥匙串工具中按此名称查找。
-const GIT: &str = "Winc Git";
+const GIT: &str = "WiCode Git";
 /// Git 操作用到的私钥口令所属的服务名。
-const KEY: &str = "Winc SSH Key";
+const KEY: &str = "WiCode SSH Key";
 /// 远程连接的 SSH 登录密码所属的服务名，与 [`GIT`] 分开：关闭其中一类时只清除这一类。
-const SSH: &str = "Winc SSH";
+const SSH: &str = "WiCode SSH";
 const AI: &str = "WiCode AI";
 const LEGACY_AI: &str = "Winc AI";
-const MCP: &str = "Winc MCP";
+const MCP: &str = "WiCode MCP";
 
 pub(crate) fn find_mcp(account: &str) -> Option<String> {
     imp::get(MCP, account)
@@ -126,10 +126,7 @@ pub(crate) fn unlock_ai_key(
 }
 
 pub(crate) fn forget_ai_key(id: String) {
-    winc_editor::background::spawn_blocking(move || {
-        imp::delete(AI, &id);
-        imp::delete(LEGACY_AI, &id);
-    });
+    winc_editor::background::spawn_blocking(move || imp::delete(AI, &id));
 }
 
 /// 一份已保存的凭据。

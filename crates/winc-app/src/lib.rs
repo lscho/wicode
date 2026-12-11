@@ -132,6 +132,11 @@ pub fn run() {
 
     // 便携版首次运行时导入用户目录中的配置和状态，须在读取配置之前；测量时不读写状态，不导入。
     if !bench.silent() {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = macos::import_winc_profile() {
+            eprintln!("wicode: {error}");
+            std::process::exit(1);
+        }
         winc_config::files::import_into_portable();
     }
 

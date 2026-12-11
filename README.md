@@ -162,7 +162,9 @@ cargo xtask app   # target/release/bundle/WiCode.app
 cargo xtask dmg   # WiCode disk image in target/release/
 ```
 
-New user data lives in `~/Library/Application Support/wicode`. An existing `winc` data folder remains readable with its configuration, window state, and chats. New workspace project files use `.wicode-project`, and existing `.winc-project` files still open.
+WiCode stores user data in `~/Library/Application Support/wicode`. On first launch, if that directory is absent, WiCode copies settings, window state, custom themes, backups, terminal output, and chats from the sibling `winc` directory. Each app saves its user data independently thereafter. Both apps read `.winc/config.json` and `.winc/run.json` when they open the same project. New workspace project files use `.wicode-project`, and existing `.winc-project` files still open.
+
+WiCode stores credentials under its own Keychain services. Imported AI key references can still be read. Git and MCP credentials saved by Winc can be saved separately in WiCode.
 
 ## Command Line
 

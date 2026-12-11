@@ -19,6 +19,7 @@ mod files;
 mod folder_menu;
 pub mod install;
 mod pasteboard;
+mod profile;
 mod recent_documents;
 mod text_input;
 mod updates;
@@ -48,6 +49,7 @@ pub(crate) use accessibility::ChatAccessibility;
 pub use accessibility::{SelectedText, expose_selection, publish_selection};
 #[cfg_attr(test, allow(unused_imports))]
 pub use pasteboard::{pasteboard_has_image, pasteboard_png, set_pasteboard_png};
+pub(crate) use profile::import_winc_profile;
 pub use recent_documents::sync_recent_documents;
 pub use text_input::{hook_text_input, with_inserted_text};
 pub use updates::{check as check_for_updates, start as start_updates};

@@ -921,7 +921,12 @@ fn save_to_writes_a_temp_file_then_renames() {
 #[test]
 fn state_path_is_separate_from_config() {
     let path = state_path().unwrap();
-    assert!(path.ends_with("winc/state.json"), "{}", path.display());
+    let suffix = if cfg!(target_os = "macos") {
+        "Library/Application Support/wicode/state.json"
+    } else {
+        "winc/state.json"
+    };
+    assert!(path.ends_with(suffix), "{}", path.display());
     assert_ne!(Some(path), crate::config_path());
 }
 

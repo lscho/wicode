@@ -62,8 +62,9 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,589 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
+- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,591 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
 - 挂载 Apple Silicon 安装映像后，核验了 `WiCode.app` 的临时签名、`io.github.lscho.wicode`、应用与项目图标、`wicode://`、访达服务和终端辅助进程。包内命令行成功读取并续跑旧版保存的会话，全新用户目录使用 `wicode`。[macOS 打包](../xtask/src/dmg.rs)
+- 在同一个临时用户目录交替运行旧程序与新版 WiCode，验证一次性导入、旧会话续跑及双方各自写入。回归覆盖配置符号链接、并发启动、备份及钥匙串命名隔离。[用户数据导入](../crates/winc-app/src/macos/profile/tests.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
 - 服务商管理回归覆盖新建与取消草稿、目录结果归属、模型上下文与思考设置，以及项目通道选择。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [弹窗滚动回归](../crates/winc-app/src/app/snapshot/settings.rs)
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)

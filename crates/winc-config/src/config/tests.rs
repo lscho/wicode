@@ -1058,16 +1058,13 @@ fn configs_are_read_as_jsonc_and_comments_are_kept_aside_when_writing() {
 #[test]
 fn config_path_lands_in_the_platform_directory() {
     let path = config_path().expect("总能算出配置路径");
-    assert!(
-        path.ends_with("wicode/config.json") || path.ends_with("winc/config.json"),
-        "{}",
-        path.display()
-    );
+    let suffix = if cfg!(target_os = "macos") {
+        "Library/Application Support/wicode/config.json"
+    } else {
+        "winc/config.json"
+    };
+    assert!(path.ends_with(suffix), "{}", path.display());
     assert_eq!(themes_dir(), Some(path.with_file_name("themes")));
-
-    if cfg!(target_os = "macos") {
-        assert!(path.to_string_lossy().contains("Application Support"));
-    }
 }
 
 #[test]

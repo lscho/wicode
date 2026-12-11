@@ -80,6 +80,7 @@ app-move-trash-failed = 无法将「{ $path }」移到废纸篓
 app-move-copy-failed = 复制失败（{ $status }）
 app-move-relaunch-failed = 无法重新启动 WiCode：{ $error }
 app-move-unknown-location = 无法确定 WiCode 的位置
+app-profile-import-failed = 无法将 Winc 用户数据导入 WiCode。{ $error }
 close-confirm-quit = 要退出吗？
 close-confirm-window = 要关闭此窗口吗？
 net-proxy = 连不上代理服务器

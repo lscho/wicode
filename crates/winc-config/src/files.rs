@@ -73,7 +73,7 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
 ///
 /// 各平台按自己的约定：
 ///
-/// - macOS：`~/Library/Caches/winc`
+/// - macOS：`~/Library/Caches/wicode`
 /// - Linux：`$XDG_CACHE_HOME/winc`，未设置时为 `~/.cache/winc`
 /// - Windows：`%LOCALAPPDATA%\winc\cache`（不随账户漫游）
 ///
@@ -106,7 +106,7 @@ pub(crate) fn user_config_dir() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
 
     if cfg!(target_os = "macos") {
-        home().map(|home| macos_data_dir(&home.join("Library/Application Support")))
+        home().map(|home| home.join("Library/Application Support/wicode"))
     } else if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -117,16 +117,6 @@ pub(crate) fn user_config_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home().map(|home| home.join(".config")))
             .map(|dir| dir.join("winc"))
-    }
-}
-
-fn macos_data_dir(root: &Path) -> PathBuf {
-    let current = root.join("wicode");
-    let legacy = root.join("winc");
-    if !current.exists() && legacy.is_dir() {
-        legacy
-    } else {
-        current
     }
 }
 
