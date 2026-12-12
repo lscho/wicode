@@ -137,6 +137,7 @@ impl HistoryLayout {
         &mut self,
         messages: &[crate::app::agent::Message],
         view: f32,
+        tail: f32,
         scroll: f32,
         previous_max: f32,
         mut measure: impl FnMut(usize, Option<&Row>, Option<ToolGroup>) -> Option<Row>,
@@ -235,7 +236,7 @@ impl HistoryLayout {
             y += height;
             self.offsets.push(y);
         }
-        let max = (y + GAP - view).max(0.0);
+        let max = (y + tail + GAP - view).max(0.0);
         let scroll = if pinned {
             0.0
         } else {

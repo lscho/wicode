@@ -82,9 +82,16 @@ impl AgentChat {
                         text: text.into(),
                     });
                 }
+                if self.output_pending
+                    && let Some(i) = self.streaming
+                    && !history::row_blocks(&self.messages[i], true, false).is_empty()
+                {
+                    self.output_pending = false;
+                }
             }
             AgentEvent::FinalAnswer(message) => {
                 self.update(AgentEvent::Answer(message));
+                self.output_pending = false;
                 self.append_sources();
                 if let Some(recovery) = self.recovery.as_mut().filter(|r| r.hooks.after.is_some()) {
                     recovery.hooks.after_ready = true;
@@ -101,9 +108,12 @@ impl AgentChat {
                     text: text.into(),
                 });
                 self.final_reply = true;
+                self.output_pending = false;
                 self.recovery = None;
             }
             AgentEvent::Answer(message) | AgentEvent::AwaitingChildren(message) => {
+                // More output can follow a tool call, child result, or another model request.
+                self.output_pending = true;
                 let text = if awaiting_children {
                     String::new()
                 } else {

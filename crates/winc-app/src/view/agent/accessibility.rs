@@ -309,6 +309,11 @@ fn transcript(
             control(frame, app, chat, id, Some(i), hit);
         }
     }
+    if let Some(area) = app.hits.agent.waiting {
+        let mut node = frame.node(Role::Status, area, t!("agent-waiting-for-reply"));
+        node.set_live(accesskit::Live::Polite);
+        frame.add(parent, node_id(parent, "waiting"), node, None);
+    }
     if current.scroll_max > 0.0 {
         let bar = Rect::new(list.right() - 6.0, list.y, 6.0, list.h);
         let mut node = frame.node(Role::ScrollBar, bar, t!("agent-ax-scroll"));

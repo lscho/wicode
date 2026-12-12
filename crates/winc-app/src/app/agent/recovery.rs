@@ -285,6 +285,7 @@ impl AgentChat {
     }
 
     pub(super) fn record_failure(&mut self, text: String) {
+        self.output_pending = false;
         self.finish_partial_reply();
         let text = if let Some(r) = &mut self.recovery {
             r.notice = Some(self.messages.len());

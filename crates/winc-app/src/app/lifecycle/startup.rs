@@ -253,6 +253,7 @@ impl App {
                 frame_log: crate::frame_log::FrameLog::from_env(),
                 presented: 0,
                 dirty: true,
+                agent_waiting_pulse: false,
             },
             link: crate::app::lifecycle::AppLink {
                 proxy,

@@ -228,7 +228,8 @@ pub(crate) struct Activity {
 
 pub(crate) fn visible_text(text: &str, streaming: bool) -> String {
     let visible = ai::without_thinking(text);
-    if streaming && !visible.trim().is_empty() && "<think>".starts_with(visible.trim()) {
+    let trimmed = visible.trim();
+    if streaming && ("<think>".starts_with(trimmed) || "<tool>".starts_with(trimmed)) {
         return String::new();
     }
     transcript::tool_blocks(visible, streaming).0
@@ -393,6 +394,8 @@ pub(crate) struct AgentChat {
     turn_scope: permissions::Scope,
     turn_start: usize,
     final_reply: bool,
+    /// The turn still has output to produce and has yet to show a streaming reply.
+    output_pending: bool,
     /// 当前流式回答的行。工具、计划和补充指令可以先于回答结束到达。
     pub(crate) streaming: Option<usize>,
     /// Most recent recoverable runtime error, visible while this turn retries.
@@ -499,6 +502,7 @@ impl Default for AgentChat {
             turn_scope: permissions::Scope::default(),
             turn_start: 0,
             final_reply: false,
+            output_pending: false,
             streaming: None,
             retry_reason: None,
             skills: Vec::new(),
@@ -517,6 +521,20 @@ impl AgentChat {
         self.running.is_some()
     }
 
+    pub(crate) fn waiting_for_output(&self) -> bool {
+        self.output_pending
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|(_, cancel)| !cancel.is_cancelled())
+            && self.approval.is_none()
+            && self.retry_reason.is_none()
+            && !self.messages[self.turn_start.min(self.messages.len())..]
+                .iter()
+                .rev()
+                .any(|m| matches!(&m.role, Role::Tool(tool) if tool.status == ToolStatus::Running))
+    }
+
     /// 开始一次对话，返回本次编号和取消句柄。
     pub(crate) fn begin(&mut self) -> (u64, Cancel) {
         let id = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
@@ -525,6 +543,7 @@ impl AgentChat {
         self.retry_reason = None;
         self.turn_start = self.messages.len();
         self.final_reply = false;
+        self.output_pending = true;
         self.running = Some((id, cancel.clone()));
         (id, cancel)
     }

@@ -8,6 +8,7 @@ use crate::app::agent::{AgentMenuKind, AgentThinking, Message, Role};
 mod images;
 mod markdown;
 mod selection;
+mod waiting;
 
 #[test]
 fn project_permissions_menu_and_blocked_call_fit_the_agent_sidebar() {

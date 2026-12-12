@@ -79,6 +79,7 @@ pub(crate) struct AgentHits {
     pub(crate) approval_ticket: Option<u64>,
     pub(crate) field: Rect,
     pub(crate) list: Rect,
+    pub(crate) waiting: Option<Rect>,
     pub(crate) history: Vec<(Rect, crate::layout::agent::HistoryAction)>,
     pub(crate) tables: Vec<crate::layout::agent::TableBar>,
     pub(crate) send: Rect,
@@ -97,6 +98,7 @@ impl AgentHits {
         self.approval_ticket = None;
         self.field = Rect::default();
         self.list = Rect::default();
+        self.waiting = None;
         self.history.clear();
         self.tables.clear();
         self.menu_scroll_max = 0;

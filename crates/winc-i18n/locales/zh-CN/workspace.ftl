@@ -582,6 +582,7 @@ agent-error-large = 模型返回的内容过长。
 agent-error-status = 模型服务返回 { $code }：{ $error }
 agent-error-empty = 模型返回了空内容。
 agent-empty-hint = 在这里询问你的代码。助手可以读取、搜索和修改当前工作区的文件。
+agent-waiting-for-reply = 正在处理
 agent-model-unset = 选择模型
 agent-thinking-off = 关闭
 agent-thinking-default = 默认

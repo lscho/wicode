@@ -24,6 +24,7 @@ use crate::layout::agent::{
 use crate::theme::{PROSE_FONT, Palette};
 pub(super) mod groups;
 mod search;
+mod waiting;
 
 impl HistoryAction {
     pub(in crate::view) fn tooltip(&self, app: &App) -> Option<String> {
@@ -645,6 +646,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         return;
     }
     let base = app.fonts.ui;
+    let waiting = app.agent.chat.waiting_for_output() && !app.loading_agent_context();
     let root = app.agent_root().map(std::path::Path::to_owned);
     let media_dir = app.agent.chat.media_directory();
     let attachment_dir = app.agent.chat.attachment_directory();
@@ -652,7 +654,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         .images
         .bind(root.clone(), media_dir.clone(), attachment_dir.clone());
     app.agent.images.poll();
-    if app.agent.chat.messages.is_empty() {
+    if app.agent.chat.messages.is_empty() && !waiting {
         app.request_agent_images(&BTreeSet::new());
         let font = Font::ui(base);
         let lines = super::wrap(
@@ -766,6 +768,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
     (app.agent.chat.scroll, app.agent.chat.scroll_max) = cache.prepare(
         messages,
         list.h,
+        if waiting { waiting::HEIGHT + GAP } else { 0.0 },
         app.agent.chat.scroll,
         app.agent.chat.scroll_max,
         &mut measure,
@@ -1283,6 +1286,9 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         }
     }
     cache.keyboard.add(None, from, &app.hits.agent.history);
+    if waiting {
+        waiting::draw(app, frame, p, list);
+    }
     app.request_agent_images(&visible_images);
     if let Some(text) = copied {
         app.finish_agent_copy(text);

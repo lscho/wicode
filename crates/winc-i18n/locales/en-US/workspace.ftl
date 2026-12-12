@@ -685,6 +685,7 @@ agent-error-large = The model response was too large.
 agent-error-status = The model service returned { $code }: { $error }
 agent-error-empty = The model returned an empty response.
 agent-empty-hint = Ask about your code. The assistant can read, search and write files in this workspace.
+agent-waiting-for-reply = Working
 agent-model-unset = Choose a model
 agent-thinking-off = Off
 agent-thinking-default = Default
