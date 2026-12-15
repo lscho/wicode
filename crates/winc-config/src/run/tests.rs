@@ -136,7 +136,7 @@ fn detection_writes_nothing() {
     let configs = detected_run_configs(&root);
     assert_eq!(configs[0].name, "build");
     assert_eq!(configs[0].command, "go build ./...");
-    assert!(!root.join(".winc").exists());
+    assert!(!root.join(".wicode").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -157,7 +157,7 @@ fn the_template_is_valid_and_never_overwrites() {
     let (configs, problems) = load_run_configs(&root);
     assert_eq!(configs.len(), 1);
     assert_eq!(configs[0].cwd.as_deref(), Some("."));
-    assert_eq!(configs[0].command, "echo \"Hello from Winc\"");
+    assert_eq!(configs[0].command, "echo \"Hello from WiCode\"");
     assert!(problems.is_empty());
 
     std::fs::write(run_configs_path(&root), "{}").unwrap();

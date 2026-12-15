@@ -1020,14 +1020,13 @@ impl App {
     }
 }
 
-/// 辅助进程的路径：环境变量 `WINC_PTY` 指定的，否则是和主程序放在一起的 `winc-pty`（Windows 上
-/// 是 `winc-pty.exe`；安装包中是 `Contents/MacOS/winc-pty`，开发时是 `target/debug/winc-pty`）。
+/// 优先使用 `WICODE_PTY` 指定的辅助进程，否则使用应用包里的 `wicode-pty` 或开发环境的 `winc-pty`。
 #[allow(
     clippy::disallowed_methods,
     reason = "只访问本机：辅助进程与主程序在同一目录"
 )]
 fn helper_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("WINC_PTY") {
+    if let Some(path) = std::env::var_os("WICODE_PTY") {
         return Some(path.into());
     }
     let exe = std::env::current_exe().ok()?;
@@ -1344,9 +1343,9 @@ pub(super) fn ssh_args(at: &winc_backend::Location, tty: bool) -> Vec<String> {
     args
 }
 
-/// 内置终端中指明开出它的应用的变量：值是该应用监听的地址，带着它运行的 `winc --wait` 在该
+/// 内置终端中指明开出它的应用的变量：值是该应用监听的地址，带着它运行的 `wicode --wait` 在该
 /// 应用里打开文件。
-pub(crate) const TERMINAL_ENV: &str = "WINC_TERMINAL";
+pub(crate) const TERMINAL_ENV: &str = "WICODE_TERMINAL";
 
 /// 返回给终端的环境变量；`prompt` 为假时加上 `WINC_PROMPT=0`，`python` 不加载环境时加上
 /// `WINC_PYTHON=0`，加载用户选择的环境时用 `WINC_PYTHON_ENV` 写明环境的目录；集成脚本据此决定
@@ -1357,6 +1356,7 @@ pub(super) fn environment(
     git_editor: bool,
 ) -> Vec<(Vec<u8>, Vec<u8>)> {
     let ours = [
+        "WINC_TERMINAL",
         "WINC_PROMPT",
         "WINC_PYTHON",
         "WINC_PYTHON_ENV",

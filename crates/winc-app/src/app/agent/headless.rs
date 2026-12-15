@@ -39,8 +39,6 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     };
     let json = options.json;
     let (project, root) = arguments::project(options.directory.clone())?;
-    #[cfg(target_os = "macos")]
-    crate::macos::import_winc_profile()?;
     let state = winc_config::state_path();
     if matches!(options.session, Some(Session::List)) {
         let entries = journal::list(state.as_deref(), &project, &root)?;

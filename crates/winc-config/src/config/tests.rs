@@ -490,6 +490,14 @@ fn project_configs_only_read_the_format_and_files_sections() {
     assert!(Config::load_project(&dir).is_none());
     std::fs::create_dir_all(dir.join(".winc")).unwrap();
     std::fs::write(
+        dir.join(".winc/config.json"),
+        r#"{"format":{"onSave":true}}"#,
+    )
+    .unwrap();
+    assert!(Config::load_project(&dir).is_none());
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
+    assert_eq!(project_config_path(&dir), dir.join(".wicode/config.json"));
+    std::fs::write(
         project_config_path(&dir),
         r#"{"format": {"onSave": false}}"#,
     )
@@ -1059,6 +1067,11 @@ fn configs_are_read_as_jsonc_and_comments_are_kept_aside_when_writing() {
 fn config_path_lands_in_the_platform_directory() {
     let path = config_path().expect("总能算出配置路径");
     let suffix = if cfg!(target_os = "macos") {
+        assert!(
+            crate::files::cache_dir()
+                .unwrap()
+                .ends_with("Library/Caches/wicode")
+        );
         "Library/Application Support/wicode/config.json"
     } else {
         "winc/config.json"

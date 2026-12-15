@@ -1,4 +1,4 @@
-//! 技能：工作区里的 `.winc/skills/<名称>/SKILL.md`。
+//! 技能：工作区里的 `.wicode/skills/<名称>/SKILL.md`。
 //!
 //! 文件头部用 `---` 围起的几行写元数据，其余部分在技能被选中时接进系统提示：
 //!
@@ -11,7 +11,7 @@
 //! 先看 `git diff`，再按仓库习惯写一条提交说明。
 //! ```
 //!
-//! `name` 省略时用目录名，`tools` 省略时不限制工具。用户目录下的 `~/.winc/skills` 也会读取，
+//! `name` 省略时用目录名，`tools` 省略时不限制工具。用户目录下的 `~/.wicode/skills` 也会读取，
 //! 同名的以工作区里的为准。
 
 // 技能只在本机工作区读取（远端工作区不启用 Agent），因此直接用标准库读写文件。
@@ -89,12 +89,15 @@ pub(crate) fn discover(root: Option<&Path>) -> Vec<Skill> {
 fn skill_dirs(root: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(root) = root {
-        dirs.extend([root.join(".winc/skills"), root.join(".agents/skills")]);
+        dirs.extend([
+            root.join(winc_config::PROJECT_SETTINGS_DIR).join("skills"),
+            root.join(".agents/skills"),
+        ]);
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     if let Some(home) = home {
         let home = PathBuf::from(home);
-        dirs.extend([home.join(".winc/skills"), home.join(".agents/skills")]);
+        dirs.extend([home.join(".wicode/skills"), home.join(".agents/skills")]);
     }
     dirs
 }

@@ -3,7 +3,12 @@ use super::*;
 use winc_i18n::t;
 
 #[cfg(target_os = "macos")]
-const PROTECTED: [&str; 3] = [".git", ".agents", ".winc"];
+const PROTECTED: &[&str] = &[
+    ".git",
+    ".agents",
+    ".winc",
+    winc_config::PROJECT_SETTINGS_DIR,
+];
 
 /// Filesystem and network policy for a reviewed Agent command.
 #[derive(Clone, Copy, Debug, Default)]
@@ -163,9 +168,16 @@ fn isolation(
            (allow default)
            (deny file-write*)
            (allow file-write* (subpath (param "WORKSPACE")) (subpath (param "SCRATCH")))
-           (allow file-write-data (literal "/dev/null"))
-           (deny file-write* (subpath (param "LOCK_0")) (subpath (param "LOCK_1")) (subpath (param "LOCK_2")))"#,
+           (allow file-write-data (literal "/dev/null"))"#,
     );
+    for i in 0..PROTECTED.len() {
+        use std::fmt::Write;
+        writeln!(
+            profile,
+            r#"(deny file-write* (subpath (param "LOCK_{i}")))"#
+        )
+        .unwrap();
+    }
     if !network {
         profile.push_str("\n(deny network*)");
     }
@@ -236,14 +248,16 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     let path = project.path().canonicalize().unwrap();
     let child = path.join("src");
     std::fs::create_dir(&child).unwrap();
-    std::fs::create_dir(path.join(".git")).unwrap();
+    for name in PROTECTED {
+        std::fs::create_dir(path.join(name)).unwrap();
+    }
     let outside_file = outside.path().join("outside");
     let shared_file = shared.path().join("outside");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
     let command = format!(
-        "printf sandboxed > ../inside && printf local > here && printf scratch > \"$TMPDIR/result\" || exit 8; printf git > ../.git/protected; printf outside > '{}'; printf outside > '{}'; curl -fsS --noproxy '*' --max-time 3 http://{address}/",
+        "printf sandboxed > ../inside && printf local > here && printf scratch > \"$TMPDIR/result\" || exit 8; for dir in .git .agents .winc .wicode; do printf change > ../$dir/protected; done; printf outside > '{}'; printf outside > '{}'; curl -fsS --noproxy '*' --max-time 3 http://{address}/",
         outside_file.display(),
         shared_file.display(),
     );
@@ -272,7 +286,9 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     );
     assert!(!outside_file.exists());
     assert!(!shared_file.exists());
-    assert!(!path.join(".git/protected").exists());
+    for name in [".git", ".agents", ".winc", ".wicode"] {
+        assert!(!path.join(name).join("protected").exists());
+    }
     assert_eq!(
         std::fs::read_to_string(child.join("here")).unwrap(),
         "local"
@@ -309,7 +325,9 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
     assert_eq!(allowed.stdout, "network");
     assert!(!outside_file.exists());
     assert!(!shared_file.exists());
-    assert!(!path.join(".git/protected").exists());
+    for name in [".git", ".agents", ".winc", ".wicode"] {
+        assert!(!path.join(name).join("protected").exists());
+    }
     server.join().unwrap();
 
     let script = format!("printf full-access > '{}'", outside_file.display());

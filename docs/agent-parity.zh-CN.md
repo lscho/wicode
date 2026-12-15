@@ -62,11 +62,12 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,591 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
-- 挂载 Apple Silicon 安装映像后，核验了 `WiCode.app` 的临时签名、`io.github.lscho.wicode`、应用与项目图标、`wicode://`、访达服务和终端辅助进程。包内命令行成功读取并续跑旧版保存的会话，全新用户目录使用 `wicode`。[macOS 打包](../xtask/src/dmg.rs)
-- 在同一个临时用户目录交替运行旧程序与新版 WiCode，验证一次性导入、旧会话续跑及双方各自写入。回归覆盖配置符号链接、并发启动、备份及钥匙串命名隔离。[用户数据导入](../crates/winc-app/src/macos/profile/tests.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
+- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,594 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
+- macOS 应用包使用 `io.github.lscho.wicode`、`wicode://` 和独立的终端辅助进程。[macOS 打包](../xtask/src/dmg.rs)
+- 在同一个临时用户目录交替启动 Winc 0.3.601 与 WiCode 0.2.719，分别校验两边的配置读取。WiCode 首次启动不导入原版设置、最近记录及项目记忆，CLI 写入记忆后原版文件逐字节不变。钥匙串回归使用进程内存储，验证旧 AI 密钥不会被读取，原版条目保持原样。[用户目录回归](../crates/winc/tests/macos_profile.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
+- 同一目录下的项目配置和运行命令使用 `.wicode/`。打开旧项目会保留会话归属，增删目录不会回写 `.winc-project`。[项目文件回归](../crates/winc-app/src/app/snapshot/workspace/project.rs) · [运行配置回归](../crates/winc-app/src/app/snapshot/terminal/run.rs)
 - 服务商管理回归覆盖新建与取消草稿、目录结果归属、模型上下文与思考设置，以及项目通道选择。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [弹窗滚动回归](../crates/winc-app/src/app/snapshot/settings.rs)
-- 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git` 保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
+- 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git`、`.agents`、`.winc` 和 `.wicode` 目录写保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)
 - 回环模型通过 Apple clangd 21.0.0 检查未保存的 C++ 缓冲区，验证了双向调用层级、父子类型以及含 emoji 的调用行列号。[语言服务器验收](../crates/winc-app/src/app/agent/symbols/tests.rs)

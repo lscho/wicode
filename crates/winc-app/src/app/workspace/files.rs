@@ -951,7 +951,7 @@ impl App {
             );
             return false;
         }
-        // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置；原样写出时不整理。
+        // 项目配置（`.wicode/config.json`）写了的以它为准，其次是用户设置；原样写出时不整理。
         let defaults = (!as_is).then(|| {
             let project = self.project_format();
             let pick = |get: fn(&winc_config::Config) -> Option<bool>| {

@@ -1,4 +1,4 @@
-//! 项目文件（`.winc-project`，见 [`winc_config::read_project`]）：打开、另存为，以及项目目录
+//! 项目文件（`.wicode-project`，见 [`winc_config::read_project`]）：打开、另存为，以及项目目录
 //! 变化后写回。
 //!
 //! 第一个目录作为打开的目录，其余作为附加目录。从窗口外打开项目文件时打开项目，在窗口内打开时
@@ -21,7 +21,7 @@ use crate::app::{App, NoticeKind};
 pub(crate) struct ProjectFolders {
     /// 项目文件。
     pub file: PathBuf,
-    /// 是否为本机上 Winc 的项目文件；只有这种文件会被写回。
+    /// 是否以本机项目文件为会话键，包括只读的旧版项目。
     pub native: bool,
     /// 打开的目录：项目文件中的第一个目录。
     pub root: PathBuf,
@@ -124,10 +124,15 @@ impl App {
         }
     }
 
-    /// 窗口中的项目是否未保存：有不止一个目录，还没有项目文件。
+    /// 多目录项目没有可写的项目文件时，提示用户另存。
     pub(crate) fn project_unsaved(&self) -> bool {
         let workspace = self.editor.workspace.as_ref();
-        workspace.is_some_and(|ws| !ws.extra_folders().is_empty() && ws.project().is_none())
+        workspace.is_some_and(|ws| {
+            !ws.extra_folders().is_empty()
+                && !ws
+                    .project()
+                    .is_some_and(winc_config::is_writable_project_file)
+        })
     }
 
     /// 从窗口外打开 `path`（「打开」面板、拖入编辑区）：项目文件打开项目，其余同
@@ -285,6 +290,9 @@ impl App {
         let Some(file) = workspace.project().map(Path::to_path_buf) else {
             return;
         };
+        if !winc_config::is_writable_project_file(&file) {
+            return;
+        }
         let folders: Vec<PathBuf> = workspace.folders().map(Path::to_path_buf).collect();
         if let Err(e) = write_project(&file, &folders) {
             self.project_write_failed(&file, &e);
@@ -313,7 +321,7 @@ impl App {
 
     /// 将窗口中的目录写入项目文件 `path`（缺少扩展名时补上），此后由该文件记录项目。
     pub(in crate::app) fn save_project_as(&mut self, path: PathBuf) {
-        let file = if winc_config::is_project_file(&path) {
+        let file = if winc_config::is_writable_project_file(&path) {
             path
         } else {
             let mut name = path.into_os_string();

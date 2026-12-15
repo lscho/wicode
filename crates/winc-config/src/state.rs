@@ -155,7 +155,7 @@ pub struct State {
     tool_choices: Vec<(PathBuf, bool)>,
     /// 用户同意运行的来自项目的命令，最近的在前，最多 [`MAX_TOOL_CHOICES`] 项。
     ///
-    /// 每项为（所在的目录，原文）：项目设置（`.winc/config.json`）中的命令记在项目的 `.winc`
+    /// 每项为（所在的目录，原文）：项目设置（`.wicode/config.json`）中的命令记在项目的 `.wicode`
     /// 目录下，`latexmkrc` 记在它所在的目录下。同意只对这份原文有效，改写后重新询问。
     approved_commands: Vec<(PathBuf, String)>,
     /// 用户信任了配置的 Git 仓库（根目录）和当时配置的指纹，最近的在前，最多
@@ -944,7 +944,7 @@ impl State {
         self.tool_choices.truncate(MAX_TOOL_CHOICES);
     }
 
-    /// 是否用户同意过运行 `folder`（项目的 `.winc` 目录）的项目设置中的命令 `command`。
+    /// 是否用户同意过运行 `folder`（项目的 `.wicode` 目录）的项目设置中的命令 `command`。
     ///
     /// 按命令的原文比较：项目设置改写命令后不再算同意过。
     pub fn command_approved(&self, folder: &Path, command: &str) -> bool {

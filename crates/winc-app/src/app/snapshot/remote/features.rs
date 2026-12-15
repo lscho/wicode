@@ -200,15 +200,15 @@ fn a_remote_folder_follows_its_project_exclude() {
     let dir = search_folder("remote-project-exclude")
         .canonicalize()
         .unwrap();
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
     let config = r#"{ "files": { "exclude": ["src"] } }"#;
-    std::fs::write(dir.join(".winc/config.json"), config).unwrap();
+    std::fs::write(dir.join(".wicode/config.json"), config).unwrap();
     let target = loopback("app-remote-project-exclude");
     let root = winc_backend::virtual_path(&target, dir.as_os_str().as_bytes());
     let mut app = blank_app(false);
     app.config.remote_enabled = Some(true);
     app.open_folder(&root);
     let rows = app.editor.workspace.as_ref().unwrap().rows();
-    assert!(rows.iter().any(|row| row.path == root.join(".winc")));
+    assert!(rows.iter().any(|row| row.path == root.join(".wicode")));
     assert!(rows.iter().all(|row| row.path != root.join("src")));
 }

@@ -71,13 +71,14 @@ impl App {
 }
 
 /// 返回存放图片的目录：用户缓存目录下的 `paste`（见 [`winc_config::files::cache_dir`]），
-/// 无法确定时为系统临时目录下的 `winc/paste`。
+/// 无法确定时为系统临时目录下的 `wicode/paste`。
 fn paste_dir() -> PathBuf {
     #[cfg(test)]
     if let Some(dir) = DIR.lock().unwrap().clone() {
         return dir;
     }
-    let base = winc_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("winc"));
+    let base =
+        winc_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("wicode"));
     base.join("paste")
 }
 

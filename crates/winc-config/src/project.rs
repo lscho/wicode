@@ -1,4 +1,4 @@
-//! 项目文件（`.winc-project`）：一组目录的定义，可提交到版本库。
+//! 项目文件（`.wicode-project`）：一组目录的定义，可提交到版本库。
 //!
 //! 文件为 JSONC，`folders` 列出各目录：`path` 为相对项目文件所在目录的路径或绝对路径，`name`
 //! 为可选的显示名；远端目录另写 `host`（`ssh` 主机名），`path` 为远端绝对路径。第一项为打开的
@@ -45,7 +45,7 @@ pub enum ProjectError {
 /// 项目文件属于哪个编辑器。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectKind {
-    /// Winc 的 `.winc-project`，可以改写。
+    /// `WiCode` 和 Winc 共用的项目格式。只有 `.wicode-project` 可以写回。
     Winc,
     /// VS Code 的 `.code-workspace`。
     VsCode,
@@ -55,7 +55,7 @@ pub enum ProjectKind {
     Idea,
 }
 
-/// 能打开的项目文件的扩展名（不含点），Winc 的在前。
+/// 能打开的项目文件的扩展名（不含点），`WiCode` 的在前。
 pub const PROJECT_EXTENSIONS: &[&str] = &[
     PROJECT_EXTENSION,
     LEGACY_PROJECT_EXTENSION,
@@ -76,9 +76,16 @@ pub fn project_kind(path: &Path) -> Option<ProjectKind> {
     }
 }
 
-/// `path` 是否为 Winc 的项目文件：扩展名为 [`PROJECT_EXTENSION`]，不区分大小写。
+/// 两种扩展名均保留项目文件作为会话键，避免丢失旧项目的会话。
 pub fn is_project_file(path: &Path) -> bool {
     project_kind(path) == Some(ProjectKind::Winc)
+}
+
+/// 只自动保存 `WiCode` 的项目文件，原版项目可打开后另存。
+pub fn is_writable_project_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(PROJECT_EXTENSION))
 }
 
 /// 读取项目文件 `path`（种类见 [`project_kind`]），返回其中的目录，按文件中的顺序。
@@ -140,8 +147,12 @@ pub fn parse_project(text: &str, dir: &Path) -> Option<Vec<ProjectFolder>> {
 ///
 /// # Errors
 ///
-/// 读写失败时返回对应的 `io::Error`；已有的文件不是有效的 JSON 时返回 `InvalidData`，不覆盖它。
+/// 只接受 `WiCode` 项目文件。读写失败时返回对应的 `io::Error`；已有的文件不是有效的 JSON 时
+/// 返回 `InvalidData`，不覆盖它。
 pub fn write_project(path: &Path, folders: &[PathBuf]) -> io::Result<bool> {
+    if !is_writable_project_file(path) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let dir = path.parent().unwrap_or(Path::new(""));
     let old = match std::fs::read_to_string(path) {
         Ok(text) => Some(text),

@@ -1261,7 +1261,7 @@ impl Config {
         out
     }
 
-    /// 读取项目配置（`root` 下的 `.winc/config.json`），只认 `format`、`files` 两节，其他内容
+    /// 读取项目配置（`root` 下的 `.wicode/config.json`），只认 `format`、`files` 两节，其他内容
     /// 报告后忽略。
     ///
     /// 文件不存在时返回 `None`；无法读取或无法理解的部分与用户配置相同，退回默认值并报告。
@@ -1406,9 +1406,9 @@ pub fn themes_dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("themes"))
 }
 
-/// 返回项目配置文件的路径：`root`（打开的目录）下的 `.winc/config.json`。
+/// 返回项目配置文件的路径：`root`（打开的目录）下的 `.wicode/config.json`。
 pub fn project_config_path(root: &Path) -> PathBuf {
-    root.join(".winc").join("config.json")
+    root.join(crate::PROJECT_SETTINGS_DIR).join("config.json")
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! 排除的条目（`files.exclude`）：按用户配置和各目录的项目配置（`.winc/config.json`）为打开的
+//! 排除的条目（`files.exclude`）：按用户配置和各目录的项目配置（`.wicode/config.json`）为打开的
 //! 各个目录登记规则（见 [`set_exclude`]），规则变化后重新列出文件树、文件表和搜索结果。
 //!
 //! 远端目录的项目配置在后台读取并留存，格式化设置同样取自这里（见 [`App::remote_project`]）。
@@ -44,7 +44,7 @@ impl App {
             self.spawn_blocking_then(UserEvent::ProjectConfigRead, move || {
                 let config = Config::load_project(&root).map(|(config, problems)| {
                     for problem in problems {
-                        eprintln!("wicode: .winc/config.json：{problem}");
+                        eprintln!("wicode: .wicode/config.json：{problem}");
                     }
                     config
                 });

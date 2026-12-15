@@ -166,7 +166,7 @@ pub struct FormatRow {
     /// 自动选择会选中的工具（例如「Ruff（pyproject.toml）」），显示在菜单中「自动」之下；
     /// 选不出来时为 `None`。
     pub auto: Option<String>,
-    /// 项目设置（`.winc/config.json`）中写的命令。
+    /// 项目设置（`.wicode/config.json`）中写的命令。
     ///
     /// 存在时，该项目内使用此命令，不看用户设置。
     pub project: Option<String>,

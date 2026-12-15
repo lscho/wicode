@@ -13,6 +13,9 @@ mod run;
 mod state;
 mod version;
 
+/// `WiCode` 的项目设置目录。配置、运行命令及其授权记录使用同一个目录名。
+pub const PROJECT_SETTINGS_DIR: &str = ".wicode";
+
 pub use config::{
     AiProtocol, AiProvider, AiService, AutoPair, AutoPairs, AutoSave, BackgroundFit, Backup,
     BracketGuides, Config, CursorStyle, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer,
@@ -26,7 +29,8 @@ pub use font::{FontRequest, font_list, resolve_font, resolve_font_list};
 pub use json::Json;
 pub use project::{
     PROJECT_EXTENSION, PROJECT_EXTENSIONS, ProjectError, ProjectFolder, ProjectKind, idea_folders,
-    is_project_file, parse_project, project_kind, read_project, write_project,
+    is_project_file, is_writable_project_file, parse_project, project_kind, read_project,
+    write_project,
 };
 pub use run::{
     RunConfig, affects_detected_configs, create_run_configs, detected_run_configs,

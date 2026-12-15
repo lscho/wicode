@@ -45,7 +45,7 @@ Measured on macOS; results vary with hardware and system load.
 | Preview | Markdown with math and Mermaid diagrams, images, SVG, PDF and LaTeX (macOS and Windows, and PDF on Linux with poppler-utils), Word documents, and spreadsheets, with the source one click away |
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore`, in the sidebar or a dialog, with results as a list or a tree |
-| Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
+| Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.wicode/run.json`, or run the current Python or shell script in the terminal |
 | Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
 | Interface | Sixteen built-in light and dark themes, your own themes from JSON files, and a complete interface in English and Simplified Chinese |
 | Modules | Git, the terminal, and SSH remote can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
@@ -162,9 +162,11 @@ cargo xtask app   # target/release/bundle/WiCode.app
 cargo xtask dmg   # WiCode disk image in target/release/
 ```
 
-WiCode stores user data in `~/Library/Application Support/wicode`. On first launch, if that directory is absent, WiCode copies settings, window state, custom themes, backups, terminal output, and chats from the sibling `winc` directory. Each app saves its user data independently thereafter. Both apps read `.winc/config.json` and `.winc/run.json` when they open the same project. New workspace project files use `.wicode-project`, and existing `.winc-project` files still open.
+WiCode keeps settings, recent items, window state, and chats in `~/Library/Application Support/wicode`. First launch starts with a separate profile. Records copied by earlier releases stay in WiCode. The two apps update their histories independently.
 
-WiCode stores credentials under its own Keychain services. Imported AI key references can still be read. Git and MCP credentials saved by Winc can be saved separately in WiCode.
+Project settings and run commands live in `.wicode/config.json` and `.wicode/run.json`. WiCode opens `.winc-project` files without writing folder changes back to them. Use Save Project As to save changes in a `.wicode-project` file. Place project and user skills in `.wicode/skills` or the shared `.agents/skills` directory. Put user instructions in `~/.wicode/AGENTS.md`.
+
+WiCode uses its own Keychain services. If an older profile references an AI key stored only in Winc’s Keychain service, save the key again in WiCode’s provider settings.
 
 ## Command Line
 

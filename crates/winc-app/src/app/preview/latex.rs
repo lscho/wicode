@@ -327,23 +327,13 @@ impl App {
         }
     }
 
-    /// 返回编译产物的存放处：系统缓存目录下的 `winc`；没有状态文件时在临时目录。
+    /// 编译产物和其他缓存共用应用的缓存根目录。没有状态文件时只用临时目录。
     fn latex_cache(&self) -> PathBuf {
-        if self.store.state_path.is_none() {
-            return std::env::temp_dir();
-        }
-        let var = |key: &str| {
-            let value = std::env::var_os(key).filter(|v| !v.is_empty());
-            value.map(PathBuf::from)
-        };
-        let base = if cfg!(target_os = "macos") {
-            var("HOME").map(|home| home.join("Library/Caches"))
-        } else if cfg!(windows) {
-            var("LOCALAPPDATA")
-        } else {
-            var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
-        };
-        base.map_or_else(std::env::temp_dir, |base| base.join("winc"))
+        self.store
+            .state_path
+            .as_ref()
+            .and_then(|_| winc_config::files::cache_dir())
+            .unwrap_or_else(|| std::env::temp_dir().join("wicode"))
     }
 
     /// 收下后台完成的编译。

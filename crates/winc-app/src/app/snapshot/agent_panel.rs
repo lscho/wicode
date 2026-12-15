@@ -654,7 +654,10 @@ fn entering_a_slash_filters_skills_and_selection_keeps_the_draft() {
     use winit::keyboard::{Key, NamedKey};
 
     let dir = sample_folder("agent-skills");
-    let skill = dir.join(".winc/skills/winc-fixture");
+    let legacy = dir.join(".winc/skills/winc-fixture-old");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("SKILL.md"), "Old project skill.").unwrap();
+    let skill = dir.join(".wicode/skills/winc-fixture");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("SKILL.md"), "---\nname: winc-fixture\ndescription: Inspect this workspace\ntools: read_file, search_files\n---\nRead the project.").unwrap();
     let mut app = app_with(&dir, false);

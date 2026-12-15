@@ -67,7 +67,6 @@ const KEY: &str = "WiCode SSH Key";
 /// 远程连接的 SSH 登录密码所属的服务名，与 [`GIT`] 分开：关闭其中一类时只清除这一类。
 const SSH: &str = "WiCode SSH";
 const AI: &str = "WiCode AI";
-const LEGACY_AI: &str = "Winc AI";
 const MCP: &str = "WiCode MCP";
 
 pub(crate) fn find_mcp(account: &str) -> Option<String> {
@@ -117,7 +116,6 @@ pub(crate) fn unlock_ai_key(
     if let Some(id) = reference {
         endpoint.api_key = None;
         let saved = read(AI, id)
-            .or_else(|| read(LEGACY_AI, id))
             .filter(|c| c.username == endpoint.base_url)
             .ok_or_else(|| winc_i18n::t!("settings-ai-vault-missing").to_owned())?;
         endpoint.api_key = Some(saved.password);

@@ -45,7 +45,7 @@ WiCode 基于 [Winc](https://github.com/DEEIX-AI/Winc)，使用 Rust 和 [CPUI](
 | 预览 | Markdown（含公式和 Mermaid 图）、图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
 | Git | 并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、按块暂存、按行勾选提交、推送、提交图、逐行追溯 |
 | 项目 | 文件树、快速打开、遵循 `.gitignore` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
-| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.winc/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
+| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.wicode/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
 | 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
 | 界面 | 十六套内置的浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文和简体中文界面 |
 | 模块 | Git、终端和 SSH 远程均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
@@ -169,9 +169,11 @@ cargo xtask app   # target/release/bundle/WiCode.app
 cargo xtask dmg   # target/release/ 中的 WiCode 安装映像
 ```
 
-WiCode 的用户数据保存在 `~/Library/Application Support/wicode`。首次启动时，如果 WiCode 尚无数据目录，会从同级的 `winc` 目录复制配置、窗口状态、自定义主题、编辑备份、终端输出和会话。此后，两款应用各自保存用户数据。项目内的 `.winc/config.json` 和 `.winc/run.json` 由打开同一项目的应用共用。新建工作区项目文件使用 `.wicode-project`，旧的 `.winc-project` 也可以打开。
+WiCode 将设置、最近打开记录、窗口状态和会话保存在 `~/Library/Application Support/wicode`，首次启动也不会从 Winc 导入。早期版本已经复制到 WiCode 的记录会保留，之后两边分别更新。
 
-WiCode 使用独立的钥匙串服务保存凭据。导入配置中的旧 AI 密钥引用仍可读取。原先由 Winc 保存的 Git 和 MCP 凭据需在 WiCode 中单独保存。
+项目设置和运行命令分别使用 `.wicode/config.json` 和 `.wicode/run.json`。WiCode 可以打开 `.winc-project`，增删目录时不会回写原文件。要保存更改，请另存为 `.wicode-project`。项目和用户技能放在 `.wicode/skills` 或通用的 `.agents/skills` 下，用户级指令放在 `~/.wicode/AGENTS.md`。
+
+WiCode 仅访问自己的钥匙串服务。如果旧配置引用了只存于 Winc 钥匙串的 AI 密钥，请在 WiCode 的服务商设置中重新保存。
 
 ## 命令行
 

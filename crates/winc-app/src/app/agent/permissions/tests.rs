@@ -109,9 +109,9 @@ fn project_presets_use_user_state_and_a_canonical_folder() {
     let state = base.path().join("user/state.json");
     let first = base.path().join("first");
     let second = base.path().join("second");
-    fs::create_dir_all(first.join(".winc")).unwrap();
+    fs::create_dir_all(first.join(".wicode")).unwrap();
     fs::create_dir(&second).unwrap();
-    fs::write(first.join(".winc/permissions"), "workspace-network").unwrap();
+    fs::write(first.join(".wicode/permissions"), "workspace-network").unwrap();
     assert_eq!(
         Profile::load(Some(&state), Some(&first)).unwrap(),
         Profile::Default
@@ -119,7 +119,7 @@ fn project_presets_use_user_state_and_a_canonical_folder() {
     Profile::ReadOnly.save(&state, &first).unwrap();
     Profile::WorkspaceNetwork.save(&state, &second).unwrap();
     let load = |root: &Path| Profile::load(Some(&state), Some(root));
-    assert_eq!(load(&first.join(".winc/..")).unwrap(), Profile::ReadOnly);
+    assert_eq!(load(&first.join(".wicode/..")).unwrap(), Profile::ReadOnly);
     assert_eq!(load(&second).unwrap(), Profile::WorkspaceNetwork);
     let record = sessions::project_directory(&state, &first)
         .unwrap()

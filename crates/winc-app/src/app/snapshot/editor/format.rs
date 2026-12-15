@@ -427,9 +427,9 @@ fn project_settings_win_but_run_only_after_asking() {
     let dir = format_folder("format-project-config");
     let tool = fake_tool(&dir.join("bin"), "team-fmt", "tr a-z A-Z");
     warm_up(&tool);
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
     std::fs::write(
-        dir.join(".winc/config.json"),
+        dir.join(".wicode/config.json"),
         format!(
             r#"{{"format": {{"onSave": true, "onSaveExclude": ["markdown"], "commands": {{"javascript": "'{}'"}}}}}}"#,
             tool.display()
@@ -451,7 +451,7 @@ fn project_settings_win_but_run_only_after_asking() {
         Some("无法格式化：需要先确认是否允许运行项目设置中的格式化命令")
     );
 
-    // 用户已同意：连同命令的原文记入项目的 `.winc`，并继续格式化。
+    // 用户已同意：连同命令的原文记入项目的 `.wicode`，并继续格式化。
     let root = app.editor.root().unwrap().to_path_buf();
     let id = app.editor.active().unwrap().id;
     let command = format!("'{}'", tool.display());
@@ -460,13 +460,13 @@ fn project_settings_win_but_run_only_after_asking() {
         id,
         save: false,
         range: None,
-        folder: root.join(".winc"),
+        folder: root.join(".wicode"),
         command: Some(command.clone()),
         run: Some(true),
     });
     app.wait_formatting();
     assert_eq!(text(&app), "LET A = 1\n");
-    assert!(app.state.command_approved(&root.join(".winc"), &command));
+    assert!(app.state.command_approved(&root.join(".wicode"), &command));
 
     // 项目设置开启了保存时格式化（用户自己的设置未开启），并排除了 Markdown。
     assert_eq!(app.config.format_on_save, None);
@@ -487,7 +487,7 @@ fn project_settings_win_but_run_only_after_asking() {
     // 项目设置改写了命令（例如拉取了别人的提交）：之前的同意不算数，重新询问。
     app.close_settings();
     std::fs::write(
-        dir.join(".winc/config.json"),
+        dir.join(".wicode/config.json"),
         format!(
             r#"{{"format": {{"commands": {{"javascript": "'{}' --changed"}}}}}}"#,
             tool.display()
@@ -512,9 +512,9 @@ fn project_enabling_format_on_save_asks_first() {
     let dir = format_folder("format-project-on-save");
     let tool = fake_tool(&dir.join("bin"), "my-fmt", "tr a-z A-Z");
     warm_up(&tool);
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
     std::fs::write(
-        dir.join(".winc/config.json"),
+        dir.join(".wicode/config.json"),
         r#"{"format": {"onSave": true}}"#,
     )
     .unwrap();
@@ -535,7 +535,7 @@ fn project_enabling_format_on_save_asks_first() {
     assert_eq!(on_disk(), "b\nlet a = 1\n");
 
     // 允许：记下来，格式化以后保存。
-    let key = app.editor.root().unwrap().join(".winc/formatOnSave");
+    let key = app.editor.root().unwrap().join(".wicode/formatOnSave");
     app.run(Command::Insert("c".into()));
     app.answer_tool_choice(ToolAnswer {
         task: Task::Format,

@@ -121,7 +121,7 @@ impl App {
         let mut guided = std::collections::BTreeSet::new();
         let mut paths = vec![PathBuf::from("AGENTS.md")];
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-            for name in [".winc/AGENTS.override.md", ".winc/AGENTS.md"] {
+            for name in [".wicode/AGENTS.override.md", ".wicode/AGENTS.md"] {
                 if let Ok(file) = std::fs::File::open(Path::new(&home).join(name)) {
                     let mut instructions = String::new();
                     if file

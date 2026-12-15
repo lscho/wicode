@@ -1160,14 +1160,14 @@ fn local_only_actions_are_not_offered_on_a_remote_host() {
     app.config.terminal_enabled = Some(true);
     app.run_action(Action::EditRunConfigurations);
     assert!(app.notices.is_empty(), "{:?}", app.notices.text());
-    assert!(dir.join(".winc/run.json").is_file());
+    assert!(dir.join(".wicode/run.json").is_file());
     assert!(!app.run.list.is_empty());
     let list = &app.run.list;
     assert!(
         list.iter().all(|e| e.folder == root && !e.detected),
         "{list:?}"
     );
-    std::fs::remove_dir_all(dir.join(".winc")).unwrap();
+    std::fs::remove_dir_all(dir.join(".wicode")).unwrap();
     app.config.terminal_enabled = Some(false);
 
     // 远端的网页文件没有「在浏览器中打开」；本机的有。

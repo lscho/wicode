@@ -152,7 +152,7 @@ pub(crate) enum AgentMenuKind {
     Thinking,
     /// 上下文占用的说明卡片（不列选项）。
     Context,
-    /// 选择技能（工作区 `.winc/skills` 里的）。
+    /// 选择技能（工作区 `.wicode/skills` 里的）。
     Skill,
 }
 

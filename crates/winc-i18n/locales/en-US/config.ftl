@@ -20,7 +20,7 @@ config-custom-theme-root-not-object = The top level of the theme file should be 
 config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
 config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
 
-## 运行配置（.winc/run.json）。
+## 运行配置（.wicode/run.json）。
 
 config-run-read-failed = Couldn’t read ({ $error }); ignored
 config-run-invalid-json = Invalid file format: expected a JSON object with a configurations array; ignored

@@ -27,7 +27,7 @@ fn a_project_file_opens_its_folders_and_records_changes() {
     let main = canonical(sample_folder("project-main"));
     let docs = canonical(sample_folder("project-docs"));
     let extra = canonical(sample_folder("project-extra"));
-    let file = main.join("team.winc-project");
+    let file = main.join("team.wicode-project");
     let text = "{\n    // 团队项目\n    \"folders\": [\n        { \"path\": \".\" },\n        { \"path\": \"../project-docs\", \"name\": \"文档\" }\n    ],\n    \"settings\": {}\n}\n";
     std::fs::write(&file, text).unwrap();
 
@@ -78,6 +78,31 @@ fn a_project_file_opens_its_folders_and_records_changes() {
     assert_eq!(folders.len(), 1);
     let _ = std::fs::remove_dir_all(&main);
     let _ = std::fs::remove_dir_all(&docs);
+    let _ = std::fs::remove_dir_all(&extra);
+}
+
+#[test]
+fn winc_projects_keep_their_session_without_writing_back() {
+    let root = canonical(sample_folder("project-origin"));
+    let extra = canonical(sample_folder("project-origin-extra"));
+    let file = root.join("team.winc-project");
+    let original = r#"{"folders":[{"path":"."}]}"#;
+    std::fs::write(&file, original).unwrap();
+    let mut app = blank_app(false);
+    app.open_from_outside(&file);
+    app.add_folder(&extra);
+    assert_eq!(app.session_path(), Some(file.as_path()));
+    assert!(app.project_unsaved());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    assert!(winc_config::write_project(&file, &[]).is_err());
+
+    app.save_project_as(file.clone());
+    assert!(!app.project_unsaved());
+    let saved = app.session_path().unwrap();
+    assert_eq!(saved.extension().unwrap(), "wicode-project");
+    assert_eq!(winc_config::read_project(saved).unwrap().len(), 2);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&extra);
 }
 

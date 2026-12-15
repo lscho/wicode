@@ -22,8 +22,8 @@ fn themed_app_with_configs(
     dark: bool,
 ) -> (App, std::path::PathBuf, std::path::PathBuf) {
     let dir = sample_folder(name);
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
-    std::fs::write(dir.join(".winc/run.json"), FILE).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
+    std::fs::write(dir.join(".wicode/run.json"), FILE).unwrap();
     let mut app = app_with(&dir.join("short.rs"), dark);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();
@@ -238,10 +238,13 @@ fn the_menu_selects_and_the_file_is_watched() {
 #[test]
 fn editing_creates_the_file_on_request() {
     let dir = sample_folder("run-edit");
+    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    let original = dir.join(".winc/run.json");
+    std::fs::write(&original, FILE).unwrap();
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();
-    assert!(!dir.join(".winc").exists(), "不主动往项目里写文件");
+    assert!(!dir.join(".wicode").exists(), "不主动往项目里写文件");
     let current = &app.run.current().unwrap();
     assert!(
         current.detected,
@@ -250,7 +253,8 @@ fn editing_creates_the_file_on_request() {
     assert_eq!(current.config.command, "cargo check");
 
     app.edit_run_configs();
-    assert!(dir.join(".winc/run.json").is_file());
+    assert!(dir.join(".wicode/run.json").is_file());
+    assert_eq!(std::fs::read_to_string(original).unwrap(), FILE);
     assert!(!app.run.list.is_empty());
     let root = app.editor.root().unwrap().to_path_buf();
     let config = &app.run.current().unwrap().config;
@@ -377,18 +381,18 @@ fn detected_commands_run_without_a_file() {
     let name = app.run.current().unwrap().config.name.clone();
     run_current(&mut app);
     assert_eq!(app.terminal.tabs[0].label(), name);
-    assert!(!dir.join(".winc").exists());
+    assert!(!dir.join(".wicode").exists());
     assert!(app.sent_to_helper(&log).iter().any(|m| matches!(
         m,
         ToHelper::Spawn { banner, .. } if String::from_utf8_lossy(banner).contains("cargo check")
     )));
 
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
-    std::fs::write(dir.join(".winc/run.json"), FILE).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
+    std::fs::write(dir.join(".wicode/run.json"), FILE).unwrap();
     app.reload_run_configs();
     assert!(!app.run.current().unwrap().detected);
     assert_eq!(app.run.list.len(), 2);
-    std::fs::write(dir.join(".winc/run.json"), "{}").unwrap();
+    std::fs::write(dir.join(".wicode/run.json"), "{}").unwrap();
     app.reload_run_configs();
     assert!(app.run.list.is_empty());
     clean(&dir);
@@ -399,7 +403,7 @@ fn detected_commands_run_without_a_file() {
 #[ignore = "需要真实的辅助进程，手动运行"]
 fn a_configuration_runs_in_a_real_terminal() {
     let dir = sample_folder("run-real");
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".wicode")).unwrap();
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let file = r#"{"configurations": [{
         "name": "real",
@@ -408,7 +412,7 @@ fn a_configuration_runs_in_a_real_terminal() {
         "cwd": "sub",
         "env": {"RUN_TEST_VALUE": "from-config"}
     }]}"#;
-    std::fs::write(dir.join(".winc/run.json"), file).unwrap();
+    std::fs::write(dir.join(".wicode/run.json"), file).unwrap();
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();
@@ -632,9 +636,9 @@ fn the_current_file_runs_in_the_terminal() {
 fn each_folder_lists_and_runs_its_own_configs() {
     let (mut app, dir, log) = app_with_configs("run-folders");
     let other = sample_folder("run-folders-other");
-    std::fs::create_dir_all(other.join(".winc")).unwrap();
+    std::fs::create_dir_all(other.join(".wicode")).unwrap();
     let file = r#"{"configurations": [{"name": "api", "command": "make", "cwd": "src"}]}"#;
-    std::fs::write(other.join(".winc/run.json"), file).unwrap();
+    std::fs::write(other.join(".wicode/run.json"), file).unwrap();
     app.add_folder(&other);
     assert_eq!(app.run.list.len(), 3);
     let title = app.menu_label(MenuCommand::RunSelect(2)).title;

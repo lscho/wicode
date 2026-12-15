@@ -194,12 +194,12 @@ struct Launch {
 /// 后台为一次格式化选好的工具，或选不出的原因。
 type Planned = (Launch, Result<Plan, FormatError>);
 
-/// 运行前需要用户确认的对象：项目设置（`.winc/config.json`）中写的命令，或项目自带的程序
+/// 运行前需要用户确认的对象：项目设置（`.wicode/config.json`）中写的命令，或项目自带的程序
 /// （`node_modules/.bin/prettier`）。
 ///
 /// 打开陌生的仓库时，直接运行其中的程序不安全。
 struct Approval {
-    /// 用户的选择按此目录记录：项目自带程序所在的目录，或项目的 `.winc` 目录。
+    /// 用户的选择按此目录记录：项目自带程序所在的目录，或项目的 `.wicode` 目录。
     folder: PathBuf,
     /// 询问的是项目设置中的命令时，命令的原文；用户的同意只对这条命令有效。
     command: Option<String>,
@@ -348,7 +348,7 @@ impl App {
     /// 是否需要在保存（`⌘S`）前对文档 `id` 先执行 `task`；`project` 是项目设置。
     ///
     /// 条件是：开启了对应的开关，且该语言没有被排除（被排除的语言修复和格式化都不做）。
-    /// 项目设置（`.winc/config.json`）优先于用户设置，项目中排除的语言同样不做。
+    /// 项目设置（`.wicode/config.json`）优先于用户设置，项目中排除的语言同样不做。
     fn on_save_with(&self, project: Option<&Config>, task: Task, id: DocumentId) -> bool {
         let Some(doc) = self.editor.document(id) else {
             return false;
@@ -376,12 +376,12 @@ impl App {
             self.editor
                 .root()
                 .unwrap_or(Path::new(""))
-                .join(".winc")
+                .join(winc_config::PROJECT_SETTINGS_DIR)
                 .join(key)
         })
     }
 
-    /// 返回已打开目录中的格式化设置（`.winc/config.json` 的 `format` 一节）。
+    /// 返回已打开目录中的格式化设置（`.wicode/config.json` 的 `format` 一节）。
     ///
     /// 未打开目录或没有该文件时返回 `None`，无法识别的内容在标准错误输出中提示。远端目录的项目
     /// 配置经连接读取，不在界面线程上等待：用打开目录、保存项目配置时在后台读到的（见
@@ -393,7 +393,7 @@ impl App {
         }
         let (config, problems) = Config::load_project(root)?;
         for problem in problems {
-            eprintln!("wicode: .winc/config.json：{problem}");
+            eprintln!("wicode: .wicode/config.json：{problem}");
         }
         Some(config)
     }
@@ -1003,7 +1003,7 @@ fn unsaved_path(language: &winc_syntax::Language, root: Option<&Path>) -> PathBu
 fn approval(plan: &Plan, root: Option<&Path>, project: Option<&str>) -> Option<Approval> {
     if let (Some(command), Some(root)) = (project, root) {
         return Some(Approval {
-            folder: root.join(".winc"),
+            folder: root.join(winc_config::PROJECT_SETTINGS_DIR),
             command: Some(command.to_owned()),
             what: t!("format-approval-project-command", task = plan.task().key()),
             detail: t!("format-approval-project-command-detail", command = command),

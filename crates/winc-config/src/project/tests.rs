@@ -46,6 +46,8 @@ fn project_files_are_told_by_their_extension() {
     assert!(is_project_file(Path::new("/a/APP.WICODE-PROJECT")));
     assert!(is_project_file(Path::new("/a/app.winc-project")));
     assert!(is_project_file(Path::new("/a/APP.WINC-PROJECT")));
+    assert!(is_writable_project_file(Path::new("/a/APP.WICODE-PROJECT")));
+    assert!(!is_writable_project_file(Path::new("/a/APP.WINC-PROJECT")));
     assert!(!is_project_file(Path::new("/a/app.code-workspace")));
     assert!(!is_project_file(Path::new("/a/winc-project")));
 }
@@ -74,7 +76,7 @@ fn writing_keeps_comments_names_and_other_keys() {
     for folder in [&app, &docs, &extra] {
         std::fs::create_dir(folder).unwrap();
     }
-    let file = app.join("team.winc-project");
+    let file = app.join("team.wicode-project");
 
     // 新建：第一项相对项目文件所在的目录。
     assert!(write_project(&file, &[app.clone(), docs.clone()]).unwrap());
@@ -239,7 +241,7 @@ fn foreign_projects_are_read_by_kind() {
 #[test]
 fn remote_folders_round_trip_with_their_host() {
     let dir = scratch("remote");
-    let file = dir.join("ops.winc-project");
+    let file = dir.join("ops.wicode-project");
     let devbox = winc_backend::Target::new("deploy@devbox:2222").unwrap();
     let (app, logs) = (
         winc_backend::virtual_path(&devbox, b"/srv/app"),

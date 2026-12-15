@@ -27,19 +27,27 @@ fn a_saved_credential_is_found_by_origin_and_by_username() {
 }
 
 #[test]
-fn ai_keys_stored_under_the_old_name_can_still_be_unlocked() {
+fn ai_keys_are_resolved_only_in_the_wicode_service() {
     let url = "https://legacy-ai.credentials.test/v1";
     let id = "branding-legacy-key-fixture";
     let key = "test-key-for-legacy-service";
-    assert!(imp::set(LEGACY_AI, id, &format!("{url}\n{key}")));
+    let old = format!("{url}\n{key}");
+    assert!(imp::set("Winc AI", id, &old));
     let config = winc_config::Config {
         ai_base_url: Some(url.into()),
         ..Default::default()
     };
     let mut endpoint = winc_editor::ai::service_endpoint_for(config.ai_default_service());
+    endpoint.api_key = Some("stale".into());
+    assert!(unlock_ai_key(&mut endpoint, Some(id)).is_err());
+    assert!(endpoint.api_key.is_none());
+    assert!(imp::set(AI, id, &format!("{url}\nnew-key")));
     unlock_ai_key(&mut endpoint, Some(id)).unwrap();
-    assert_eq!(endpoint.api_key.as_deref(), Some(key));
-    imp::delete(LEGACY_AI, id);
+    assert_eq!(endpoint.api_key.as_deref(), Some("new-key"));
+    imp::delete(AI, id);
+    assert!(unlock_ai_key(&mut endpoint, Some(id)).is_err());
+    assert_eq!(imp::get("Winc AI", id), Some(old));
+    imp::delete("Winc AI", id);
 }
 
 #[test]
