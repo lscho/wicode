@@ -84,6 +84,13 @@ impl App {
                 _ => t!("settings-ai-provider-none").to_owned(),
             };
             (title, false)
+        } else if let Setting::AiRole(role) = setting {
+            (
+                self.ai_role_model(role)
+                    .unwrap_or_else(|| Self::ai_role_inherit(role))
+                    .to_owned(),
+                false,
+            )
         } else if setting == Setting::AiModelPick {
             (
                 self.ai_settings_service()

@@ -112,6 +112,15 @@ impl App {
                 subtitle: None,
                 tooltip: None,
             },
+            MenuCommand::AiRole(role, i) => MenuLabel {
+                title: i
+                    .checked_sub(1)
+                    .and_then(|index| self.settings.listed.ai_models.get(index))
+                    .cloned()
+                    .unwrap_or_else(|| Self::ai_role_inherit(role).to_owned()),
+                subtitle: None,
+                tooltip: None,
+            },
             MenuCommand::AiModelPick(i) => MenuLabel {
                 title: self
                     .ai_settings_service()

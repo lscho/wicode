@@ -297,13 +297,10 @@ impl ModelThinking {
         }
     }
 
-    /// Defaults for recognizable IDs on compatible services whose catalog only lists IDs.
-    pub fn known(protocol: AiProtocol, model: &str) -> Option<Self> {
-        use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, XHigh};
-        let name = super::model_spec_id(model);
-        let model = name.as_ref();
-        if matches!(
-            model,
+    /// These models use a separate thinking switch in Chat Completions.
+    pub fn deepseek_switch(model: &str) -> bool {
+        matches!(
+            super::model_spec_id(model).as_ref(),
             "deepseek-flash"
                 | "deepseek-v4-flash"
                 | "deepseek-v4-flash-vision-exp"
@@ -312,7 +309,15 @@ impl ModelThinking {
                 | "deepseek-v4.1-flash-1214"
                 | "deepseek-v4-pro-0813"
                 | "deepseek-v4-pro"
-        ) {
+        )
+    }
+
+    /// Defaults for recognizable IDs on compatible services whose catalog only lists IDs.
+    pub fn known(protocol: AiProtocol, model: &str) -> Option<Self> {
+        use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, XHigh};
+        let name = super::model_spec_id(model);
+        let model = name.as_ref();
+        if Self::deepseek_switch(model) {
             let kind = match protocol {
                 AiProtocol::ChatCompletions | AiProtocol::Responses => ThinkingKind::Effort,
                 AiProtocol::Messages => ThinkingKind::Adaptive,

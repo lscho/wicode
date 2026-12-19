@@ -15,6 +15,7 @@ use super::shell::process::{self, RunError};
 
 mod interactions;
 mod messages;
+mod replay;
 mod service;
 mod stream;
 pub use service::{
@@ -39,6 +40,8 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// 调用模型所需的设置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
+    /// Local provider identity for private tool continuation data.
+    pub provider_name: Option<String>,
     /// 接口协议。
     pub protocol: AiProtocol,
     /// 接口地址，包含版本路径，末尾没有 `/`。
@@ -120,7 +123,7 @@ pub struct ToolCall {
 }
 
 /// 一轮回答：文字和请求的工具。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct Reply {
     /// 生成的文字（可能为空，只有工具调用）。
     pub text: String,
@@ -230,6 +233,12 @@ fn curl_config(endpoint: &Endpoint, system: &str, input: &str) -> String {
 /// Build a multimodal data URL from supported image bytes, validating the media signature.
 pub fn image_data(bytes: &[u8]) -> Option<std::sync::Arc<str>> {
     use base64ct::{Base64, Encoding};
+    let mime = image_mime(bytes)?;
+    Some(format!("data:{mime};base64,{}", Base64::encode_string(bytes)).into())
+}
+
+/// Supported image format from the bytes, independent of file extension.
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -241,7 +250,7 @@ pub fn image_data(bytes: &[u8]) -> Option<std::sync::Arc<str>> {
     } else {
         return None;
     };
-    Some(format!("data:{mime};base64,{}", Base64::encode_string(bytes)).into())
+    Some(mime)
 }
 
 fn message_parts(message: &ChatMessage, protocol: AiProtocol) -> Vec<Json> {
@@ -292,7 +301,7 @@ fn message_parts(message: &ChatMessage, protocol: AiProtocol) -> Vec<Json> {
 }
 
 /// 对话中的一条消息。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChatMessage {
     /// 角色：`system`、`user`、`assistant` 或 `tool`。
     pub role: &'static str,
@@ -744,7 +753,12 @@ fn chat_request_with(
     let model = ("model", text(&endpoint.model));
     match endpoint.protocol {
         AiProtocol::ChatCompletions => {
-            let list = Json::Array(messages.iter().map(openai_message).collect());
+            let list = Json::Array(
+                messages
+                    .iter()
+                    .map(|m| openai_message(endpoint, m))
+                    .collect(),
+            );
             let mut fields = vec![model, ("messages", list)];
             if !tools.is_empty() {
                 fields.push((
@@ -834,7 +848,7 @@ fn chat_request_with(
 }
 
 /// Chat Completions 协议里的一条消息：工具结果带调用编号，助手消息带 `tool_calls`。
-fn openai_message(message: &ChatMessage) -> Json {
+fn openai_message(endpoint: &Endpoint, message: &ChatMessage) -> Json {
     let text = |s: &str| Json::String(s.to_owned());
     let role = ("role", text(message.role));
     match message.role {
@@ -864,11 +878,15 @@ fn openai_message(message: &ChatMessage) -> Json {
                     ])
                 })
                 .collect::<Vec<_>>();
-            Json::object([
+            let mut fields = vec![
                 role,
                 ("content", text(&message.content)),
                 ("tool_calls", Json::Array(calls)),
-            ])
+            ];
+            if let Some(value) = replay::reasoning(endpoint, message) {
+                fields.push(("reasoning_content", Json::String(value)));
+            }
+            Json::object(fields)
         }
         "user" if !message.images.is_empty() => Json::object([
             role,
@@ -1128,6 +1146,19 @@ fn thinking_fields(endpoint: &Endpoint) -> Vec<(&'static str, Json)> {
             }
         }
         Some(ThinkingRequest::Effort(level)) => {
+            if endpoint.protocol == AiProtocol::ChatCompletions
+                && winc_config::ModelThinking::deepseek_switch(&endpoint.model)
+            {
+                let kind = if level == ThinkingLevel::Off {
+                    "disabled"
+                } else {
+                    "enabled"
+                };
+                fields.push(("thinking", Json::object([("type", text(kind))])));
+                if level == ThinkingLevel::Off {
+                    return fields;
+                }
+            }
             if let Some(effort) = level.effort() {
                 fields.push(if endpoint.protocol == AiProtocol::Responses {
                     ("reasoning", Json::object([("effort", text(effort))]))

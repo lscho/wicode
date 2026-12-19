@@ -221,6 +221,10 @@ impl App {
             return;
         }
 
+        if self.drop_agent_images(&drag.paths, self.pointer.mouse.0, self.pointer.mouse.1) {
+            self.refresh_pointer_hover();
+            return;
+        }
         if self
             .terminal_dock_at(self.pointer.mouse.0, self.pointer.mouse.1)
             .is_some()

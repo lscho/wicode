@@ -3737,6 +3737,7 @@ dependencies = [
  "png",
  "regex",
  "ropey",
+ "sha2",
  "tempfile",
  "winc-backend",
  "winc-config",

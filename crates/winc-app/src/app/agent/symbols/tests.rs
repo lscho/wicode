@@ -282,3 +282,58 @@ fn provider_navigates_unsaved_code_and_hierarchies_through_clangd() {
     assert!(!fs::read_to_string(file).unwrap().contains("lookup"));
     app.stop_all_lsp();
 }
+
+#[test]
+fn diagnostics_use_current_open_document_and_character_columns() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let path = root.join("main.rs");
+    fs::write(&path, "🙂let a;").unwrap();
+    let mut app = blank_app(true);
+    app.open_folder_now(&root);
+    app.open_path(&path);
+    let doc = app.editor.active_mut().unwrap();
+    doc.attach_lsp(17, PositionEncoding::Utf16, winc_lsp::SyncKind::Incremental)
+        .unwrap();
+    let point = winc_lsp::Position {
+        line: 0,
+        character: 2,
+    };
+    assert!(doc.set_lsp_diagnostics(
+        17,
+        doc.revision,
+        vec![winc_lsp::Diagnostic {
+            range: winc_lsp::Range {
+                start: point,
+                end: point
+            },
+            message: "Missing type".into(),
+            severity: Some(winc_lsp::Severity::Error),
+            source: None,
+            code: None,
+            tags: Default::default()
+        }]
+    ));
+    let files = Files::open(&root, app.agent_buffers()).unwrap();
+    let args = ToolArgs(Json::parse(r#"{"operation":"diagnostics","path":"main.rs"}"#).unwrap());
+    let run = |app: &App| {
+        inspect(&files, &args, &Cancel::default(), &|event| {
+            let AgentEvent::DiagnosticsQuery(q) = event else {
+                panic!()
+            };
+            q.answer(app);
+        })
+    };
+    let result = Json::parse(&run(&app).unwrap()).unwrap();
+    let row = &result.get("locations").unwrap().as_array().unwrap()[0];
+    assert_eq!(row.get("column").unwrap().as_number(), Some(2.0));
+    assert!(
+        row.get("detail")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("Missing type")
+    );
+    app.run(winc_editor::Command::Insert("changed".into()));
+    assert!(run(&app).unwrap_err().contains("changed"));
+}

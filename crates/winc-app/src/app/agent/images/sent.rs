@@ -14,12 +14,17 @@ pub(crate) const SOURCE_IMAGE: &str = "winc-sent-image-source:";
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SentImage {
     pub(crate) source: String,
-    saved: PathBuf,
+    pub(super) saved: PathBuf,
+    pub(in crate::app::agent) detached: bool,
 }
 
 impl SentImage {
     pub(in crate::app::agent) fn new(source: String, saved: PathBuf) -> Self {
-        Self { source, saved }
+        Self {
+            source,
+            saved,
+            detached: false,
+        }
     }
 
     pub(super) fn path(&self, directory: &Path) -> PathBuf {
@@ -29,6 +34,7 @@ impl SentImage {
     pub(in crate::app::agent) fn encode(&self) -> Json {
         Json::object([
             ("source", Json::String(self.source.clone())),
+            ("detached", Json::Bool(self.detached)),
             (
                 "saved",
                 Json::String(self.saved.to_string_lossy().into_owned()),
@@ -48,8 +54,16 @@ impl SentImage {
             .filter_map(|value| {
                 let source = value.get("source")?.as_str()?;
                 let saved = PathBuf::from(value.get("saved")?.as_str()?);
-                (image_file(&files::relative(source).ok()?) && valid_attachment_name(&saved))
-                    .then(|| Self::new(source.to_owned(), saved))
+                (image_file(&files::relative(source).ok()?) && valid_attachment_name(&saved)).then(
+                    || Self {
+                        source: source.to_owned(),
+                        saved,
+                        detached: value
+                            .get("detached")
+                            .and_then(Json::as_bool)
+                            .unwrap_or(false),
+                    },
+                )
             })
             .collect();
         Role::UserWithImages(images.into())
@@ -66,7 +80,11 @@ impl SentImage {
         let source = t!("agent-sent-image-source");
         let gap = "  ·  ";
         let title_end = IMAGE_MARK.len_utf8() + 1 + title.len();
-        let text = format!("{IMAGE_MARK}\n{title}{gap}{source}");
+        let text = if self.detached {
+            format!("{IMAGE_MARK}\n{title}")
+        } else {
+            format!("{IMAGE_MARK}\n{title}{gap}{source}")
+        };
         Block::Paragraph(Inline {
             runs: vec![
                 Run {
@@ -97,9 +115,16 @@ impl SentImage {
                         ..Default::default()
                     },
                 },
-            ],
+            ]
+            .into_iter()
+            .take(if self.detached { 2 } else { 4 })
+            .collect(),
             text,
-            links: vec![preview_url.clone(), format!("{SOURCE_IMAGE}{index}")],
+            links: if self.detached {
+                vec![preview_url.clone()]
+            } else {
+                vec![preview_url.clone(), format!("{SOURCE_IMAGE}{index}")]
+            },
             images: vec![Image {
                 url: preview_url,
                 alt: t!("agent-sent-image-unavailable").to_owned(),
@@ -196,6 +221,9 @@ impl App {
             return;
         };
         let result = self.check_agent_worktree().and_then(|()| {
+            if image.detached {
+                return Err(t!("agent-sent-image-source-missing").to_owned());
+            }
             let root = self
                 .agent_root()
                 .ok_or_else(|| t!("agent-workspace-needed").to_owned())?;

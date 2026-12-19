@@ -25,6 +25,9 @@ pub(crate) struct Attached {
     links: Vec<Link>,
     /// 各服务器的诊断，按当前文本中的字符位置查询。
     diagnostics: Diagnostics,
+    /// Sources confirmed for the current text. Other markers can be displayed
+    /// while a server updates, but must not be reported as a new check.
+    fresh: std::collections::BTreeSet<u64>,
     /// 错误和警告起点所在的行，首次查询时由 `diagnostics` 计算；诊断更新或行的划分改变时清空。
     problems: OnceCell<ProblemLines>,
 }
@@ -97,11 +100,14 @@ impl Attached {
         if lines_changed(text, start, end, inserted) {
             self.problems.take();
         }
+        self.fresh.clear();
         self.diagnostics.edit(start, end, inserted);
     }
 
     /// 清除服务器 `server` 发布和拉取的诊断。
     fn forget_diagnostics(&mut self, server: u64) {
+        self.fresh.remove(&server);
+        self.fresh.remove(&(server | PULLED));
         let published = self.diagnostics.replace(server, Vec::new());
         let pulled = self.diagnostics.replace(server | PULLED, Vec::new());
         if published || pulled {
@@ -172,6 +178,7 @@ impl Document {
                 self.lsp = Some(Box::new(Attached {
                     links: vec![link],
                     diagnostics: Diagnostics::default(),
+                    fresh: Default::default(),
                     problems: OnceCell::new(),
                 }));
             }
@@ -248,6 +255,7 @@ impl Document {
                 link.full = link.sync != SyncKind::None;
                 link.result_id = None;
             }
+            lsp.fresh.clear();
             lsp.diagnostics = Diagnostics::default();
             lsp.problems.take();
             self.recount_run_problems();
@@ -294,8 +302,11 @@ impl Document {
 
     /// 服务器 `server` 的拉取结果未变：保留现有诊断，记下新的结果标识。
     pub fn keep_pulled_diagnostics(&mut self, server: u64, result_id: Option<String>) {
-        if let Some(link) = self.lsp.as_mut().and_then(|lsp| lsp.link_mut(server)) {
+        if let Some(lsp) = self.lsp.as_mut()
+            && let Some(link) = lsp.link_mut(server)
+        {
             link.result_id = result_id;
+            lsp.fresh.insert(server | PULLED);
         }
     }
 
@@ -321,6 +332,7 @@ impl Document {
             Some((range, item))
         });
         lsp.diagnostics.replace(source, items.collect());
+        lsp.fresh.insert(source);
         lsp.problems.take();
         self.recount_run_problems();
         true
@@ -407,6 +419,21 @@ impl Document {
 
     /// 返回与可见行范围相交的服务器诊断，按字符起点排序。行范围从 0 起，末端不含。
     ///
+    /// Diagnostics reported for the current document contents, or None when
+    /// no server has reported for this revision yet. Omit stale sources.
+    pub fn current_lsp_diagnostics(
+        &self,
+    ) -> Option<impl Iterator<Item = (Range<usize>, &Diagnostic)>> {
+        let lsp = self.lsp.as_ref().filter(|s| !s.fresh.is_empty())?;
+        let len = self.text.rope()?.len_chars();
+        Some(
+            lsp.diagnostics
+                .intersect_sources(0, len, true)
+                .filter(|(_, _, source)| lsp.fresh.contains(source))
+                .map(|(range, item, _)| (range, item)),
+        )
+    }
+
     /// 只含语言服务器发布的诊断，供需要发回服务器的请求使用。显示和导航使用
     /// [`Document::diagnostics`]。
     pub fn lsp_diagnostics(

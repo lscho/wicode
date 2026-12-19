@@ -29,6 +29,8 @@ pub struct AiProvider {
     pub context_windows: BTreeMap<String, u32>,
     /// Model limits advertised when fetching this provider's model list.
     pub reported_windows: BTreeMap<String, u32>,
+    /// Input support explicitly advertised by this provider. Missing means unknown.
+    pub reported_vision: BTreeMap<String, bool>,
     /// Per-model thinking overrides.
     pub model_thinking: BTreeMap<String, ModelThinking>,
     /// Thinking capabilities advertised by the service.
@@ -57,6 +59,7 @@ impl AiProvider {
             agent_roles: BTreeMap::new(),
             context_windows: BTreeMap::new(),
             reported_windows: BTreeMap::new(),
+            reported_vision: BTreeMap::new(),
             model_thinking: BTreeMap::new(),
             reported_thinking: BTreeMap::new(),
             model_efforts: BTreeMap::new(),
@@ -65,6 +68,15 @@ impl AiProvider {
             thinking: None,
         }
     }
+
+    /// Invalidate the catalog when a connection setting changes. Preserve
+    /// user overrides and role assignments on this provider.
+    pub fn clear_reported_capabilities(&mut self) {
+        self.reported_windows.clear();
+        self.reported_thinking.clear();
+        self.reported_vision.clear();
+    }
+
     /// Keep the old provider-wide preference attached to its original model.
     pub fn select_model(&mut self, model: Option<String>) {
         if self.model != model
@@ -302,6 +314,11 @@ impl<'a> AiService<'a> {
             self.provider
                 .map_or_else(|| self.config.ai_model.as_deref(), |p| p.model.as_deref())
         })
+    }
+
+    /// Image input capability for this exact provider and model, if advertised.
+    pub fn accepts_images(self) -> Option<bool> {
+        self.provider?.reported_vision.get(self.model()?).copied()
     }
 
     /// Resolve a model available on the same service without changing the selection.

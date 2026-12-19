@@ -269,8 +269,7 @@ impl App {
         self.settings_cancel_field();
         if let Some(draft) = &mut self.settings.ai_draft {
             if draft.provider.api_key != value {
-                draft.provider.reported_windows.clear();
-                draft.provider.reported_thinking.clear();
+                draft.provider.clear_reported_capabilities();
             }
             draft.provider.api_key = value;
             self.request_redraw();
@@ -359,8 +358,7 @@ impl App {
             };
             // A just-created provider was already queried using the draft key.
             if !from_draft && (provider.api_key.is_some() || provider.key_reference != reference) {
-                provider.reported_windows.clear();
-                provider.reported_thinking.clear();
+                provider.clear_reported_capabilities();
                 self.settings
                     .discovery_misses
                     .retain(|miss| miss.provider != *name);
@@ -638,6 +636,38 @@ impl App {
         self.request_redraw();
     }
 
+    pub(in crate::app) fn ai_role_inherit(role: &str) -> &'static str {
+        if role == "default" {
+            t!("settings-ai-follow-chat")
+        } else {
+            t!("settings-ai-follow-default")
+        }
+    }
+
+    pub(in crate::app) fn ai_role_model(&self, role: &str) -> Option<&str> {
+        let service = self.ai_settings_service();
+        let model = service.provider?.agent_roles.get(role)?;
+        service.for_model(model).map(|_| model.as_str())
+    }
+
+    pub(in crate::app) fn select_ai_role_model(&mut self, role: &str, model: Option<&str>) {
+        if !self.settings.listed.ai_roles.contains(&role)
+            || model.is_some_and(|id| self.ai_settings_service().for_model(id).is_none())
+        {
+            return;
+        }
+        if let Some(provider) = self.ai_settings_provider_mut() {
+            if let Some(model) = model {
+                provider
+                    .agent_roles
+                    .insert(role.to_owned(), model.to_owned());
+            } else {
+                provider.agent_roles.remove(role);
+            }
+            self.save_ai_editor();
+        }
+    }
+
     pub(in crate::app) fn select_ai_settings_model(&mut self, index: usize) {
         let Some(model) = self.ai_settings_service().models().get(index).cloned() else {
             return;
@@ -663,6 +693,7 @@ impl App {
         provider.model_efforts.remove(&model);
         provider.imported_efforts.remove(&model);
         provider.model_thinking.remove(&model);
+        provider.reported_vision.remove(&model);
         provider.reported_thinking.remove(&model);
         provider.context_windows.remove(&model);
         provider.reported_windows.remove(&model);
@@ -824,6 +855,11 @@ impl App {
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
                 for model in models {
+                    if let Some(vision) = model.vision {
+                        provider.reported_vision.insert(model.id.clone(), vision);
+                    } else {
+                        provider.reported_vision.remove(&model.id);
+                    }
                     if let Some(n) = model.context_window {
                         provider.reported_windows.insert(model.id.clone(), n);
                     } else {
@@ -883,6 +919,7 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
     app.ai_models_fetched(
         1,
         Ok(vec![ModelInfo {
+            vision: Some(false),
             id: "gpt-5.4".into(),
             context_window: Some(30_000),
             thinking: Some(
@@ -898,6 +935,8 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
     assert_eq!(app.agent_models(), ["legacy-model"]);
     app.open_ai_provider("Other");
     assert_eq!(app.ai_settings_service().context_window(), Some(30_000));
+    assert_eq!(app.ai_settings_service().accepts_images(), Some(false));
+    assert_eq!(app.agent_service().unwrap().accepts_images(), None);
     assert_eq!(
         app.ai_settings_levels(),
         [
@@ -913,12 +952,15 @@ fn a_catalog_updates_its_own_provider_and_ignores_stale_credentials() {
     app.ai_models_fetched(
         2,
         Ok(vec![ModelInfo {
+            vision: None,
             id: "stale-model".into(),
             context_window: None,
             thinking: None,
         }]),
     );
     assert_eq!(app.ai_settings_service().models(), ["gpt-5.4"]);
+    app.set_ai_protocol(winc_config::AiProtocol::Messages);
+    assert_eq!(app.ai_settings_service().accepts_images(), None);
 }
 
 #[cfg(test)]
@@ -933,6 +975,7 @@ fn a_cancelled_provider_draft_cannot_import_into_a_later_draft() {
     app.ai_models_fetched(
         1,
         Ok(vec![ModelInfo {
+            vision: None,
             id: "old-model".into(),
             context_window: None,
             thinking: None,
@@ -944,6 +987,7 @@ fn a_cancelled_provider_draft_cannot_import_into_a_later_draft() {
     app.ai_models_fetched(
         2,
         Ok(vec![ModelInfo {
+            vision: None,
             id: "new-model".into(),
             context_window: Some(12345),
             thinking: None,

@@ -329,3 +329,18 @@ fn context_window_and_request_budget_follow_the_same_model_source() {
         );
     }
 }
+
+#[test]
+fn summary_keeps_the_latest_image_set_together_without_putting_bytes_in_text() {
+    let mut first = ChatMessage::new("user", "old");
+    first.images.push("old-image".into());
+    let mut last = ChatMessage::new("user", "new");
+    last.images = vec!["new-image-a".into(), "new-image-b".into()];
+    let wire = [first, last, ChatMessage::new("assistant", "answer")];
+    let mut summary = ChatMessage::new("user", MARKER);
+    carry_images(&mut summary, wire.iter().rev(), 1024);
+    assert!(summary.images.is_empty());
+    carry_images(&mut summary, wire.iter().rev(), 2048);
+    assert_eq!(summary.images, wire[1].images);
+    assert!(!source(&wire).contains("new-image-"));
+}

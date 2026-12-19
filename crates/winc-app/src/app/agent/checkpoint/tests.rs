@@ -543,6 +543,7 @@ fn provider_file_tool_and_approved_shell_revert_together_after_reopening() {
     fs::write(root.join("c"), "before C").unwrap();
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = Endpoint {
+        provider_name: None,
         base_url: format!("http://{}/v1", server.local_addr().unwrap()),
         model: "fixture".into(),
         context_window: None,

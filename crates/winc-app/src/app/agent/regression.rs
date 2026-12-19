@@ -621,7 +621,15 @@ fn tools_honor_approval_unique_edits_and_workspace_ignores() {
     let mut files = Files::open(dir.path(), Buffers::new()).unwrap();
     let cancel = Cancel::default();
     assert_eq!(
-        files.walk(".", Some("needle"), 8, &cancel).unwrap(),
+        files::page(
+            &files,
+            &call(
+                "search_files",
+                Json::parse(r#"{"path":".","query":"needle","limit":8}"#).unwrap()
+            ),
+            &cancel
+        )
+        .unwrap(),
         "visible:1: needle needle\n"
     );
     let edit = call(
@@ -667,12 +675,28 @@ fn links_outside_the_workspace_are_never_used_for_file_operations() {
     let files = Files::open(dir.path(), Buffers::new()).unwrap();
     assert!(files.read("outside/actual").is_err());
     assert!(files.prepare(&write("outside/actual", "new")).is_err());
-    assert!(files.walk("outside", None, 10, &Cancel::default()).is_err());
     assert!(
-        !files
-            .walk(".", None, 10, &Cancel::default())
-            .unwrap()
-            .contains("actual")
+        files::page(
+            &files,
+            &call(
+                "list_files",
+                Json::parse(r#"{"path":"outside","limit":10}"#).unwrap()
+            ),
+            &Cancel::default()
+        )
+        .is_err()
+    );
+    assert!(
+        !files::page(
+            &files,
+            &call(
+                "list_files",
+                Json::parse(r#"{"path":".","limit":10}"#).unwrap()
+            ),
+            &Cancel::default()
+        )
+        .unwrap()
+        .contains("actual")
     );
     assert_eq!(
         fs::read_to_string(other.path().join("actual")).unwrap(),

@@ -463,6 +463,8 @@ pub enum Setting {
     AiModelAdd,
     /// 从当前供应商的模型列表中选择模型。
     AiModelPick,
+    /// Choose a model on this provider for a delegated task.
+    AiRole(&'static str),
     /// Expand the corresponding model in the current provider's catalog.
     AiModelItem(usize),
     AiModelContext,

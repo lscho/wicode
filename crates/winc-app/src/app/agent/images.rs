@@ -8,6 +8,7 @@ use winc_preview::image::{self, Pixels};
 use winc_preview::markdown::{Block, IMAGE_MARK, Image, Inline, Run};
 use winc_typeset::ImageSlot;
 
+mod draft;
 mod sent;
 pub(in crate::app) use sent::load_snapshot;
 pub(crate) use sent::{SAVED_IMAGE, SOURCE_IMAGE, SentImage};
@@ -242,8 +243,15 @@ impl HistoryImages {
 
 impl App {
     pub(crate) fn request_agent_images(&mut self, visible: &BTreeSet<PathBuf>) {
+        let draft = self
+            .agent
+            .chat
+            .draft_images
+            .iter()
+            .filter_map(|image| self.agent.images.sent_path(image))
+            .collect::<BTreeSet<_>>();
         let images = &mut self.agent.images;
-        if visible.is_empty() && images.slots.is_empty() {
+        if visible.is_empty() && draft.is_empty() && images.slots.is_empty() {
             return;
         }
         if !images.slots.is_empty() {
@@ -257,15 +265,16 @@ impl App {
                 .collect();
             images.slots.retain(|path, slot| {
                 if !visible.contains(path)
+                    && !draft.contains(path)
                     && let ImageSlot::Ready { pixels, .. } = slot
                 {
                     pixels.clear();
                 }
-                cached.contains(path)
+                cached.contains(path) || draft.contains(path)
             });
         }
         let mut jobs = Vec::new();
-        for path in visible {
+        for path in draft.iter().chain(visible) {
             if images.pending.len() >= 2 {
                 break;
             }

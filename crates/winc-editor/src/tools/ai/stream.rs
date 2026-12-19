@@ -171,6 +171,12 @@ pub fn stream_tools_observed(
         stream.items = stream.blocks.finish()?;
     }
     let calls = stream.calls.finish();
+    if endpoint.protocol == AiProtocol::ChatCompletions
+        && !calls.is_empty()
+        && let Some(data) = stream.reasoning.take()
+    {
+        stream.items = vec![replay::encode(endpoint, &data)];
+    }
     let text = without_thinking(&stream.text).trim().to_owned();
     if text.is_empty() && calls.is_empty() {
         return Err(AiError::Empty);
@@ -193,6 +199,7 @@ pub(super) struct ReplyStream {
     text: String,
     pub(super) calls: Calls,
     pub(super) items: Vec<String>,
+    reasoning: Option<String>,
     pub(super) error: Option<String>,
     pub(super) interactions: interactions::Stream,
     pub(super) blocks: messages::Blocks,
@@ -280,6 +287,18 @@ impl ReplyStream {
             }
             match protocol {
                 AiProtocol::ChatCompletions => {
+                    if let Some(fragment) = json
+                        .get("choices")
+                        .and_then(Json::as_array)
+                        .and_then(|parts| parts.first())
+                        .and_then(|part| part.get("delta"))
+                        .and_then(|delta| delta.get("reasoning_content"))
+                        .and_then(Json::as_str)
+                    {
+                        self.reasoning
+                            .get_or_insert_with(String::new)
+                            .push_str(fragment);
+                    }
                     let reason = json
                         .get("choices")
                         .and_then(Json::as_array)
@@ -410,4 +429,21 @@ fn progress_exposes_only_phase_changes_for_streamed_tools() {
         }
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [expected]);
     }
+}
+
+#[test]
+fn fragmented_private_tool_continuation_does_not_emit_text() {
+    let mut stream = ReplyStream::default();
+    for fragment in ["wire", "片段"] {
+        let event = format!(
+            "data: {{\"choices\":[{{\"delta\":{{\"reasoning_content\":\"{fragment}\"}}}}]}}\n\n"
+        );
+        for byte in event.as_bytes() {
+            stream.feed(AiProtocol::ChatCompletions, &[*byte], &|_| {
+                panic!("private data leaked")
+            });
+        }
+    }
+    assert_eq!(stream.reasoning.as_deref(), Some("wire片段"));
+    assert!(stream.text.is_empty());
 }

@@ -63,6 +63,7 @@ pub(crate) enum HistoryAction {
     Link(Arc<str>),
     Image(std::path::PathBuf),
     SentImage(usize, usize),
+    RemoveDraftImage(usize),
     SentImageSource(usize, usize),
     Media(usize, usize),
 }

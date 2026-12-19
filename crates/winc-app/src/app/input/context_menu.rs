@@ -442,6 +442,7 @@ pub enum MenuCommand {
     AiProjectProvider(usize),
     /// 设置中「选择模型」菜单的一项，参数是模型序号。
     AiModelPick(usize),
+    AiRole(&'static str, usize),
     /// 设置中「思考级别」菜单的一项，参数是
     /// [`ThinkingLevel::ALL`](winc_config::ThinkingLevel::ALL) 的序号。
     AiThinking(winc_config::ThinkingLevel),

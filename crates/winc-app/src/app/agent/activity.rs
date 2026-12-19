@@ -89,7 +89,8 @@ impl Activity {
 
     pub(crate) fn verb(&self) -> &str {
         match self.call.name.as_str() {
-            "read_file" => t!("agent-read"),
+            "read_file" | super::visual::IMAGE => t!("agent-read"),
+            super::visual::PAGE => t!("agent-visual-preview"),
             "write_file" | "edit_file" | "apply_patch" => t!("agent-edit"),
             "list_files" => t!("agent-list"),
             "search_files" => t!("agent-search"),
@@ -225,7 +226,10 @@ impl Activity {
             };
         }
         match self.call.name.as_str() {
-            "read_file" | super::review::READ_SOURCE => StepKind::Read,
+            "read_file"
+            | super::review::READ_SOURCE
+            | super::visual::IMAGE
+            | super::visual::PAGE => StepKind::Read,
             "list_files" => StepKind::List,
             "search_files" | "inspect_symbol" => StepKind::Search,
             "write_file" | "edit_file" | "apply_patch" => StepKind::Edit,

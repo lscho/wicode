@@ -74,8 +74,10 @@ pub(super) fn close_pending(messages: &mut Vec<ChatMessage>) {
     }
 }
 
+pub(super) const IMAGE_TOKENS: usize = 1024;
+
 pub(super) fn cost(message: &ChatMessage) -> usize {
-    message.images.len() * 1024
+    message.images.len() * IMAGE_TOKENS
         + estimate_tokens(&message.content)
         + message
             .calls
@@ -142,6 +144,14 @@ impl Budget {
     }
 }
 
+pub(super) fn user_intent(message: &ChatMessage) -> bool {
+    message.role == "user"
+        && message.tool_call_id.is_none()
+        && message.content != job::completion::RESUME
+        && message.content != job::completion::RECHECK
+        && !visual::is_result(message)
+}
+
 /// Keep the latest user instruction and the complete most recent call/result
 /// group. An instruction or tool result that cannot fit gets an explicit error.
 pub(super) fn compact(
@@ -154,7 +164,7 @@ pub(super) fn compact(
     let mut groups = Vec::new();
     let mut start = 0;
     for (i, m) in all.iter().enumerate().skip(1) {
-        if m.role != "tool" && m.tool_call_id.is_none() {
+        if m.role != "tool" && m.tool_call_id.is_none() && !visual::is_result(m) {
             groups.push(&all[start..i]);
             start = i;
         }
@@ -168,9 +178,7 @@ pub(super) fn compact(
     {
         return Ok(messages.to_vec());
     }
-    let intent = groups
-        .iter()
-        .rposition(|g| g[0].role == "user" && g[0].tool_call_id.is_none());
+    let intent = groups.iter().rposition(|g| user_intent(&g[0]));
     let mut used = system_tokens;
     let mut count = 0;
     let mut kept = vec![false; groups.len()];
@@ -210,10 +218,7 @@ pub(super) fn compact(
     let mut request = vec![system.clone()];
     if !omitted.is_empty() && summary_tokens >= 16 {
         let mut summary = String::from("Earlier conversation (condensed):\n");
-        if let Some(user) = omitted
-            .iter()
-            .rfind(|m| m.role == "user" && m.tool_call_id.is_none())
-        {
+        if let Some(user) = omitted.iter().rfind(|m| user_intent(m)) {
             summary.push_str(&format!("User request: {}\n", excerpt(&user.content, 1100)));
         }
         for m in &omitted[omitted.len().saturating_sub(8)..] {
@@ -234,7 +239,16 @@ pub(super) fn compact(
         if estimate_tokens(&summary) + 4 > summary_tokens {
             summary = excerpt(&summary, summary_tokens.saturating_sub(5));
         }
-        request.push(ChatMessage::new("user", summary));
+        let mut handoff = ChatMessage::new("user", summary);
+        let room = budget.tokens.saturating_sub(used + cost(&handoff));
+        if !groups
+            .iter()
+            .zip(&kept)
+            .any(|(g, k)| *k && g.iter().any(|m| !m.images.is_empty()))
+        {
+            compaction::carry_images(&mut handoff, omitted.iter().rev().copied(), room);
+        }
+        request.push(handoff);
     }
     for (group, keep) in groups.into_iter().zip(kept) {
         if keep {

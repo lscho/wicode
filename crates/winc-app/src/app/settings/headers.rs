@@ -28,6 +28,20 @@ impl App {
         };
         let service = self.ai_settings_service();
         let models = provider.map_or_else(Vec::new, |_| service.models());
+        let mut roles = Vec::new();
+        if !models.is_empty()
+            && let Some(provider) = service.provider
+        {
+            let builtins = crate::app::agent::delegation::BUILTIN_ROLES;
+            roles.extend(builtins);
+            roles.extend(
+                provider
+                    .agent_roles
+                    .keys()
+                    .map(|s| kept(s))
+                    .filter(|s| !builtins.contains(s)),
+            );
+        }
         let model = self
             .settings
             .ai_model
@@ -57,6 +71,7 @@ impl App {
         self.settings.listed.ai_provider = provider;
         self.settings.listed.ai_draft = draft;
         self.settings.listed.ai_models = models;
+        self.settings.listed.ai_roles = roles;
         self.settings.listed.ai_model = model;
         self.settings.listed.ai_legacy = legacy;
         self.settings.listed.ai_headers = names;
@@ -103,8 +118,7 @@ impl App {
         if &headers != self.ai_settings_service().headers() {
             if let Some(provider) = self.ai_settings_provider_mut() {
                 provider.headers = headers;
-                provider.reported_windows.clear();
-                provider.reported_thinking.clear();
+                provider.clear_reported_capabilities();
             } else {
                 self.config.ai_headers = headers;
             }

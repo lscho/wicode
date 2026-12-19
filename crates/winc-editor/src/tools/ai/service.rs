@@ -20,6 +20,7 @@ pub fn service_endpoint_for(service: AiService<'_>) -> Endpoint {
         .trim_end_matches('/');
     Endpoint {
         protocol,
+        provider_name: service.provider.map(|p| p.name.clone()),
         base_url: if url.contains("://") {
             url.to_owned()
         } else {
@@ -62,6 +63,8 @@ pub struct ModelInfo {
     pub id: String,
     /// Token limit when supplied in the model listing.
     pub context_window: Option<u32>,
+    /// Explicit image input capability, if advertised.
+    pub vision: Option<bool>,
     /// Thinking controls reported by the service, where available.
     pub thinking: Option<ModelThinking>,
 }
@@ -106,9 +109,11 @@ pub fn fetch_endpoint_catalog(
             let saved = models.entry(model.id.clone()).or_insert_with(|| ModelInfo {
                 id: model.id,
                 context_window: None,
+                vision: None,
                 thinking: None,
             });
             saved.context_window = model.context_window.or(saved.context_window);
+            saved.vision = model.vision.or(saved.vision);
             saved.thinking = model.thinking.or_else(|| saved.thinking.take());
         }
         let cursor = if let Some(token) = reply
@@ -203,6 +208,30 @@ fn catalog_page(
     reply.ok_or(AiError::Send(SendError::Invalid))
 }
 
+fn advertised_vision(item: &Json) -> Option<bool> {
+    let explicit = item
+        .get("supports_vision")
+        .or_else(|| item.get("capabilities")?.get("vision"))
+        .and_then(Json::as_bool);
+    if explicit.is_some() {
+        return explicit;
+    }
+    let items = item
+        .get("input_modalities")
+        .or_else(|| item.get("architecture")?.get("input_modalities"))
+        .or_else(|| item.get("inputModalities"))?
+        .as_array()?;
+    if items.is_empty() || !items.iter().all(|part| part.as_str().is_some()) {
+        return None;
+    }
+    Some(
+        items
+            .iter()
+            .filter_map(Json::as_str)
+            .any(|s| s.eq_ignore_ascii_case("image")),
+    )
+}
+
 fn catalog(protocol: AiProtocol, reply: &Json) -> Vec<ModelInfo> {
     let mut models = Vec::new();
     for (list, key) in [("data", "id"), ("models", "name")] {
@@ -235,6 +264,7 @@ fn catalog(protocol: AiProtocol, reply: &Json) -> Vec<ModelInfo> {
             models.push(ModelInfo {
                 id: id.to_owned(),
                 context_window: advertised_window(item),
+                vision: advertised_vision(item),
                 thinking: advertised_thinking(protocol, item),
             });
         }
@@ -543,4 +573,21 @@ fn catalog_distinguishes_missing_disabled_and_protocol_specific_thinking() {
         .kind,
         ThinkingKind::Level
     );
+}
+
+#[test]
+fn image_input_is_detected_only_from_explicit_capabilities() {
+    for (json, expect) in [
+        (r#"{"input_modalities":["text"]}"#, Some(false)),
+        (
+            r#"{"architecture":{"input_modalities":["text","image"]}}"#,
+            Some(true),
+        ),
+        (r#"{"capabilities":{"vision":false}}"#, Some(false)),
+        (r#"{"inputModalities":["TEXT","IMAGE"]}"#, Some(true)),
+        (r#"{"input_modalities":[]}"#, None),
+        (r#"{"output_modalities":["image"]}"#, None),
+    ] {
+        assert_eq!(advertised_vision(&Json::parse(json).unwrap()), expect);
+    }
 }

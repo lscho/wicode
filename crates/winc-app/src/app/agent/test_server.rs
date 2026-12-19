@@ -1,4 +1,5 @@
 //! Loopback model shared by the built-in and native runtime integration tests.
+use super::Json;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
@@ -73,4 +74,44 @@ pub(super) fn serve_requests(
         });
         std::thread::sleep(Duration::from_millis(3));
     }
+}
+
+pub(super) fn send(conn: &mut TcpStream, delta: &Json, tokens: usize, finished: bool) {
+    let mut data = format!(
+        "data: {{\"choices\":[{{\"delta\":{}}}]}}\n\ndata: {{\"choices\":[],\"usage\":{{\"total_tokens\":{tokens}}}}}\n\n",
+        delta.compact(),
+    );
+    if finished {
+        data.push_str("data: [DONE]\n\n");
+    }
+    write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len()).unwrap();
+}
+
+pub(super) fn answer(text: &str) -> Json {
+    Json::object([("content", Json::String(text.into()))])
+}
+
+pub(super) fn calls(calls: &[(&str, &str, &str)]) -> Json {
+    Json::object([(
+        "tool_calls",
+        Json::Array(
+            calls
+                .iter()
+                .enumerate()
+                .map(|(index, (id, name, args))| {
+                    Json::object([
+                        ("id", Json::String((*id).into())),
+                        ("index", Json::Number(index as f64)),
+                        (
+                            "function",
+                            Json::object([
+                                ("name", Json::String((*name).into())),
+                                ("arguments", Json::String((*args).into())),
+                            ]),
+                        ),
+                    ])
+                })
+                .collect(),
+        ),
+    )])
 }

@@ -122,6 +122,7 @@ impl HistoryAction {
             Self::Link(url) => url.chars().take(240).collect(),
             Self::Image(path) => path.to_string_lossy().into_owned(),
             Self::SentImage(..) => t!("agent-sent-image-open").to_owned(),
+            Self::RemoveDraftImage(_) => t!("agent-image-remove").to_owned(),
             Self::SentImageSource(row, index) => {
                 let image = app
                     .agent

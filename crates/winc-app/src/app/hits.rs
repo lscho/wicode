@@ -74,6 +74,7 @@ pub(crate) struct SearchPreview {
 pub(crate) struct AgentHits {
     pub(crate) session: Option<String>,
     pub(crate) approval_ticket: Option<u64>,
+    pub(crate) composer: Rect,
     pub(crate) field: Rect,
     pub(crate) list: Rect,
     pub(crate) waiting: Option<Rect>,
@@ -94,6 +95,7 @@ impl AgentHits {
     pub(crate) fn clear(&mut self) {
         self.session = None;
         self.approval_ticket = None;
+        self.composer = Rect::default();
         self.field = Rect::default();
         self.list = Rect::default();
         self.waiting = None;

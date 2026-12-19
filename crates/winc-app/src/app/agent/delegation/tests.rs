@@ -1,7 +1,7 @@
+use super::super::test_server::{answer, calls, send};
 use super::*;
 use crate::app::snapshot::{blank_app, click, paint, shoot_if_asked};
 use crate::layout::agent::HistoryAction;
-use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 
 fn configured(address: SocketAddr) -> winc_config::Config {
@@ -40,46 +40,6 @@ fn child_task(messages: &[Json]) -> Option<&str> {
                 .find(|message| role(message) == "user")
                 .map_or("", payload)
         })
-}
-
-fn send(conn: &mut TcpStream, delta: &Json, tokens: usize, finished: bool) {
-    let mut data = format!(
-        "data: {{\"choices\":[{{\"delta\":{}}}]}}\n\ndata: {{\"choices\":[],\"usage\":{{\"total_tokens\":{tokens}}}}}\n\n",
-        delta.compact(),
-    );
-    if finished {
-        data.push_str("data: [DONE]\n\n");
-    }
-    write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len()).unwrap();
-}
-
-fn answer(text: &str) -> Json {
-    Json::object([("content", Json::String(text.into()))])
-}
-
-fn calls(calls: &[(&str, &str, &str)]) -> Json {
-    Json::object([(
-        "tool_calls",
-        Json::Array(
-            calls
-                .iter()
-                .enumerate()
-                .map(|(index, (id, name, args))| {
-                    Json::object([
-                        ("id", Json::String((*id).into())),
-                        ("index", Json::Number(index as f64)),
-                        (
-                            "function",
-                            Json::object([
-                                ("name", Json::String((*name).into())),
-                                ("arguments", Json::String((*args).into())),
-                            ]),
-                        ),
-                    ])
-                })
-                .collect(),
-        ),
-    )])
 }
 
 #[cfg(target_os = "macos")]
@@ -970,6 +930,10 @@ fn automatic_collection_delivers_child_evidence_before_a_parent_finishes() {
             let messages = data.get("messages").unwrap().as_array().unwrap();
             if child_task(messages).is_some() {
                 send(conn, &answer("Independent evidence is ready."), 10, true);
+                assert_eq!(
+                    data.get("model").and_then(Json::as_str),
+                    Some("investigator")
+                );
                 return;
             }
             match parent {
@@ -978,7 +942,7 @@ fn automatic_collection_delivers_child_evidence_before_a_parent_finishes() {
                     &calls(&[(
                         "delegate",
                         SPAWN,
-                        r#"{"task":"Check the service contract"}"#,
+                        r#"{"task":"Check the service contract","role":"explore"}"#,
                     )]),
                     10,
                     true,
@@ -1003,6 +967,18 @@ fn automatic_collection_delivers_child_evidence_before_a_parent_finishes() {
         parent
     });
     let mut app = open(&root, state.path(), address);
+    let mut provider = winc_config::AiProvider::new(
+        "team".into(),
+        winc_config::AiProtocol::ChatCompletions,
+        format!("http://{address}/v1"),
+    );
+    provider.model = Some("parent".into());
+    provider.models = vec!["parent".into(), "investigator".into()];
+    provider
+        .agent_roles
+        .insert("default".into(), "investigator".into());
+    app.config.ai_providers = vec![provider];
+    app.config.ai_provider = Some("team".into());
     app.agent
         .chat
         .input

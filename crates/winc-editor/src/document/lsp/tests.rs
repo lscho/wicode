@@ -178,3 +178,25 @@ fn servers_sync_and_publish_diagnostics_independently() {
     doc.detach_lsp(SERVER);
     assert!(!doc.lsp_attached());
 }
+
+#[test]
+fn a_diagnostic_query_excludes_markers_from_previous_revisions() {
+    let mut doc = document("hello");
+    doc.attach_lsp(SERVER, PositionEncoding::Utf16, SyncKind::Incremental)
+        .unwrap();
+    assert!(doc.current_lsp_diagnostics().is_none());
+    assert!(doc.set_lsp_diagnostics(SERVER, doc.revision, vec![item(0, 0, 0, 2, "old")]));
+    assert_eq!(doc.current_lsp_diagnostics().unwrap().count(), 1);
+    doc.selection = Selection::point(5);
+    doc.execute(Command::Insert("!".into()), 10, 4);
+    assert!(doc.current_lsp_diagnostics().is_none());
+    assert!(doc.set_pulled_diagnostics(SERVER, doc.revision, None, vec![item(0, 2, 0, 3, "new")]));
+    let found = doc
+        .current_lsp_diagnostics()
+        .unwrap()
+        .map(|(_, d)| d.message.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(found, ["new"]);
+    doc.detach_lsp(SERVER);
+    assert!(doc.current_lsp_diagnostics().is_none());
+}

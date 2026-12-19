@@ -401,6 +401,23 @@ impl AgentProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        Self::start(command, cancel)
+    }
+
+    /// Run a file-producing helper with no inherited streams or undrained pipes.
+    ///
+    /// # Errors
+    /// Returns an error on spawn failure or cancellation.
+    pub fn spawn_quiet(command: &mut Command, cancel: &Cancel) -> std::io::Result<Self> {
+        use std::process::Stdio;
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        Self::start(command, cancel)
+    }
+
+    fn start(command: &mut Command, cancel: &Cancel) -> std::io::Result<Self> {
         let (child, registration) = process::group::spawn(command, cancel)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         Ok(Self {

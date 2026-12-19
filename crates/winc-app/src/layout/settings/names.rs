@@ -195,6 +195,7 @@ impl Setting {
             | S::AiFetchModels
             | S::AiModelAdd
             | S::AiModelPick
+            | S::AiRole(_)
             | S::AiModelItem(_)
             | S::AiModelContext
             | S::AiModelDelete
@@ -510,6 +511,14 @@ impl Setting {
             Setting::AiFetchModels => t!("settings-ai-fetch-models"),
             Setting::AiModelAdd => t!("settings-ai-model-add"),
             Setting::AiModelPick => t!("settings-ai-model-pick"),
+            Setting::AiRole(role) => match role {
+                "default" => t!("settings-ai-role-default"),
+                "explore" => t!("settings-ai-role-explore"),
+                "plan" => t!("settings-ai-role-plan"),
+                "implement" => t!("settings-ai-role-implement"),
+                "review" => t!("settings-ai-role-review"),
+                custom => custom,
+            },
             Setting::AiModelItem(_) => t!("settings-ai-model"),
             Setting::AiModelContext => t!("settings-ai-model-context"),
             Setting::AiModelDelete => t!("settings-ai-model-delete"),

@@ -58,6 +58,7 @@ pub(crate) use tasks::AgentTask;
 pub use tasks::TaskTarget;
 mod transcript;
 mod undo;
+mod visual;
 pub(crate) use undo::changed_file_count;
 mod web_search;
 mod worktree;
@@ -242,12 +243,14 @@ pub(crate) fn visible_text(text: &str, streaming: bool) -> String {
 #[derive(Debug, Clone)]
 pub(crate) enum AgentEvent {
     SymbolQuery(symbols::Query),
+    DiagnosticsQuery(symbols::DiagnosticsQuery),
     Delta(String),
     ModelActivity(ai::ModelActivity),
     ReviewingCommand(bool),
     Answer(ChatMessage),
     FinalAnswer(ChatMessage),
     AwaitingChildren(ChatMessage),
+    Rechecking(ChatMessage),
     Started(ai::ToolCall),
     McpStarted(ai::ToolCall, McpToolLabel),
     McpMedia(String, mcp::media::Media),
@@ -391,6 +394,7 @@ pub(crate) struct AgentChat {
     pub(crate) layout: crate::layout::agent::HistoryLayout,
     /// 底部输入框。
     pub(crate) input: TextField,
+    pub(crate) draft_images: Vec<images::SentImage>,
     reply_draft: Option<TextField>,
     /// 消息列表的滚动位置（逻辑像素）。
     pub(crate) scroll: f32,
@@ -502,6 +506,7 @@ impl Default for AgentChat {
             scroll_max: 0.0,
             layout: Default::default(),
             input: TextField::multiline(),
+            draft_images: Vec::new(),
             reply_draft: None,
             scroll: 0.0,
             running: None,
@@ -816,10 +821,7 @@ fn execute(
     emit: &impl Fn(AgentEvent),
 ) -> Execution {
     let args = ToolArgs::parse(call);
-    let guidance = match args.string("path") {
-        Some(path) => files.new_guidance(&files::relative(&path)?),
-        None => String::new(),
-    };
+    let guidance = tool_guidance(files, &args)?;
     if !guidance.is_empty() && matches!(call.name.as_str(), "write_file" | "edit_file") {
         return Ok(Some((
             format!(
@@ -828,60 +830,23 @@ fn execute(
             None,
         )));
     }
-    let edit = matches!(call.name.as_str(), "write_file" | "edit_file")
-        .then(|| files.prepare(call))
-        .transpose()?;
-    let decision = approval_request(call, edit.clone())
-        .map(ask)
-        .unwrap_or(Decision::Allow);
-    if cancel.is_cancelled() && !matches!(decision, Decision::Buffer(..)) {
+    if matches!(call.name.as_str(), "write_file" | "edit_file") {
+        let edit = files.prepare(call)?;
+        return apply_edit(files, call, edit, cancel, ask);
+    }
+    if cancel.is_cancelled() {
         return Err("Cancelled".into());
     }
-    match decision {
-        Decision::Deny => return Ok(None),
-        Decision::Error(e) => return Err(e),
-        _ => {}
-    }
-    if let Some(edit) = edit {
-        let mut change = edit.change.clone();
-        let text = if let Decision::Buffer(id, rev) = decision {
-            files.buffers.insert(
-                files.root.join(&edit.change.path),
-                (id, rev, ropey::Rope::from_str(&edit.change.after)),
-            );
-            "Applied in the editor buffer. Changes are unsaved."
-        } else {
-            if let Some(disk) = files.commit_recorded(&edit, files.store.as_ref())? {
-                change = disk.into_change();
-            }
-            "Saved to disk."
-        };
-        return Ok(Some((text.to_owned(), Some(change))));
+    if let Some(request) = approval_request(call, None) {
+        match ask(request) {
+            Decision::Allow => {}
+            Decision::Error(error) => return Err(error),
+            _ => return Ok(None),
+        }
     }
     let result = match call.name.as_str() {
-        "read_file" => {
-            let rel = args.string("path").ok_or("Missing path")?;
-            let text = files.read(&rel)?;
-            let offset = args.number("offset", 0, 1_000_000);
-            let limit = args.number("limit", 400, 4000);
-            let mut out = String::new();
-            for (n, line) in text.lines().enumerate().skip(offset).take(limit) {
-                use std::fmt::Write;
-                let _ = writeln!(out, "{}: {}", n + 1, line);
-                if out.len() >= FILE_LIMIT {
-                    break;
-                }
-            }
-            out
-        }
-        "list_files" => files.walk(&args.string("path").unwrap_or_default(), None, 1000, cancel)?,
+        name if files::is_read(name) => files::page(files, call, cancel)?,
         "inspect_symbol" => symbols::inspect(files, &args, cancel, emit)?,
-        "search_files" => files.walk(
-            &args.string("path").unwrap_or_default(),
-            Some(&args.string("query").ok_or("Missing query")?),
-            args.number("limit", 50, 200),
-            cancel,
-        )?,
         "run_command" => {
             let command = args.string("command").ok_or("Missing command")?;
             let cwd = safe_path(&files.root, &args.string("cwd").unwrap_or_default())?;
@@ -920,14 +885,60 @@ fn execute(
         }
         _ => return Err(format!("Unknown tool: {}", call.name)),
     };
-    Ok(Some((
-        if guidance.is_empty() {
-            result
-        } else {
-            format!("{result}\n\n{guidance}")
-        },
-        None,
-    )))
+    Ok(Some((guided(result, guidance), None)))
+}
+
+fn apply_edit(
+    files: &mut Files,
+    call: &ai::ToolCall,
+    edit: Arc<Edit>,
+    cancel: &Cancel,
+    ask: &impl Fn(ApprovalRequest) -> Decision,
+) -> Execution {
+    if cancel.is_cancelled() {
+        return Err("Cancelled".into());
+    }
+    let decision = ask(approval_request(call, Some(edit.clone())).expect("prepared edit"));
+    if cancel.is_cancelled() && !matches!(decision, Decision::Buffer(..)) {
+        return Err("Cancelled".into());
+    }
+    match decision {
+        Decision::Allow | Decision::Buffer(..) => {}
+        Decision::Error(e) => return Err(e),
+        _ => return Ok(None),
+    }
+
+    let mut change = edit.change.clone();
+    let text = if let Decision::Buffer(id, rev) = decision {
+        files.buffers.insert(
+            files.root.join(&edit.change.path),
+            (id, rev, ropey::Rope::from_str(&edit.change.after)),
+        );
+        "Applied in the editor buffer. Changes are unsaved."
+    } else {
+        if let Some(disk) = files.commit_recorded(&edit, files.store.as_ref())? {
+            change = disk.into_change();
+        }
+        "Saved to disk."
+    };
+    files.observe(&files::relative(&edit.change.path)?, &edit.change.after);
+    let note = files::diagnostics(&edit.change);
+    Ok(Some((format!("{text}{note}"), Some(change))))
+}
+
+fn tool_guidance(files: &mut Files, args: &ToolArgs) -> Result<String, String> {
+    Ok(match args.string("path") {
+        Some(path) => files.new_guidance(&files::relative(&path)?),
+        None => String::new(),
+    })
+}
+
+fn guided(result: String, guidance: String) -> String {
+    if guidance.is_empty() {
+        result
+    } else {
+        truncate(&format!("{guidance}\n\n{result}"))
+    }
 }
 
 /// 截断工具结果，避免把过多内容发送给模型。

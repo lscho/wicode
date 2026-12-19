@@ -22,7 +22,9 @@ pub(super) fn rows(app: &App, usage: ContextUsage) -> [(&'static str, String); 6
     } else {
         t!("agent-context-input-budget")
     };
-    let measured = app.agent.chat.usage.is_some() && app.agent.chat.input.text().is_empty();
+    let measured = app.agent.chat.usage.is_some()
+        && app.agent.chat.input.text().is_empty()
+        && app.agent.chat.draft_images.is_empty();
     let used = if measured {
         t!("agent-context-reported")
     } else {

@@ -229,6 +229,14 @@ fn effect_key(call: &ai::ToolCall) -> Option<Json> {
         }
         web_search::TOOL => (String::new(), &["binding", "query"]),
         "write_file" => (args.string("path")?, &["content"]),
+        "edit_file" if args.0.get("edits").is_some() => {
+            let path = files::relative(&args.string("path")?).ok()?;
+            return Some(Json::Array(vec![
+                Json::String(call.name.clone()),
+                Json::String(path.to_str()?.into()),
+                args.0.get("edits")?.clone(),
+            ]));
+        }
         "edit_file" => (args.string("path")?, &["old_text", "new_text"]),
         _ => return None,
     };

@@ -1,6 +1,10 @@
 //! File capabilities, editor snapshots, and optimistic writes bound to the reviewed content.
 use super::*;
+mod edits;
+mod pages;
 use cap_std::fs::{Dir, OpenOptions};
+pub(super) use edits::diagnostics;
+pub(super) use pages::{is_read, page};
 use ropey::Rope;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -41,6 +45,7 @@ pub(crate) enum Decision {
 pub(super) struct Files {
     pub(super) root: PathBuf,
     dir: Dir,
+    observed: Mutex<BTreeMap<PathBuf, [u8; 32]>>,
     instructions: BTreeMap<PathBuf, String>,
     pub(super) buffers: Buffers,
     pub(super) store: Option<checkpoint::Store>,
@@ -112,6 +117,7 @@ impl Files {
             buffers,
             store: None,
             instructions: Default::default(),
+            observed: Default::default(),
         })
     }
 
@@ -131,6 +137,10 @@ impl Files {
             }
         }
         rules.join("\n\n")
+    }
+
+    pub(super) fn visual_bytes(&self, rel: &Path) -> Result<Vec<u8>, String> {
+        read_limited(&self.dir, rel, 8 << 20).map_err(|e| e.to_string())
     }
 
     pub(super) fn image_bytes(&self, rel: &Path) -> Result<Vec<u8>, String> {
@@ -187,14 +197,9 @@ impl Files {
                 Err(e) => return Err(e.to_string()),
             }
         };
+        self.check_observation(&path, before.as_deref())?;
         let mut after = if call.name == "edit_file" {
-            let old = args.string("old_text").ok_or("Missing old_text")?;
-            let new = args.string("new_text").ok_or("Missing new_text")?;
-            let text = before.as_ref().ok_or("File does not exist")?;
-            if old.is_empty() || text.matches(&old).count() != 1 {
-                return Err("old_text must match exactly once".into());
-            }
-            text.replacen(&old, &new, 1)
+            edits::replace(before.as_deref().ok_or("File does not exist")?, &args)?
         } else {
             args.string("content").ok_or("Missing content")?
         };
@@ -207,6 +212,9 @@ impl Files {
             && !after.contains("\r\n")
         {
             after = after.replace('\n', "\r\n");
+        }
+        if after.len() > MAX_TEXT {
+            return Err("Proposed change exceeds the text limit".into());
         }
         Ok(Arc::new(Edit {
             workspace: self.root.clone(),
@@ -362,70 +370,6 @@ impl Files {
             return Err(t!("agent-undo-conflict").to_owned());
         }
         dir.remove_file(name).map_err(|e| e.to_string())
-    }
-
-    pub(super) fn walk(
-        &self,
-        from: &str,
-        query: Option<&str>,
-        limit: usize,
-        cancel: &Cancel,
-    ) -> Result<String, String> {
-        use std::fmt::Write;
-        let path = relative(from)?;
-        let resolved = self.dir.canonicalize(&path).map_err(|e| e.to_string())?;
-        let dir = self.root.join(resolved);
-        let mut builder = winc_search::walker(&dir);
-        builder.sort_by_file_name(|a, b| a.cmp(b));
-        let mut result = String::new();
-        let mut count = 0;
-        for entry in builder.build().filter_map(Result::ok) {
-            if cancel.is_cancelled() {
-                return Err("Cancelled".into());
-            }
-            if count >= limit || result.len() >= FILE_LIMIT {
-                break;
-            }
-            let Some(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
-                continue;
-            }
-            let Ok(relative) = entry.path().strip_prefix(&self.root) else {
-                continue;
-            };
-            if relative.as_os_str().is_empty() {
-                continue;
-            }
-            let rel = relative.to_string_lossy();
-            if let Some(query) = query {
-                if !kind.is_file() {
-                    continue;
-                }
-                let Ok(text) = self.read(&rel) else { continue };
-                for (i, line) in text
-                    .lines()
-                    .enumerate()
-                    .filter(|(_, line)| line.contains(query))
-                {
-                    let _ = writeln!(
-                        result,
-                        "{rel}:{}: {}",
-                        i + 1,
-                        line.chars().take(1000).collect::<String>()
-                    );
-                    count += 1;
-                    if count == limit || result.len() >= FILE_LIMIT {
-                        break;
-                    }
-                }
-            } else {
-                let _ = writeln!(result, "{rel}{}", if kind.is_dir() { "/" } else { "" });
-                count += 1;
-            }
-        }
-        Ok(result)
     }
 }
 

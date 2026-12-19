@@ -81,6 +81,9 @@ pub(super) fn inspect(
     cancel: &Cancel,
     emit: &impl Fn(AgentEvent),
 ) -> Result<String, String> {
+    if args.string("operation").as_deref() == Some("diagnostics") {
+        return diagnostics(files, args, cancel, emit);
+    }
     let operation = match args.string("operation").as_deref() {
         Some("outline") => Operation::Outline,
         Some("definition") => Operation::Definition,
@@ -89,7 +92,7 @@ pub(super) fn inspect(
         Some("outgoing_calls") => Operation::Hierarchy(HierarchyDirection::OutgoingCalls),
         Some("supertypes") => Operation::Hierarchy(HierarchyDirection::Supertypes),
         Some("subtypes") => Operation::Hierarchy(HierarchyDirection::Subtypes),
-        _ => return Err("Expected outline, definition, references, incoming_calls, outgoing_calls, supertypes or subtypes".into()),
+        _ => return Err("Expected outline, definition, references, diagnostics, incoming_calls, outgoing_calls, supertypes or subtypes".into()),
     };
     let path = files::relative(&args.string("path").ok_or("Missing path")?)?;
     let text = Rope::from_str(&files.read(path.to_str().ok_or("Invalid path")?)?);
@@ -163,6 +166,96 @@ pub(super) fn inspect(
         )?;
     }
     Ok(found.finish("syntax"))
+}
+
+type DiagnosticReport = Result<Option<Vec<(usize, String)>>, String>;
+
+/// Only the editor thread can read the live diagnostics index.
+#[derive(Clone, Debug)]
+pub(crate) struct DiagnosticsQuery {
+    doc: DocumentId,
+    path: PathBuf,
+    revision: u64,
+    limit: usize,
+    reply: mpsc::Sender<DiagnosticReport>,
+}
+
+impl DiagnosticsQuery {
+    pub(super) fn answer(self, app: &App) {
+        let out = (|| {
+            let doc = app
+                .editor
+                .document(self.doc)
+                .filter(|d| d.path.as_ref() == Some(&self.path) && d.revision == self.revision)
+                .ok_or("Document changed or closed. Inspect the new revision first.")?;
+            if !doc.lsp_attached() {
+                return Err("No language server attached to this document.".to_owned());
+            }
+            Ok(doc.current_lsp_diagnostics().map(|items| {
+                items
+                    .take(self.limit + 1)
+                    .map(|(range, item)| {
+                        let msg = item.message.chars().take(180).collect::<String>();
+                        let detail = item
+                            .severity
+                            .map_or_else(|| msg.clone(), |s| format!("{s:?}: {msg}"));
+                        (range.start, detail)
+                    })
+                    .collect()
+            }))
+        })();
+        let _ = self.reply.send(out);
+    }
+}
+
+fn diagnostics(
+    files: &Files,
+    args: &ToolArgs,
+    cancel: &Cancel,
+    emit: &impl Fn(AgentEvent),
+) -> Result<String, String> {
+    let path = files::relative(&args.string("path").ok_or("Missing path")?)?;
+    let abs = files.root.join(&path);
+    let (doc, revision, text) = files
+        .buffers
+        .get(&abs)
+        .filter(|_| files.buffer_allowed(&path))
+        .ok_or("Diagnostics require an open workspace file in the editor.")?;
+    let limit = args.number("limit", 40, 100).max(1);
+    let mut found = Locations {
+        entries: vec![],
+        limit,
+        bytes: 0,
+        more: false,
+    };
+    let deadline = std::time::Instant::now() + Duration::from_millis(850);
+    while std::time::Instant::now() < deadline && !cancel.is_cancelled() {
+        let (reply, rx) = mpsc::channel();
+        emit(AgentEvent::DiagnosticsQuery(DiagnosticsQuery {
+            doc: *doc,
+            path: abs.clone(),
+            revision: *revision,
+            limit,
+            reply,
+        }));
+        match rx.recv_timeout(Duration::from_millis(120)) {
+            Ok(Ok(Some(items))) => {
+                for (offset, detail) in items {
+                    let offset = offset.min(text.len_chars());
+                    let line = text.char_to_line(offset);
+                    if !found.add(&path, line, offset - text.line_to_char(line), &detail) {
+                        break;
+                    }
+                }
+                return Ok(found.finish("current_editor_diagnostics"));
+            }
+            Ok(Ok(None)) => std::thread::sleep(Duration::from_millis(80)),
+            Ok(Err(error)) => return Err(error),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("Editor unavailable.".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    Err("No diagnostic report for this revision yet. Do not assume a successful check.".into())
 }
 
 fn source_position(

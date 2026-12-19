@@ -165,8 +165,7 @@ impl App {
     pub(in crate::app) fn set_ai_protocol(&mut self, choice: winc_config::AiProtocol) {
         if let Some(p) = self.ai_settings_provider_mut() {
             if p.protocol != choice {
-                p.reported_windows.clear();
-                p.reported_thinking.clear();
+                p.clear_reported_capabilities();
                 p.model_thinking
                     .retain(|_, profile| profile.kind.supports(choice));
             }

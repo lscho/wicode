@@ -60,6 +60,7 @@ pub struct Listed {
     pub ai_provider: Option<&'static str>,
     pub ai_draft: bool,
     pub ai_models: Vec<String>,
+    pub ai_roles: Vec<&'static str>,
     pub ai_model: Option<usize>,
     pub ai_legacy: bool,
     /// 插件为某些语言开启了保存时格式化时「保存时格式化」一行的说明。

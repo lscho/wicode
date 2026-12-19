@@ -125,7 +125,9 @@ impl App {
             .and_then(|service| service.context_window_info());
         ContextUsage {
             messages: self.agent.chat.messages.len(),
-            tokens: used + estimate_tokens(self.agent.chat.input.text()),
+            tokens: used
+                + estimate_tokens(self.agent.chat.input.text())
+                + transcript::IMAGE_TOKENS * self.agent.chat.draft_images.len(),
             limit: limit.map_or(HISTORY_TOKENS, |(tokens, _)| tokens),
             source: limit.map(|(_, source)| source),
         }
@@ -455,6 +457,7 @@ impl App {
             HistoryAction::CopyMessage(row) => self.copy_agent_message(row),
             HistoryAction::Image(path) => self.open_agent_image(&path),
             HistoryAction::Media(row, index) => self.open_agent_media(row, index),
+            HistoryAction::RemoveDraftImage(index) => self.remove_agent_image(index),
             HistoryAction::SentImage(row, index) => self.open_sent_image(row, index),
             HistoryAction::SentImageSource(row, index) => self.open_sent_image_source(row, index),
             HistoryAction::Link(url) => {
@@ -526,6 +529,11 @@ impl App {
             self.answer_agent_approval(true);
             return;
         }
+        let typed = if typed.is_empty() && !self.agent.chat.draft_images.is_empty() {
+            t!("agent-image-prompt").to_owned()
+        } else {
+            typed
+        };
         if typed.is_empty() || self.agent_skill_awaits_task() {
             return;
         }
@@ -557,6 +565,14 @@ impl App {
     ) {
         if let Err(e) = self.check_agent_worktree() {
             self.notify(crate::app::NoticeKind::Warning, e);
+            return;
+        }
+        let attach = consume_input && !retry && !self.agent.chat.draft_images.is_empty();
+        if attach && self.agent.chat.running() {
+            self.notify(
+                crate::app::NoticeKind::Info,
+                t!("agent-image-busy").to_owned(),
+            );
             return;
         }
         let action = match commands::request(&typed) {
@@ -682,6 +698,7 @@ impl App {
         };
         let service = self.agent_service();
         let endpoint = service.and_then(Endpoint::from_service);
+        let accepts_images = service.and_then(winc_config::AiService::accepts_images);
         let child_roles = delegation::configured_roles(service);
         let key_reference = service
             .and_then(|service| service.key_reference())
@@ -835,10 +852,24 @@ impl App {
             format!("{instruction}{input}{feedback}{}", context.text)
         };
         let root = self.agent_root().map(Path::to_path_buf);
+        let attach = attach && !preserve_turn && !management && review.is_none();
+        if accepts_images == Some(false) && !management && review.is_none() {
+            let problem = if self.agent.chat.has_model_images() {
+                Some(t!("agent-image-history-unsupported"))
+            } else if attach || !context.builtin_images.is_empty() {
+                Some(t!("agent-image-unsupported"))
+            } else {
+                None
+            };
+            if let Some(text) = problem {
+                self.notify(crate::app::NoticeKind::Warning, text.to_owned());
+                return;
+            }
+        }
         let (builtin_images, sent_images) = match self
             .agent
             .chat
-            .prepare_builtin_images(context.builtin_images)
+            .prepare_message_images(context.builtin_images, attach)
         {
             Ok(images) => images,
             Err(error) => {
@@ -855,6 +886,9 @@ impl App {
                 self.agent.menu = None;
             }
             self.agent.chat.input.set_text("");
+        }
+        if attach {
+            self.agent.chat.draft_images.clear();
         }
         if !preserve_turn && !management {
             let mut user = ChatMessage::new("user", prompt);
@@ -919,6 +953,9 @@ impl App {
                         | "request_user_input"
                 ) || delegation::is_tool(t.name.as_ref())
             });
+        }
+        if root.is_some() && accepts_images != Some(false) && !scope.read_only() {
+            visual::offer(&mut tools, skill.and_then(|s| s.tools.as_deref()));
         }
         tools.retain(|t| scope.permits_tool(&t.name));
         let mut external = if builtin_mcp.is_some() {
@@ -1103,6 +1140,15 @@ impl App {
     }
 
     pub(crate) fn agent_update(&mut self, id: u64, event: AgentEvent) {
+        if let AgentEvent::DiagnosticsQuery(query) = event {
+            if self
+                .with_agent_turn(id, |chat| chat.running())
+                .unwrap_or(false)
+            {
+                query.answer(self);
+            }
+            return;
+        }
         if let AgentEvent::SymbolQuery(query) = event {
             if self
                 .with_agent_turn(id, |chat| chat.running())

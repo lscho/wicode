@@ -72,6 +72,7 @@ pub enum MenuTarget {
     AiProtocol,
     AiProjectProvider,
     AiModelPick,
+    AiRole(&'static str),
     AiThinking,
     /// 设置页的「日志位置」。
     LogPlacement,

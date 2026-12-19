@@ -231,6 +231,13 @@ pub(super) const AI: &[Field] = &[
                         problems,
                         |value| ModelThinking::parse(value, protocol),
                     ),
+                    reported_vision: read_model_map(
+                        item,
+                        "reportedVision",
+                        &entry,
+                        problems,
+                        |value| value.parse::<bool>().ok(),
+                    ),
                     reported_thinking: read_model_map(
                         item,
                         "reportedThinking",
@@ -292,6 +299,11 @@ pub(super) const AI: &[Field] = &[
                     }
                     if let Some(value) = write_windows(&provider.context_windows) {
                         fields.push(("contextWindows", value));
+                    }
+                    if let Some(value) =
+                        write_model_map(&provider.reported_vision, ToString::to_string)
+                    {
+                        fields.push(("reportedVision", value));
                     }
                     if let Some(value) = write_windows(&provider.reported_windows) {
                         fields.push(("reportedContextWindows", value));

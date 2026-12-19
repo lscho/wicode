@@ -452,6 +452,7 @@ impl App {
             }
             MenuTarget::AiProjectProvider
             | MenuTarget::AiModelPick
+            | MenuTarget::AiRole(_)
             | MenuTarget::AiThinking
             | MenuTarget::AiProtocol => self.run_ai_setting(command),
             MenuTarget::VimKey(c) => {

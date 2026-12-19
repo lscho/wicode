@@ -85,6 +85,9 @@ fn missing() -> String {
     t!("agent-delegation-unknown").to_owned()
 }
 
+pub(in crate::app) const BUILTIN_ROLES: [&str; 5] =
+    ["default", "explore", "plan", "implement", "review"];
+
 pub(super) type RoleModels = BTreeMap<String, Endpoint>;
 
 pub(super) fn configured_roles(service: Option<winc_config::AiService<'_>>) -> RoleModels {
@@ -205,8 +208,18 @@ impl Context {
             && let Json::Object(schema) = &mut tool.schema
             && let Some(Json::Object(properties)) = schema.get_mut("properties")
         {
-            if !saved.roles.is_empty() {
-                let choices = saved.roles.keys().cloned().map(Json::String).collect();
+            {
+                let choices = BUILTIN_ROLES
+                    .into_iter()
+                    .chain(
+                        saved
+                            .roles
+                            .keys()
+                            .map(String::as_str)
+                            .filter(|name| !BUILTIN_ROLES.contains(name)),
+                    )
+                    .map(|name| Json::String(name.to_owned()))
+                    .collect();
                 properties.insert(
                     "role".into(),
                     Json::object([
@@ -214,7 +227,7 @@ impl Context {
                         (
                             "description",
                             Json::String(
-                                "Use a configured role model. Omit to use your model.".into(),
+                                "Choose the matching configured role for the task. Omit to use the default child model.".into(),
                             ),
                         ),
                         ("enum", Json::Array(choices)),
@@ -402,14 +415,17 @@ impl<'a> Group<'a> {
             .and_then(Json::as_str)
             .map(str::trim)
             .filter(|r| !r.is_empty());
-        let mut endpoint = if let Some(role) = role {
-            self.roles
-                .get(role)
-                .cloned()
-                .ok_or_else(|| t!("agent-delegation-role-unavailable").to_owned())?
-        } else {
-            self.endpoint.clone()
-        };
+        if let Some(role) = role
+            && !BUILTIN_ROLES.contains(&role)
+            && !self.roles.contains_key(role)
+        {
+            return Err(t!("agent-delegation-role-unavailable").to_owned().into());
+        }
+        let mut endpoint = role
+            .and_then(|name| self.roles.get(name))
+            .or_else(|| self.roles.get("default"))
+            .unwrap_or(self.endpoint)
+            .clone();
         endpoint.api_key.clone_from(&self.endpoint.api_key);
         if args.get("restart").and_then(Json::as_bool) != Some(true)
             && let Some(old) =
@@ -424,7 +440,10 @@ impl<'a> Group<'a> {
                                 files.is_some_and(|files| files.root == work.origin)
                             })
                             && child.role.as_deref() == role
-                            && (role.is_none() || child.model.as_deref() == Some(&endpoint.model))
+                            && child
+                                .model
+                                .as_deref()
+                                .is_none_or(|model| model == endpoint.model)
                     })
         {
             let mut reused = (**old).clone();
@@ -503,7 +522,17 @@ impl<'a> Group<'a> {
             .filter(|tool| isolated.is_some() || !workspace::mutates(&tool.name))
             .cloned()
             .collect::<Vec<_>>();
-        let instructions = workspace::instructions(files, &tools, &self.memory, isolated.is_some());
+        let mut instructions =
+            workspace::instructions(files, &tools, &self.memory, isolated.is_some());
+        if let Some(role) = role {
+            instructions.push_str(match role {
+                "explore" => "\nLocate relevant entry points and trace data flow. Cite files and lines.",
+                "plan" => "\nPropose concrete steps, dependencies, risks and acceptance checks.",
+                "implement" => "\nImplement only the assigned scope if writable. Otherwise return precise edit instructions.",
+                "review" => "\nPrioritize actionable defects. Include file locations, triggering conditions and evidence.",
+                _ => "",
+            });
+        }
         let scope = if isolated.is_some() {
             permissions::Scope::new(AgentPermission::WorkspaceWrite, false)
         } else {

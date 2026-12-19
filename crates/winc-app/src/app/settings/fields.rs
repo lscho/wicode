@@ -235,8 +235,7 @@ impl App {
                         Setting::AiBaseUrl => {
                             let url = value.unwrap_or_default();
                             if url != provider.base_url {
-                                provider.reported_windows.clear();
-                                provider.reported_thinking.clear();
+                                provider.clear_reported_capabilities();
                             }
                             provider.base_url = url;
                         }

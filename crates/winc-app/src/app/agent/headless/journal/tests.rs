@@ -295,3 +295,31 @@ fn cli_stops_before_the_tool_when_recording_an_approval_fails() {
     assert!(turn.cancel.is_cancelled());
     assert!(journal.finish().is_err());
 }
+
+#[test]
+fn text_only_channel_rejects_saved_visuals_before_starting_a_turn() {
+    let project = Project::new();
+    let journal = project.open(None).unwrap();
+    assert!(journal.ensure_text_history().is_ok());
+    let _turn = begin(&journal);
+    let mut visual = ChatMessage::new("user", "Visual tool output");
+    visual
+        .images
+        .push(format!("data:image/png;base64,{}", "A".repeat(20000)).into());
+    journal.update(AgentEvent::InternalPrompt(visual));
+    journal.update(AgentEvent::FinalAnswer(ChatMessage::new(
+        "assistant",
+        "Complete",
+    )));
+    journal.update(AgentEvent::Done);
+    let id = journal.id().to_owned();
+    drop(journal);
+    let reopened = project.open(Some(&id)).unwrap();
+    let n = reopened.state().chat.messages.len();
+    assert_eq!(
+        reopened.ensure_text_history().unwrap_err(),
+        t!("agent-image-history-unsupported")
+    );
+    assert_eq!(reopened.state().chat.messages.len(), n);
+    assert!(reopened.state().chat.has_model_images());
+}

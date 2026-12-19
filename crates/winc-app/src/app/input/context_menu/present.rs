@@ -268,6 +268,7 @@ impl App {
                 .collect(),
             MenuTarget::AiProjectProvider
             | MenuTarget::AiModelPick
+            | MenuTarget::AiRole(_)
             | MenuTarget::AiThinking
             | MenuTarget::AiProtocol => self.ai_setting_entries(&target),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
@@ -1245,6 +1246,7 @@ impl App {
                 | MenuTarget::AiProtocol
                 | MenuTarget::AiProjectProvider
                 | MenuTarget::AiModelPick
+                | MenuTarget::AiRole(_)
                 | MenuTarget::AiThinking
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
@@ -1285,6 +1287,7 @@ impl App {
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::AiProjectProvider => Some(Setting::AiProjectProvider),
             MenuTarget::AiModelPick => Some(Setting::AiModelPick),
+            MenuTarget::AiRole(role) => Some(Setting::AiRole(role)),
             MenuTarget::AiThinking => Some(Setting::AiThinking),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),

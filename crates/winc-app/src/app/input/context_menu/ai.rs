@@ -39,6 +39,11 @@ impl App {
     }
 
     pub(super) fn ai_setting_entries(&self, target: &MenuTarget) -> Vec<MenuEntry> {
+        if let MenuTarget::AiRole(role) = *target {
+            return (0..=self.settings.listed.ai_models.len())
+                .map(|model| MenuEntry::Item(MenuCommand::AiRole(role, model), true))
+                .collect();
+        }
         if matches!(target, MenuTarget::AiThinking) {
             return self
                 .ai_settings_levels()
@@ -66,6 +71,13 @@ impl App {
     pub(super) fn run_ai_setting(&mut self, command: MenuCommand) {
         match command {
             MenuCommand::AiProjectProvider(index) => self.select_project_ai_provider(index),
+            MenuCommand::AiRole(role, i) => {
+                if i == 0 {
+                    self.select_ai_role_model(role, None);
+                } else if let Some(id) = self.settings.listed.ai_models.get(i - 1).cloned() {
+                    self.select_ai_role_model(role, Some(&id));
+                }
+            }
             MenuCommand::AiModelPick(index) => self.select_ai_settings_model(index),
             MenuCommand::AiProtocol(index) => {
                 if let Some(&protocol) = AiProtocol::ALL.get(index) {

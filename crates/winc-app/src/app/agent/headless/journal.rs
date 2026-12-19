@@ -199,6 +199,19 @@ impl Journal {
         Ok(prompt)
     }
 
+    /// Reject before adding a prompt or changing the recovery record.
+    pub(super) fn ensure_text_history(&self) -> Result<(), String> {
+        let mut state = self.state();
+        let chat = &mut state.chat;
+        if let Some(source) = chat.deferred_wire() {
+            chat.install_model_history(source.read(None).map_err(store_error)?);
+        }
+        if chat.has_model_images() {
+            return Err(t!("agent-image-history-unsupported").to_owned());
+        }
+        Ok(())
+    }
+
     pub(super) fn recorded_tools(&self) -> Vec<String> {
         self.state()
             .chat

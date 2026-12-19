@@ -8,6 +8,7 @@ impl AgentEvent {
             Self::Answer(_)
                 | Self::FinalAnswer(_)
                 | Self::AwaitingChildren(_)
+                | Self::Rechecking(_)
                 | Self::ReviewReport(_)
                 | Self::McpTools(_)
                 | Self::McpDiscovery(_)
@@ -36,6 +37,7 @@ impl AgentChat {
             AgentEvent::Started(_) | AgentEvent::McpStarted(..) | AgentEvent::Result { .. }
         );
         let awaiting_children = matches!(&event, AgentEvent::AwaitingChildren(_));
+        let provisional = awaiting_children || matches!(&event, AgentEvent::Rechecking(_));
         if self
             .running
             .as_ref()
@@ -63,6 +65,7 @@ impl AgentChat {
                 | AgentEvent::Answer(_)
                 | AgentEvent::FinalAnswer(_)
                 | AgentEvent::AwaitingChildren(_)
+                | AgentEvent::Rechecking(_)
                 | AgentEvent::ReviewReport(_)
                 | AgentEvent::Started(_)
                 | AgentEvent::McpStarted(..)
@@ -118,12 +121,14 @@ impl AgentChat {
                 self.output_pending = false;
                 self.recovery = None;
             }
-            AgentEvent::Answer(message) | AgentEvent::AwaitingChildren(message) => {
+            AgentEvent::Answer(message)
+            | AgentEvent::AwaitingChildren(message)
+            | AgentEvent::Rechecking(message) => {
                 // More output can follow a tool call, child result, or another model request.
                 self.output_pending = true;
                 self.progress.model = None;
                 self.progress.children = awaiting_children;
-                let text = if awaiting_children {
+                let text = if provisional {
                     String::new()
                 } else {
                     visible_text(&message.content, false)
@@ -176,7 +181,7 @@ impl AgentChat {
                 self.append_sources();
                 self.wire.push(message);
             }
-            AgentEvent::SymbolQuery(_) => {} // Routed by the window.
+            AgentEvent::SymbolQuery(_) | AgentEvent::DiagnosticsQuery(_) => {} // Routed by the window.
             AgentEvent::Sources(sources) => self.sources.extend(sources),
             AgentEvent::Estimate(tokens) => {
                 self.progress.model = None;

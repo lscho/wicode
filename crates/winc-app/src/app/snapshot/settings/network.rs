@@ -324,6 +324,7 @@ fn standalone_settings_bind_the_opening_project_and_sync_its_model_capabilities(
     team.name = "Team".into();
     team.base_url = "https://team.example/v1".into();
     team.reported_windows.insert(MODEL.into(), 128_000);
+    team.reported_vision.insert(MODEL.into(), true);
     team.reported_thinking
         .insert(MODEL.into(), Default::default());
     editor.config.ai_provider = Some("Default".into());
@@ -351,6 +352,7 @@ fn standalone_settings_bind_the_opening_project_and_sync_its_model_capabilities(
     let editor = windows.app(main);
     assert_eq!(editor.agent_provider_name(), Some("Team"));
     assert_eq!(editor.agent_context().limit, 128_000);
+    assert_eq!(editor.agent_service().unwrap().accepts_images(), Some(true));
     assert_eq!(
         editor.agent_service().unwrap().thinking_profile_info().1,
         ThinkingSource::Provider
@@ -369,6 +371,11 @@ fn standalone_settings_bind_the_opening_project_and_sync_its_model_capabilities(
     let (saved, problems) = Config::load_from(&path);
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(saved.ai_provider.as_deref(), Some("Default"));
+    assert_eq!(
+        saved.ai_named_service("Team").unwrap().accepts_images(),
+        Some(true)
+    );
+    assert_eq!(saved.ai_default_service().accepts_images(), None);
     assert_eq!(saved.ai_project_provider(Some(&project)), Some("Team"));
     assert_eq!(saved.ai_project_provider(Some(&other)), Some("Default"));
 }

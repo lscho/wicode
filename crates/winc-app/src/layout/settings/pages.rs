@@ -478,6 +478,12 @@ impl SettingsPage {
                         connection.insert(0, S::AiProviderName);
                     }
                     groups.push(group(t!("settings-group-api"), connection));
+                    if !listed.ai_roles.is_empty() {
+                        groups.push(group(
+                            t!("settings-group-ai-roles"),
+                            listed.ai_roles.iter().copied().map(S::AiRole).collect(),
+                        ));
+                    }
                     let mut models = vec![S::AiFetchModels];
                     if !listed.ai_models.is_empty() {
                         models.push(S::AiModelPick);
@@ -849,6 +855,7 @@ impl Setting {
             | S::AiFetchModels
             | S::AiModelAdd
             | S::AiModelPick
+            | S::AiRole(_)
             | S::AiModelItem(_)
             | S::AiModelContext
             | S::AiModelDelete

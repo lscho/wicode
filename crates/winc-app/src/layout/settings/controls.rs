@@ -313,6 +313,7 @@ impl Setting {
             | Setting::AiProtocol
             | Setting::AiProjectProvider
             | Setting::AiModelPick
+            | Setting::AiRole(_)
             | Setting::AiThinking
             | Setting::AiCommitPrompt
             | Setting::Keymap => SettingControl::Choice,

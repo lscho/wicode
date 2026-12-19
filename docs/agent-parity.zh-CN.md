@@ -18,14 +18,22 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 定位符号 | `inspect_symbol` 读取大纲、定义和引用，优先使用打开文档的语言服务器。连接支持层级的语言服务器后，还可查调用方、被调用方、父类型和子类型。调用处和声明均可跳转。大纲、定义和引用的语法结果标为候选。[符号检查](../crates/winc-app/src/app/agent/symbols.rs) |
 | 跟踪长任务 | 等待行按真实模型事件、工具状态和最近一次成功调用显示进度，每 10 秒更新本轮用时，不保存临时提示。单轮最多 256 次调用，同一操作连续失败三次后再重复时暂停，支持继续本轮。[进度](../crates/winc-app/src/app/agent/progress.rs) · [调用保护](../crates/winc-app/src/app/agent/job/limits.rs) |
 | 调整等待时间 | 在「设置 → AI → 流式回复超时」设置 `ai.streamTimeout`，可选 10 至 600 秒。默认从发起请求起等待 120 秒，每次收到模型事件重新计时。SSE 注释和心跳不延长等待。建立连接最多等待 30 秒，单个流式请求最长 30 分钟。普通请求默认限时 30 秒。旧配置如只显式填写了 `ai.timeout`，流式请求保留该总时限，直到单独设置流式超时。[请求处理](../crates/winc-editor/src/tools/ai/stream.rs) |
-| 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。超时后由用户决定是否继续。重试遇到相同错误且中间没有其他输出时，沿用同一条中断提示。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
+| 恢复中断的一轮 | 连接失败或 HTTP 429 时自动重试一次。超时后由用户决定是否继续。重试遇到相同错误且中间没有其他输出时，沿用同一条中断提示。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
 | 推进目标 | `/goal` 管理目标、预算、暂停和继续。目标随桌面对话保存。达到预算或模型确认完成、受阻后会停止。[目标](../crates/winc-app/src/app/agent/goals/tests.rs) |
-| 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个子任务。服务商的 `agentRoles` 可给角色指定通道内的模型。展开运行卡片可补充要求。只读子任务可读取未保存的缓冲区，子任务用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
+| 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个子任务。在「设置 → AI → 服务商 → 子 Agent 模型」选择通道内的模型。探索、规划、实现、审查及自定义角色优先使用单独配置，其次是默认子模型，最后是聊天模型。展开运行卡片可补充要求。只读子任务可读取未保存的缓冲区，子任务用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
 | 审阅子任务补丁 | 本地 Git 项目的桌面对话可派发可写子任务，获批后在独立工作树编辑文件并运行禁网命令。展开完成卡片可审阅、应用补丁。应用前核对工作树版本与目标文件，保留目标暂存区。[工作树隔离](../crates/winc-app/src/app/agent/delegation/workspace.rs) · [补丁审阅](../crates/winc-app/src/app/agent/worktree.rs) |
 | 使用项目工具 | `/mcp` 浏览服务、工具、资源与 URI 模板。可在目录卡片填写模板参数，再读取生成的地址。`/mcp watch` 等待一次更新，`/mcp follow` 持续保存有变化的快照。连接失效时可重连，退出后可从历史卡片重新订阅。支持 stdio 和 Streamable HTTP、项目范围、逐次工具审批、OAuth、表单、图片和音频。[服务与订阅](../crates/winc-app/src/app/agent/mcp/tests.rs) · [资源](../crates/winc-app/src/app/agent/mcp/resources/tests.rs) |
 | 检索网页并引用来源 | `/web 检索词` 可使用「设置 → AI → 网页检索工具」指定的 MCP 工具。审批通过后将来源交给当前通道的模型。回答附来源链接，检索步骤默认折叠，续跑会复用保存的结果。未配置工具时可使用兼容服务商的托管检索。[来源回归](../crates/winc-app/src/app/agent/web_search/tests.rs) |
 | 隔离并交接文件 | `/worktree` 从工作区改动或选定版本创建独立对话。`/worktree new 分支 [版本]` 创建命名分支，沿用项目内的 `git.worktreeCopy` 清单。`/worktree diff` 审阅，`/worktree apply` 带回本地。`/handoff worktree` 和 `/handoff local` 在同一对话内往返。可归档工作树并在重开后恢复到原路径，保留分支、暂存区和文件。[交接回归](../crates/winc-app/src/app/agent/worktree/tests.rs) |
 | 脚本调用与续跑 | `wicode --agent --cwd . --json` 输出结构化事件，默认只读。用 `--save` 保存命令行会话，`--sessions` 列出本项目会话，`--resume` 接着提问或恢复中断的一轮。重试沿用已完成的工具回执。已批准但结果不明的操作须先记录核对结果。长期目标也可跨进程查看、调预算和继续。[命令行入口](../crates/winc-app/src/app/agent/headless.rs) · [恢复回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs) |
+
+## 多轮任务的处理与验证
+
+1. **读取与执行**。按实际开放的工具生成提示。只给出开始预告时可追问一次。最多四次相邻且独立的读取并行执行，按原顺序回传。目录和搜索可分页，超长行可按 UTF-8 字节位置续读。服务商需要的思考续接数据只回传给原通道和模型。[执行循环](../crates/winc-app/src/app/agent/job.rs) · [分页](../crates/winc-app/src/app/agent/files/pages.rs)
+2. **编辑与复核**。`edit_file` 可一次提交多处不重叠的精确替换。连续编辑不同文件时，最多 16 个文件成组预检，逐项审批并核对版本。拒绝或写入失败后停止该组余项，已应用的文件保留。工具返回 JSON 和合并冲突检查结果。`inspect_symbol` 的 `diagnostics` 操作可查询打开文档当前版本的语言服务器报告。计划仍有未勾选项或编辑失败却宣告完成时，助手可额外复核一次。[批量编辑](../crates/winc-app/src/app/agent/job/edits.rs) · [完成检查](../crates/winc-app/src/app/agent/job/completion.rs)
+3. **图片与视觉检查**。将项目内外的图片拖入对话，或在输入框粘贴截图及复制的文件。每条消息最多 4 张，拖放与粘贴每张最多 8 MiB。草稿和发送记录保存图片快照，重开对话后可继续追问。压缩时预算允许会保留最近一组。服务商明确不支持图片时阻止提交，未知时允许尝试。`view_image` 和 macOS 上的 `preview_html` 逐次请求批准，后者需要 Google Chrome，可执行页面脚本并联网。命令行使用这些工具需要 `--interactive`。工具结果只记录文字，图片在该组结果之后发给模型。[图片输入](../crates/winc-app/src/app/agent/images/draft.rs) · [视觉检查](../crates/winc-app/src/app/agent/visual.rs)
+
+回环测试用预设的模型响应验证多次请求之间的工具顺序、版本冲突、完成复核和图片授权范围。测试可以复现执行流程，无法衡量某个线上模型的编码能力。[多轮任务](../crates/winc-app/src/app/agent/job/tests.rs) · [草稿与追问](../crates/winc-app/src/app/agent/images/sent/tests.rs)
 
 ## 对话历史
 
@@ -66,7 +74,9 @@ Agent 开发分支为 `main`。WiCode 保留 Winc 的 Git 历史，通过合并 
 
 ## macOS 验收结果
 
-- 本次合并到 Winc `dev` 的 [`7c660e165`](https://github.com/DEEIX-AI/Winc/commit/7c660e165bdc1d4ed9f983a41e2d61369dea1816)，插件兼容版本为 `0.3.798`。WiCode 独立版本从 `0.0.1` 开始。[发布流程](macos-release.zh-CN.md)。macOS 全工作区测试含文档测试，共 **1,377 项通过、0 项失败、31 项默认忽略**。上一轮另单独运行了其中 6 项需要本机回环、命令沙盒或 clangd 的测试，全部通过。上游精简了测试集，数量与合并前不可直接比较。全工作区全目标 Clippy 和格式检查通过。
+- 本次合并到 Winc `dev` 的 [`7c660e165`](https://github.com/DEEIX-AI/Winc/commit/7c660e165bdc1d4ed9f983a41e2d61369dea1816)，插件兼容版本为 `0.3.798`。WiCode 独立版本从 `0.0.1` 开始。[发布流程](macos-release.zh-CN.md)。macOS 全工作区测试含文档测试，共 **1,397 项通过、0 项失败、32 项默认忽略**。上一轮另单独运行了其中 6 项需要本机回环、命令沙盒或 clangd 的测试，全部通过。上游精简了测试集，数量与合并前不可直接比较。全工作区全目标 Clippy 和格式检查通过。
+- 图片、角色派发、文件编辑、视觉工具及配置切换共 23 项专项测试通过，含默认忽略的 Chrome 实际渲染测试。离屏界面覆盖顶部标签和 330 像素侧栏。剪贴板使用应用内测试替身。测试移除原文件、重开、追问和编辑历史消息，核对发送字节及删除按钮。四种协议均检查请求结构，Chat Completions 和 Responses 另做回环发送测试。
+- 编译后的命令行客户端连接本机模拟服务，同时派发探索和审查。两个不同模型的请求都抵达后服务才返回，主模型收到两份结果。另一轮依次拒绝和允许页面预览，模型仅收到获批页面的 640 × 400 截图，命令行输出未包含图片编码。以上均未使用真实账户。
 - macOS arm64 发布构建使用 `io.github.lscho.wicode`、`wicode://` 和独立的终端辅助进程。验证了应用和项目图标、访达服务、临时签名及 DMG 完整性。只读挂载镜像后，主程序和辅助进程与打包前逐字节一致。本地包未做 Apple 公证，未启用自动更新。[macOS 打包](../xtask/src/dmg.rs)
 - 在同一个临时用户目录交替启动 Winc 0.3.601 与 WiCode 0.2.719，分别校验两边的配置读取。WiCode 首次启动不导入原版设置、最近记录及项目记忆，CLI 写入记忆后原版文件逐字节不变。钥匙串回归使用进程内存储，验证旧 AI 密钥不会被读取，原版条目保持原样。[用户目录回归](../crates/winc/tests/macos_profile.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
 - 同一目录下的项目配置和运行命令使用 `.wicode/`。打开旧项目会保留会话归属，增删目录不会回写 `.winc-project`。[项目文件回归](../crates/winc-app/src/app/snapshot/workspace/project.rs) · [运行配置回归](../crates/winc-app/src/app/snapshot/terminal/run.rs)

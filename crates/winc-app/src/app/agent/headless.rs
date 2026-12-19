@@ -209,6 +209,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         (Vec::new(), String::new())
     } else {
         let mut tools = tool_defs();
+        let vision = config
+            .ai_project_service(Some(&project))
+            .and_then(winc_config::AiService::accepts_images);
+        if vision == Some(false) {
+            if let Some(journal) = journal {
+                journal.ensure_text_history()?;
+            }
+        } else if approve && !scope.read_only() {
+            visual::offer(&mut tools, None);
+        }
         tools.extend(delegation::definitions());
         if goal.is_some() {
             tools.push(goals::builtin::definition());

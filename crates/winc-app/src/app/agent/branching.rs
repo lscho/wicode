@@ -33,7 +33,7 @@ fn user_count(rows: &[Message]) -> usize {
 }
 
 fn user_input(m: &ChatMessage) -> bool {
-    m.role == "user" && m.tool_call_id.is_none()
+    transcript::user_intent(m)
 }
 
 // Reconstruct a model history for older chats that lack the original records.
@@ -228,6 +228,12 @@ impl AgentChat {
         }
         next.cancel();
         next.input.set_text(&message.text);
+        next.draft_images = message
+            .sent_images()
+            .iter()
+            .filter(|image| image.detached)
+            .cloned()
+            .collect();
         next.input.set_caret(message.text.len(), false);
         next.name_branch(t!(
             "agent-fork-title",

@@ -209,6 +209,10 @@ impl Scope {
     }
 
     pub(super) fn permits_tool(self, name: &str) -> bool {
+        if name == visual::PAGE {
+            return self.can_escalate() || self.full_access();
+        }
+
         !self.read_only()
             || !mcp::is_tool(name) && !matches!(name, "write_file" | "edit_file" | "run_command")
     }

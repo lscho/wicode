@@ -114,15 +114,29 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
     let text_h = wrap.lines().clamp(1, MAX_LINES) as f32 * AREA_LINE;
 
     // 输入框贴着内容区底边；面板很矮时整体压缩，文字区先让位。
-    let composer_h = (INSET + text_h + footer + INSET_BOTTOM).min((body.h - PAD / 2.0).max(0.0));
+    let images_h = if app.agent.chat.draft_images.is_empty() || app.agent.chat.awaiting_reply() {
+        0.0
+    } else {
+        (body.h - INSET - INSET_BOTTOM - footer - AREA_LINE - PAD).clamp(0.0, 66.0)
+    };
+    let composer_h =
+        (INSET + images_h + text_h + footer + INSET_BOTTOM).min((body.h - PAD / 2.0).max(0.0));
     let composer = Rect::new(
         body.x + PAD,
         body.bottom() - PAD / 2.0 - composer_h,
         width,
         composer_h,
     );
-    let area_h = (composer.h - INSET - footer).max(0.0).min(text_h);
-    let area = Rect::new(composer.x + INSET, composer.y + INSET, text_w, area_h);
+    app.hits.agent.composer = composer;
+    let area_h = (composer.h - INSET - images_h - footer)
+        .max(0.0)
+        .min(text_h);
+    let area = Rect::new(
+        composer.x + INSET,
+        composer.y + INSET + images_h,
+        text_w,
+        area_h,
+    );
     app.hits.agent.field = area;
 
     let header_h = 28.0_f32.min((composer.y - body.y).max(0.0));
@@ -282,6 +296,14 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
     let border = if focused { p.accent } else { p.border };
     frame.rounded(composer.inset(-1.0, -1.0), RADIUS + 1.0, border);
     frame.rounded(composer, RADIUS, p.group_bg);
+    if images_h > 12.0 {
+        draw_draft_images(
+            app,
+            frame,
+            p,
+            Rect::new(area.x, composer.y + INSET, area.w, images_h - 6.0),
+        );
+    }
 
     // 文字区：折一次行后交给输入框绘制，超出时在框内滚动。
     let placeholder = if input.text().is_empty() && form {
@@ -335,6 +357,49 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
         focus_outline(frame, *rect, body, p);
     }
     accessibility::capture(app, body, top_tab);
+}
+
+fn draw_draft_images(app: &mut App, frame: &mut Frame<'_>, p: &Palette, strip: Rect) {
+    let step = (strip.w / app.agent.chat.draft_images.len() as f32).min(82.);
+    if step < 10.0 {
+        return;
+    }
+    for (i, image) in app.agent.chat.draft_images.iter().enumerate() {
+        let rect = Rect::new(strip.x + step * i as f32, strip.y, step - 6., strip.h);
+        frame.rounded(rect, 8., p.border);
+        frame.rounded(rect.inset(1., 1.), 7., p.tab_fill);
+        let inner = rect.inset(4., 4.);
+        if let Some(path) = app.agent.images.sent_path(image)
+            && let Some(px) = app.agent.images.pixels(&path)
+        {
+            let scale = (inner.w / px.width as f32).min(inner.h / px.height as f32);
+            let (w, h) = (px.width as f32 * scale, px.height as f32 * scale);
+            let area = Rect::new(
+                inner.x + (inner.w - w) / 2.,
+                inner.y + (inner.h - h) / 2.,
+                w,
+                h,
+            );
+            frame.pixels_scaled(area, px.width, px.height, &px.rgba, inner);
+        } else {
+            let small = app.fonts.ui_small;
+            let name = ellipsize(frame, &image.source, small, inner.w);
+            frame.text(
+                Font::ui(small),
+                (inner.x, inner.bottom() - 3.),
+                &name,
+                p.text_muted,
+                inner,
+            );
+        }
+        let close = Rect::new(rect.right() - 19., rect.y + 1., 18., 18.);
+        frame.rounded(close, 9., p.group_bg);
+        icons::close(frame, (close.x + 9., close.y + 9.), 5., p.text, close);
+        app.hits.agent.history.push((
+            close,
+            crate::layout::agent::HistoryAction::RemoveDraftImage(i),
+        ));
+    }
 }
 
 fn focus_outline(frame: &mut Frame<'_>, rect: Rect, clip: Rect, palette: &crate::theme::Palette) {
@@ -455,7 +520,8 @@ fn draw_send(app: &App, frame: &mut Frame<'_>, p: &Palette, rect: Rect) {
         frame.rounded(stop, 2.0, p.accent);
         return;
     }
-    let ready = !app.agent.chat.input.text().trim().is_empty();
+    let ready =
+        !app.agent.chat.input.text().trim().is_empty() || !app.agent.chat.draft_images.is_empty();
     if ready {
         frame.rounded(rect, radius, p.accent_fill);
         icons::arrow_up(frame, center, 12.0, p.text_on_accent, rect);

@@ -719,6 +719,7 @@ impl App {
             | Setting::AiProtocol
             | Setting::AiProjectProvider
             | Setting::AiModelPick
+            | Setting::AiRole(_)
             | Setting::AiThinking
             | Setting::AiCommitPrompt
             | Setting::DropFolder
@@ -761,6 +762,7 @@ impl App {
                     Setting::AiProtocol => MenuTarget::AiProtocol,
                     Setting::AiProjectProvider => MenuTarget::AiProjectProvider,
                     Setting::AiModelPick => MenuTarget::AiModelPick,
+                    Setting::AiRole(role) => MenuTarget::AiRole(role),
                     Setting::AiThinking => MenuTarget::AiThinking,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::DropFolder => MenuTarget::DropFolder,

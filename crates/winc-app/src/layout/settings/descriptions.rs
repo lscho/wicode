@@ -188,6 +188,7 @@ impl Setting {
             Setting::AiFetchModels => Some(t!("settings-ai-fetch-models-desc")),
             Setting::AiModelAdd => Some(t!("settings-ai-model-add-desc")),
             Setting::AiModelPick => Some(t!("settings-ai-model-pick-desc")),
+            Setting::AiRole("default") => Some(t!("settings-ai-role-desc")),
             Setting::AiThinking => Some(t!("settings-ai-thinking-desc")),
             Setting::AiThinkingProfile => Some(t!("settings-ai-thinking-profile-desc")),
             Setting::AiWebSearch => Some(t!("settings-ai-web-search-desc")),

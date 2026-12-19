@@ -279,6 +279,18 @@ impl App {
                     None => chosen.is_none(),
                 }
             }
+            MenuCommand::AiRole(role, i) => {
+                let selected = self.ai_role_model(role);
+                match i.checked_sub(1) {
+                    Some(index) => self
+                        .settings
+                        .listed
+                        .ai_models
+                        .get(index)
+                        .is_some_and(|id| Some(id.as_str()) == selected),
+                    None => selected.is_none(),
+                }
+            }
             MenuCommand::AiModelPick(i) => {
                 let service = self.ai_settings_service();
                 service.models().get(i).map(String::as_str) == service.model()

@@ -5,6 +5,7 @@ use super::*;
 fn endpoint(protocol: AiProtocol) -> Endpoint {
     Endpoint {
         protocol,
+        provider_name: None,
         base_url: "https://example.com/v1".into(),
         model: "m".into(),
         context_window: None,
@@ -291,6 +292,7 @@ fn a_request_is_sent_with_curl() {
 
     let endpoint = Endpoint {
         protocol: AiProtocol::Messages,
+        provider_name: None,
         base_url: format!("http://127.0.0.1:{port}/v1"),
         model: "m".into(),
         context_window: None,
@@ -811,7 +813,11 @@ fn claude_replays_its_signed_blocks_and_keeps_them_out_of_visible_text() {
             .as_str(),
         Some("a")
     );
-    assert!(!openai_message(&m).compact().contains("internal"));
+    assert!(
+        !openai_message(&endpoint(AiProtocol::ChatCompletions), &m)
+            .compact()
+            .contains("internal")
+    );
 }
 
 #[test]
@@ -926,4 +932,85 @@ fn a_stalled_stream_times_out_and_a_user_cancel_keeps_its_own_status() {
             assert!(!cancel.is_cancelled());
         }
     }
+}
+
+#[test]
+fn private_tool_replay_is_scoped_to_a_provider_address_and_model() {
+    let mut ep = endpoint(AiProtocol::ChatCompletions);
+    ep.provider_name = Some("team".into());
+    ep.model = "workbuddy/deepseek-v4.1-flash".into();
+    ep.thinking = Some(ThinkingRequest::Effort(ThinkingLevel::Max));
+    let mut m = ChatMessage::assistant_calls(
+        "",
+        vec![ToolCall {
+            id: "a".into(),
+            name: "list_files".into(),
+            arguments: "{}".into(),
+        }],
+    );
+    m.replay_protocol = ep.protocol;
+    m.response_items.push(replay::encode(&ep, "private-marker"));
+    assert!(!format!("{m:?}").contains("private-marker"));
+    assert!(!m.response_items[0].contains("example.com"));
+    let body = |ep: &Endpoint| chat_request_with(ep, std::slice::from_ref(&m), &[], true).1;
+    let encoded = body(&ep);
+    assert!(
+        encoded
+            .compact()
+            .contains(r#""reasoning_content":"private-marker""#)
+    );
+    assert_eq!(
+        encoded.get("reasoning_effort").unwrap().as_str(),
+        Some("max")
+    );
+    assert_eq!(
+        encoded
+            .get("thinking")
+            .unwrap()
+            .get("type")
+            .unwrap()
+            .as_str(),
+        Some("enabled")
+    );
+    for other in [
+        Endpoint {
+            provider_name: Some("different".into()),
+            ..ep.clone()
+        },
+        Endpoint {
+            base_url: "https://other.example".into(),
+            ..ep.clone()
+        },
+        Endpoint {
+            model: "other".into(),
+            ..ep.clone()
+        },
+        Endpoint {
+            protocol: AiProtocol::Responses,
+            ..ep.clone()
+        },
+        Endpoint {
+            protocol: AiProtocol::Messages,
+            ..ep.clone()
+        },
+        Endpoint {
+            protocol: AiProtocol::Interactions,
+            ..ep.clone()
+        },
+    ] {
+        assert!(!body(&other).compact().contains("private-marker"));
+    }
+    ep.thinking = Some(ThinkingRequest::Effort(ThinkingLevel::Off));
+    assert!(body(&ep).get("reasoning_effort").is_none());
+    assert_eq!(
+        body(&ep)
+            .get("thinking")
+            .unwrap()
+            .get("type")
+            .unwrap()
+            .as_str(),
+        Some("disabled")
+    );
+    ep.model = "unknown".into();
+    assert!(body(&ep).get("thinking").is_none());
 }

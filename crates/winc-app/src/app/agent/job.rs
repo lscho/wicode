@@ -2,7 +2,13 @@
 use super::*;
 use std::sync::mpsc::Receiver;
 
+pub(super) mod completion;
+mod edits;
 mod limits;
+mod reads;
+mod retry;
+#[cfg(test)]
+mod tests;
 use limits::ToolBudget;
 
 pub(super) type Events = Arc<dyn Fn(AgentEvent) + Send + Sync>;
@@ -162,6 +168,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         tools.extend(external_defs);
     }
     let mut tool_budget = ToolBudget::default();
+    let mut checks = completion::Checks::default();
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
     let mut requests = 0;
@@ -260,22 +267,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     },
                 )
             };
-            let result = request_model();
-            let result = match result {
-                // curl 7 means the connection could not be established. The model
-                // has not received this request, so it is safe to send it again.
-                Err(
-                    error @ ai::AiError::Send(winc_editor::http::SendError::Curl {
-                        code: Some(7),
-                        ..
-                    }),
-                ) if !cancel.is_cancelled() => {
-                    emit(AgentEvent::ModelRetry(describe_ai_error(&error)));
-                    std::thread::sleep(Duration::from_millis(250));
-                    request_model()
-                }
-                result => result,
-            };
+            let result = retry::request(request_model, &cancel, emit.as_ref());
             let reply = match result {
                 Ok(reply) => reply,
                 Err(error) => {
@@ -343,6 +335,30 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             }
             let steer = if calls.is_empty() { next_note() } else { None };
             let collecting = calls.is_empty() && steer.is_none() && group.has_unread();
+            let can_follow_up = calls.is_empty()
+                && !collecting
+                && steer.is_none()
+                && goal.is_none()
+                && child.is_none()
+                && !cancel.is_cancelled();
+            if can_follow_up && checks.needs_review(&answer.content) {
+                emit(AgentEvent::Rechecking(answer));
+                let message = ChatMessage::new("user", completion::RECHECK);
+                history.push(message.clone());
+                emit(AgentEvent::InternalPrompt(message));
+                continue;
+            }
+            if can_follow_up
+                && requests == 1
+                && tools.iter().any(|tool| files::is_read(&tool.name))
+                && completion::premature(&history)
+            {
+                emit(AgentEvent::Answer(answer));
+                let message = ChatMessage::new("user", completion::RESUME);
+                history.push(message.clone());
+                emit(AgentEvent::InternalPrompt(message));
+                continue;
+            }
             if collecting {
                 emit(AgentEvent::AwaitingChildren(answer));
             } else if calls.is_empty() && steer.is_none() && goal.is_none() {
@@ -383,7 +399,10 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 return;
             }
             let single_call = calls.len() == 1;
-            for call in calls {
+            let mut pending = std::collections::VecDeque::new();
+            let mut edits = edits::Batch::default();
+            let mut visuals = visual::Attachments::default();
+            for (index, call) in calls.iter().cloned().enumerate() {
                 if cancel.is_cancelled()
                     || goal
                         .as_mut()
@@ -400,10 +419,35 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     emit(AgentEvent::Failed(t!("agent-tool-stalled").to_owned()));
                     return;
                 }
-                if let Some(label) = external.label(&call.name) {
-                    emit(AgentEvent::McpStarted(call.clone(), label));
-                } else {
-                    emit(AgentEvent::Started(call.clone()));
+                if pending.is_empty()
+                    && files::is_read(&call.name)
+                    && let Ok(Some(files)) = files.as_ref()
+                {
+                    let batch = reads::independent(&calls[index..], |c| {
+                        scope.permits_tool(&c.name)
+                            && tools.iter().any(|tool| tool.name == c.name)
+                            && scope.tool_policy(c).is_ok()
+                            && !tool_budget.repeating_failure(c)
+                            && recovery::Receipt::find(&receipts, c).is_none()
+                            && approval_request(c, None).is_none()
+                    });
+                    if batch.len() > 1 {
+                        for call in batch {
+                            emit(AgentEvent::Started(call.clone()));
+                        }
+                        pending = reads::ordered(batch, |call| files::page(files, call, &cancel));
+                        if cancel.is_cancelled() {
+                            return;
+                        }
+                    }
+                }
+                let prefetched = pending.pop_front();
+                if prefetched.is_none() {
+                    if let Some(label) = external.label(&call.name) {
+                        emit(AgentEvent::McpStarted(call.clone(), label));
+                    } else {
+                        emit(AgentEvent::Started(call.clone()));
+                    }
                 }
                 let within_scope = scope.permits_tool(&call.name);
                 let policy = scope.tool_policy(&call);
@@ -427,6 +471,50 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     (ToolStatus::Denied, t!("agent-tool-unavailable").to_owned())
                 } else if let Some(r) = receipt {
                     (r.status, r.output.clone())
+                } else if let Some(result) = prefetched {
+                    let Ok(Some(files)) = &mut files else {
+                        unreachable!()
+                    };
+                    let guidance = tool_guidance(files, &ToolArgs::parse(&call));
+                    match guidance.and_then(|guide| result.map(|body| guided(body, guide))) {
+                        Ok(out) => (ToolStatus::Done, out),
+                        Err(error) => (ToolStatus::Failed, truncate(&error)),
+                    }
+                } else if edits::is_edit(&call)
+                    && let Ok(Some(files)) = &mut files
+                {
+                    if edits.empty() {
+                        let batch = &calls[index..];
+                        edits.prepare(
+                            files,
+                            batch,
+                            |c| {
+                                scope.permits_tool(&c.name)
+                                    && tools.iter().any(|tool| tool.name == c.name)
+                                    && scope.tool_policy(c).is_ok()
+                                    && !tool_budget.repeating_failure(c)
+                                    && recovery::Receipt::find(&receipts, c).is_none()
+                            },
+                            &cancel,
+                        );
+                    }
+                    match edits.apply(files, &call, &cancel, &ask) {
+                        Ok(Some((text, change))) => {
+                            if let Some(change) = change {
+                                emit(AgentEvent::Changed(change));
+                            }
+                            (ToolStatus::Done, truncate(&text))
+                        }
+                        Ok(None) => (ToolStatus::Denied, t!("agent-tool-denied").to_owned()),
+                        Err(e) => (ToolStatus::Failed, truncate(&e)),
+                    }
+                } else if matches!(call.name.as_str(), visual::IMAGE | visual::PAGE) {
+                    visuals.collect(
+                        &call,
+                        files.as_ref().ok().and_then(Option::as_ref),
+                        &cancel,
+                        &ask,
+                    )
                 } else if delegation::is_tool(&call.name) {
                     group.call(
                         &call,
@@ -535,6 +623,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                         Err(e) => (ToolStatus::Failed, if command { e } else { truncate(&e) }),
                     }
                 };
+                checks.record(&call, status);
                 tool_budget.record(&call, status);
                 let model_output = if command && receipt.is_none() && output.len() > FILE_LIMIT {
                     std::borrow::Cow::Owned(truncate(&output))
@@ -592,6 +681,10 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 if status == ToolStatus::Uncertain {
                     return;
                 }
+            }
+            if let Some(message) = visuals.message() {
+                history.push(message.clone());
+                emit(AgentEvent::InternalPrompt(message));
             }
         }
     };

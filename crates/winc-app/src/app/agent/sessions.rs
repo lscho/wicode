@@ -569,6 +569,15 @@ impl AgentChat {
                 ),
             ),
             (
+                "draft_images",
+                Json::Array(
+                    self.draft_images
+                        .iter()
+                        .map(images::SentImage::encode)
+                        .collect(),
+                ),
+            ),
+            (
                 "draft",
                 json_text(self.reply_draft.as_ref().unwrap_or(&self.input).text()),
             ),
@@ -757,6 +766,14 @@ impl AgentChat {
                 });
             self.finish_partial_reply();
         }
+        self.draft_images = match images::SentImage::decode_role(body.get("draft_images")) {
+            Role::UserWithImages(list) => list
+                .iter()
+                .filter(|image| image.detached)
+                .cloned()
+                .collect(),
+            _ => vec![],
+        };
         self.input
             .set_text(string(&body, "draft").unwrap_or_default());
         self.goal = body.get("builtin_goal").and_then(|record| {
@@ -835,6 +852,7 @@ impl AgentChat {
         self.running()
             || !self.messages.is_empty()
             || !self.input.text().is_empty()
+            || !self.draft_images.is_empty()
             || !self.diff_comments.is_empty()
             || self.goal.is_some()
             || !self.changes.is_empty()
@@ -881,6 +899,7 @@ impl AgentChat {
         fork.sources = self.sources.clone();
         fork.usage = self.usage;
         fork.estimate = self.estimate;
+        fork.draft_images.clone_from(&self.draft_images);
         fork.input
             .set_text(self.reply_draft.as_ref().unwrap_or(&self.input).text());
         // Only the source owns in-flight calls. Close their copies in the fork.

@@ -78,7 +78,11 @@ pub(super) fn capture(app: &mut App, body: Rect, tab: bool) {
             t!("agent-ax-send")
         };
         let mut node = frame.node(Role::Button, app.hits.agent.send, label);
-        if stop || !current.input.text().trim().is_empty() || current.diff_comment_count() != 0 {
+        if stop
+            || !current.draft_images.is_empty()
+            || !current.input.text().trim().is_empty()
+            || current.diff_comment_count() != 0
+        {
             node.add_action(Action::Click);
             frame.add(
                 id,

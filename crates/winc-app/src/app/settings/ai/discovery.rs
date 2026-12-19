@@ -1,4 +1,4 @@
-//! Discover missing context and reasoning settings without importing unrelated models.
+//! Discover missing context, image input and reasoning settings without importing unrelated models.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -16,12 +16,14 @@ pub(in crate::app::settings) struct DiscoveryMiss {
 struct Missing {
     window: bool,
     thinking: bool,
+    vision: bool,
 }
 
 impl Missing {
     fn for_model(provider: &AiProvider, model: &str) -> Self {
         let compatible = |profile: &ModelThinking| profile.kind.supports(provider.protocol);
         Self {
+            vision: !provider.reported_vision.contains_key(model),
             window: !provider.context_windows.contains_key(model)
                 && !provider.reported_windows.contains_key(model),
             thinking: !provider.model_thinking.get(model).is_some_and(compatible)
@@ -33,7 +35,7 @@ impl Missing {
     }
 
     fn any(self) -> bool {
-        self.window || self.thinking
+        self.window || self.thinking || self.vision
     }
 }
 
@@ -114,7 +116,12 @@ impl App {
         // Recheck both fields separately. A manual edit during the read must win,
         // even if the other field is still missing.
         let before = Missing::for_model(provider, &model);
+        let mut vision_changed = false;
         if let Some(info) = models.into_iter().find(|m| m.id == model) {
+            if let Some(vision) = info.vision {
+                vision_changed =
+                    provider.reported_vision.insert(model.clone(), vision) != Some(vision);
+            }
             if before.window
                 && let Some(limit) = info.context_window.filter(|n| *n > 0)
             {
@@ -138,7 +145,7 @@ impl App {
                 missing,
             });
         }
-        if before != missing {
+        if before != missing || vision_changed {
             if active {
                 self.save_agent_window();
             } else {
@@ -265,6 +272,7 @@ mod tests {
         let mut app = app_with_services("https://fixture.example/v1");
         let reply = || {
             vec![ModelInfo {
+                vision: None,
                 id: MODEL.into(),
                 context_window: Some(16_384),
                 thinking: None,
@@ -315,6 +323,7 @@ mod tests {
         let pending = app.pending_model_lookup().unwrap().0;
         let reply = || {
             vec![ModelInfo {
+                vision: None,
                 id: MODEL.into(),
                 context_window: Some(64_000),
                 thinking: Some(ModelThinking::default()),

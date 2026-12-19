@@ -201,7 +201,10 @@ impl Launch {
         let cancel = job.cancel.clone();
         let writable = !job.scope.read_only();
         let emit = Arc::new(move |event| {
-            if matches!(event, AgentEvent::SymbolQuery(_)) {
+            if matches!(
+                event,
+                AgentEvent::SymbolQuery(_) | AgentEvent::DiagnosticsQuery(_)
+            ) {
                 (self.parent)(event);
                 return;
             }

@@ -471,6 +471,17 @@ fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
     app.open_context_menu(MenuTarget::AiModelPick, (10.0, 10.0));
     assert!(app.menu_checked(MenuCommand::AiModelPick(0)));
     app.run_menu_command(MenuCommand::AiModelPick(1));
+    for (role, index) in [("default", 1), ("review", 2), ("plan", 1), ("plan", 0)] {
+        assert!(app.settings.listed.ai_roles.contains(&role));
+        app.open_context_menu(MenuTarget::AiRole(role), (10.0, 10.0));
+        app.run_menu_command(MenuCommand::AiRole(role, index));
+        assert!(app.menu_checked(MenuCommand::AiRole(role, index)));
+    }
+    assert_eq!(app.ai_role_model("plan"), None);
+    assert_eq!(app.ai_role_model("default"), Some("claude-opus-4-6"));
+    assert_eq!(app.ai_role_model("review"), Some("claude-sonnet-4-6"));
+    assert!(app.config.ai_providers[0].agent_roles.is_empty());
+    shoot_if_asked(&mut app, "agent-role-models");
     app.settings_open_menu(Setting::AiModelItem(1));
     app.open_context_menu(MenuTarget::AiThinking, (10.0, 10.0));
     app.run_menu_command(MenuCommand::AiThinking(ThinkingLevel::Medium));
@@ -490,6 +501,10 @@ fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
     assert_eq!(app.agent_service().unwrap().key(), Some("second-test-key"));
     let (saved, problems) = Config::load_from(&config_path);
     assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(
+        saved.ai_providers[1].agent_roles,
+        app.config.ai_providers[1].agent_roles
+    );
     let mut reopened = app_with(&dir, false);
     reopened.config = saved.clone();
     assert_eq!(reopened.agent_models(), ["gpt-5.4", "gpt-4.1"]);

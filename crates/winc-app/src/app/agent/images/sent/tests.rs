@@ -215,3 +215,168 @@ fn check_submission(protocol: winc_config::AiProtocol) {
         Some(winc_editor::PictureState::Failed(_))
     ));
 }
+
+#[test]
+fn dropped_and_pasted_images_survive_drafts_and_continue_on_the_wire() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let file = state.path().join("outside.png");
+    let image =
+        |color: [u8; 4]| winc_editor::paste::encode_png(98, 62, &color.repeat(98 * 62)).unwrap();
+    let bytes = image([25, 140, 174, 255]);
+    fs::write(&file, &bytes).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, wait) = mpsc::channel();
+    let backend = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        test_server::serve_requests(listener, wait, |conn, body| {
+            requests.push(body);
+            model_reply(conn, false);
+        });
+        requests
+    });
+    let open = || {
+        let mut app = blank_app(true);
+        app.store.state_path = Some(state.path().join("state.json"));
+        app.open_folder_now(&root);
+        let mut provider = winc_config::AiProvider::new(
+            "local".into(),
+            winc_config::AiProtocol::ChatCompletions,
+            format!("http://{address}/v1"),
+        );
+        provider.model = Some("fixture".into());
+        app.config.ai_provider = Some("local".into());
+        app.config.ai_providers = vec![provider];
+        app.config.ai_timeout = Some(10);
+        app.show_agent_editor();
+        app
+    };
+    let mut app = open();
+    paint(&mut app);
+    let field = app.hits.agent.field;
+    app.drop_file_at(&file, field.x + 1., field.y + 2.);
+    assert_eq!(app.agent.chat.draft_images.len(), 1);
+    assert!(app.agent.chat.draft_images[0].detached);
+    fs::remove_file(&file).unwrap();
+    app.clipboard.copied_image = Some(image([250, 139, 85, 255]));
+    app.paste();
+    app.paste();
+    assert_eq!(app.agent.chat.draft_images.len(), 3);
+    tap(&mut app, &HistoryAction::RemoveDraftImage(2));
+    assert_eq!(app.agent.chat.draft_images.len(), 2);
+    paint(&mut app);
+    paint(&mut app);
+    shoot_if_asked(&mut app, "agent-draft-images");
+    drop(app);
+    let mut app = open();
+    assert_eq!(app.agent.chat.draft_images.len(), 2);
+    app.config.ai_providers[0]
+        .reported_vision
+        .insert("fixture".into(), false);
+    app.submit_agent();
+    assert!(app.agent.chat.messages.is_empty());
+    assert_eq!(app.agent.chat.draft_images.len(), 2);
+    app.config.ai_providers[0].reported_vision.clear();
+    app.submit_agent();
+    assert!(app.agent.chat.draft_images.is_empty());
+    assert_eq!(app.agent.chat.messages[0].sent_images().len(), 2);
+    assert_eq!(fs::read(snapshot_path(&app, 0)).unwrap(), bytes);
+    assert!(
+        app.agent
+            .chat
+            .messages
+            .iter()
+            .any(|m| m.text == "已核对截图。")
+    );
+    app.save_agent_chat();
+    drop(app);
+    let mut app = open();
+    app.agent.chat.input.set_text("继续");
+    app.config.ai_providers[0]
+        .reported_vision
+        .insert("fixture".into(), false);
+    app.submit_agent();
+    assert_eq!(app.agent.chat.input.text(), "继续");
+    assert_eq!(app.agent.chat.messages.len(), 2);
+    app.config.ai_providers[0]
+        .reported_vision
+        .insert("fixture".into(), true);
+    app.submit_agent();
+    paint(&mut app);
+    paint(&mut app);
+    assert!(
+        !app.hits
+            .agent
+            .history
+            .iter()
+            .any(|(_, a)| matches!(a, HistoryAction::SentImageSource(..)))
+    );
+    shoot_if_asked(&mut app, "agent-continued-images");
+    app.edit_agent_prompt(0).unwrap();
+    assert!(app.agent.chat.messages.is_empty());
+    assert_eq!(app.agent.chat.draft_images.len(), 2);
+    let (encoded, _) = app.agent.chat.prepare_message_images(vec![], true).unwrap();
+    assert_eq!(encoded[0], ai::image_data(&bytes).unwrap());
+    drop(stop);
+    let requests = backend.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    for body in requests {
+        assert_eq!(body.matches("data:image/png;base64,").count(), 2);
+        assert!(body.contains(&*ai::image_data(&bytes).unwrap()));
+        assert!(!body.contains("outside.png"));
+    }
+}
+
+#[test]
+fn sidebar_image_files_obey_the_shared_limit_and_can_be_removed_before_reopening() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let open = || {
+        let mut app = blank_app(true);
+        app.store.state_path = Some(state.path().join("state.json"));
+        app.open_folder_now(&root);
+        app.show_agent_tab();
+        app.terminal.width = 330.;
+        app
+    };
+    let mut app = open();
+    paint(&mut app);
+    let paths: Vec<_> = (0..4)
+        .map(|i| {
+            let file = root.join(format!("截图 {i}.png"));
+            let bytes =
+                winc_editor::paste::encode_png(40, 50, &[30 + i * 55, 100, 137, 255].repeat(2000))
+                    .unwrap();
+            fs::write(&file, bytes).unwrap();
+            file
+        })
+        .collect();
+    let field = app.hits.agent.field;
+    app.drop_file_at(&paths[0], field.x + 2., field.y + 2.);
+    assert_eq!(app.agent.chat.draft_images.len(), 1);
+    assert!(app.clipboard.set_files(&paths[1..]));
+    app.paste();
+    assert_eq!(app.agent.chat.draft_images.len(), 4);
+    for _ in 0..4 {
+        paint(&mut app);
+    }
+    shoot_if_asked(&mut app, "agent-sidebar-images");
+    app.paste();
+    assert_eq!(app.agent.chat.draft_images.len(), 4);
+    let extra = fs::read(&paths[0]).unwrap();
+    assert!(
+        app.agent
+            .chat
+            .prepare_message_images(vec![("duplicate.png".into(), extra)], true)
+            .is_err()
+    );
+    for index in (0..4).rev() {
+        tap(&mut app, &HistoryAction::RemoveDraftImage(index));
+        assert_eq!(app.agent.chat.draft_images.len(), index);
+    }
+    drop(app);
+    assert!(open().agent.chat.draft_images.is_empty());
+}
