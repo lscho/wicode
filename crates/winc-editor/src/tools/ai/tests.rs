@@ -11,6 +11,7 @@ fn endpoint(protocol: AiProtocol) -> Endpoint {
         effort: None,
         api_key: Some("k".into()),
         timeout: 30,
+        stream_idle_timeout: Some(120),
         verify_certificate: true,
         headers: BTreeMap::new(),
         thinking: None,
@@ -33,8 +34,15 @@ fn the_endpoint_falls_back_to_the_official_address_and_needs_a_model() {
     assert_eq!(endpoint.base_url, "https://api.example.com/v1");
     config.ai_base_url = None;
     assert_eq!(endpoint.timeout, Config::AI_TIMEOUT);
+    assert_eq!(endpoint.stream_idle_timeout, Some(120));
     config.ai_timeout = Some(90);
-    assert_eq!(Endpoint::from_config(&config).unwrap().timeout, 90);
+    let legacy = Endpoint::from_config(&config).unwrap();
+    assert_eq!(legacy.timeout, 90);
+    assert_eq!(legacy.stream_idle_timeout, None);
+    config.ai_stream_timeout = Some(150);
+    let split = Endpoint::from_config(&config).unwrap();
+    assert_eq!(split.timeout, 90);
+    assert_eq!(split.stream_idle_timeout, Some(150));
 }
 
 /// 关闭证书验证只影响模型服务本身，不跳过代理的证书，也不跟随重定向；配置的请求头代替同名
@@ -289,6 +297,7 @@ fn a_request_is_sent_with_curl() {
         effort: None,
         api_key: Some("sk-secret".into()),
         timeout: 30,
+        stream_idle_timeout: Some(120),
         verify_certificate: true,
         headers: BTreeMap::new(),
         thinking: None,
@@ -803,4 +812,118 @@ fn claude_replays_its_signed_blocks_and_keeps_them_out_of_visible_text() {
         Some("a")
     );
     assert!(!openai_message(&m).compact().contains("internal"));
+}
+
+#[test]
+fn streaming_progress_counts_reasoning_and_tools_but_not_sse_keepalives() {
+    let mut stream = ReplyStream::default();
+    let feed = |stream: &mut ReplyStream, protocol, input: &str| {
+        stream.feed(protocol, input.as_bytes(), &|_| {
+            panic!("Unexpected visible text")
+        })
+    };
+    let protocol = AiProtocol::ChatCompletions;
+    for input in [
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
+        ": keep-alive\n\n",
+        "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+        "data: {}\n\ndata: [invalid]\n\n",
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":",
+    ] {
+        assert!(!feed(&mut stream, protocol, input));
+    }
+    assert!(feed(&mut stream, protocol, "\"working\"}}]}\n\n"));
+    assert!(feed(
+        &mut stream,
+        protocol,
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\"}}]}}]}\n\n"
+    ));
+    assert!(feed(
+        &mut stream,
+        AiProtocol::Messages,
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"working\"}}\n"
+    ));
+    assert!(feed(
+        &mut stream,
+        AiProtocol::Responses,
+        "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{}\"}\n"
+    ));
+    assert!(feed(
+        &mut stream,
+        AiProtocol::Interactions,
+        "data: {\"event_type\":\"step.delta\",\"index\":0,\"delta\":{\"type\":\"arguments_delta\",\"arguments\":\"{}\"}}\n"
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stream_can_outlast_the_request_timeout_while_tool_arguments_are_arriving() {
+    let mut service = endpoint(AiProtocol::ChatCompletions);
+    service.timeout = 1;
+    service.stream_idle_timeout = Some(1);
+    let mut curl = Command::new("sh");
+    // Exercise both clocks: curl must be allowed to outlive a one-second
+    // request, and the process watchdog must notice events without visible text.
+    curl.args(["-c", r#"
+        case " $* " in *" --max-time 1 "*) exit 28 ;; esac
+        printf 'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n'
+        printf '%s\n\n' 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"read","function":{"name":"read_file","arguments":"{"}}]}}]}'
+        for fragment in 1 2 3 4 5; do
+            sleep 0.3
+            printf '%s\n\n' 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":" "}}]}}]}'
+        done
+        printf '%s\n\n' 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}' 'data: [DONE]'
+    "#, "model"]);
+    let reply = stream_tools(
+        &service,
+        &[],
+        &[],
+        curl,
+        &Cancel::default(),
+        std::sync::Arc::new(|_| panic!("Tool arguments must not appear as chat text")),
+        None,
+    )
+    .unwrap();
+    assert_eq!(reply.calls.len(), 1);
+    assert_eq!(reply.calls[0].arguments, "{     }");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stalled_stream_times_out_and_a_user_cancel_keeps_its_own_status() {
+    use std::sync::Arc;
+    for stop in [true, false] {
+        let mut service = endpoint(AiProtocol::ChatCompletions);
+        service.stream_idle_timeout = Some(1);
+        let mut curl = Command::new("sh");
+        curl.args([
+            "-c",
+            r#"
+            printf 'HTTP/1.1 200 OK\r\n\r\ndata: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
+            sleep 5
+        "#,
+            "model",
+        ]);
+        let cancel = Cancel::default();
+        let handle = cancel.clone();
+        let result = stream_tools(
+            &service,
+            &[],
+            &[],
+            curl,
+            &cancel,
+            Arc::new(move |_| {
+                if stop {
+                    handle.cancel();
+                }
+            }),
+            None,
+        );
+        if stop {
+            assert!(matches!(result, Err(AiError::Send(SendError::Cancelled))));
+        } else {
+            assert!(matches!(result, Err(AiError::Send(SendError::Timeout))));
+            assert!(!cancel.is_cancelled());
+        }
+    }
 }

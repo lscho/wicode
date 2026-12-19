@@ -319,7 +319,7 @@ impl Request {
                     Arc::new(|_| {}),
                     None,
                 )
-                .map_err(|e| describe_ai_error(&e))?;
+                .map_err(|e| describe_stream_error(&e, endpoint))?;
                 if let Some(tokens) = reply.tokens {
                     emit(AgentEvent::Usage(tokens));
                 }

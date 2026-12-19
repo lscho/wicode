@@ -476,6 +476,8 @@ pub struct Config {
     /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
     /// [`Config::AI_TIMEOUT_RANGE`]。
     pub ai_timeout: Option<u64>,
+    /// Maximum silence between streamed model events, in seconds.
+    pub ai_stream_timeout: Option<u64>,
     /// 是否验证模型服务的证书，默认验证。
     pub ai_verify_certificate: Option<bool>,
     /// 请求模型服务时附加的请求头（名称 → 值），名称相同（不分大小写）时代替内置的请求头。
@@ -1046,6 +1048,15 @@ impl Config {
     ///
     /// 取自调参：提交信息的回答很短，响应时间通常远短于 30 秒；推理较慢的模型可在设置中调大。
     pub const AI_TIMEOUT: u64 = 30;
+    /// Streaming tool calls may take longer than short, non-streamed requests.
+    pub const AI_STREAM_TIMEOUT: u64 = 120;
+
+    /// A previously configured total deadline remains in force until the user
+    /// chooses a separate idle timeout. An implicit 30 s default is not a cap.
+    pub fn stream_idle_timeout(&self) -> Option<u64> {
+        self.ai_stream_timeout
+            .or_else(|| self.ai_timeout.is_none().then_some(Self::AI_STREAM_TIMEOUT))
+    }
     /// 等待模型响应的最长时间的合法范围（秒）。
     ///
     /// 超出范围的值在读入时忽略并报告；上限取自调参，更长的等待与服务失去响应无异。

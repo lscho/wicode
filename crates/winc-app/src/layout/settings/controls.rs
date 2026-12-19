@@ -90,7 +90,8 @@ impl Setting {
             | Setting::MarkdownSize
             | Setting::TabWidth
             | Setting::GitScanDepth
-            | Setting::AiTimeout => SettingControl::Stepper,
+            | Setting::AiTimeout
+            | Setting::AiStreamTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
             Setting::SystemTitleBar

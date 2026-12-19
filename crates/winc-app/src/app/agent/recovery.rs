@@ -11,6 +11,8 @@ pub(super) struct Recovery {
     pub(super) system: String,
     pub(super) tools: Vec<String>,
     pub(super) notice: Option<usize>,
+    /// The last interruption of this turn while a retry is running.
+    retrying_notice: Option<usize>,
     /// Rows whose approved operations have a result, and the one still outstanding.
     pub(super) effects: Vec<usize>,
     pub(super) pending: Option<usize>,
@@ -20,6 +22,10 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
+    pub(super) fn begin_retry(&mut self) {
+        self.retrying_notice = self.notice.take();
+    }
+
     pub(super) fn mark_uncertain(&self, rows: &mut [Message]) {
         if let Some(Message {
             role: Role::Tool(tool),
@@ -56,6 +62,7 @@ impl Recovery {
             .iter_mut()
             .chain(self.pending.iter_mut())
             .chain(self.notice.iter_mut())
+            .chain(self.retrying_notice.iter_mut())
         {
             if *row >= at {
                 *row = if inserted {
@@ -72,6 +79,7 @@ impl Recovery {
             system,
             tools: tools.iter().map(|t| t.name.to_string()).collect(),
             notice: None,
+            retrying_notice: None,
             effects: Vec::new(),
             pending: None,
             review_baseline: None,
@@ -178,6 +186,7 @@ impl Recovery {
         Ok(Some(Self {
             start,
             notice,
+            retrying_notice: None,
             effects,
             pending,
             tools,
@@ -288,9 +297,25 @@ impl AgentChat {
         self.output_pending = false;
         self.finish_partial_reply();
         let text = if let Some(r) = &mut self.recovery {
-            r.notice = Some(self.messages.len());
             r.mark_uncertain(&mut self.messages);
-            r.failure_text(&self.messages, text)
+            let text = r.failure_text(&self.messages, text);
+            // Reuse an identical interruption only on an immediate retry of
+            // this very turn. Keep distinct failures and intervening output.
+            if let Some(row) = r.retrying_notice.take()
+                && r.pending.is_none()
+                && row + 1 == self.messages.len()
+                && let Message {
+                    role: Role::Notice,
+                    text: previous,
+                } = &self.messages[row]
+                && previous.object().is_none()
+                && previous.preview() == text
+            {
+                r.notice = Some(row);
+                return;
+            }
+            r.notice = Some(self.messages.len());
+            text
         } else {
             text
         };

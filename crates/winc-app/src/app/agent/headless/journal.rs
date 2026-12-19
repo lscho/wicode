@@ -279,7 +279,7 @@ impl Journal {
                 .as_mut()
                 .ok_or(t!("agent-retry-unavailable"))?;
             chat.turn_start = recovery.start;
-            recovery.notice = None;
+            recovery.begin_retry();
             (recovery.system.as_str(), recovery.hooks.clone())
         } else {
             let mut recovery = recovery::Recovery::new(chat.turn_start, system.to_owned(), tools);

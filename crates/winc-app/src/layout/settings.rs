@@ -441,6 +441,8 @@ pub enum Setting {
     AiCommitPrompt,
     /// 等待模型响应的最长时间（`ai.timeout`，秒）。
     AiTimeout,
+    /// Seconds between streamed model events (`ai.streamTimeout`).
+    AiStreamTimeout,
     /// 验证模型服务的证书（`ai.verifyCertificate`）。
     AiVerifyCertificate,
     /// Open a provider from the catalog overview.

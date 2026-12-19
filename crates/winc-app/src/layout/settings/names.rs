@@ -162,6 +162,7 @@ impl Setting {
             S::AiModel => "ai.model",
             S::AiReasoningEffort => "ai.reasoningEffort",
             S::AiTimeout => "ai.timeout",
+            S::AiStreamTimeout => "ai.streamTimeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
             S::AiWebSearch => "ai.webSearch",
             S::AiProviderItem(_)
@@ -389,6 +390,7 @@ impl Setting {
             Setting::AiReasoningEffort => t!("settings-ai-effort"),
             Setting::AiCommitPrompt => t!("settings-ai-commit-prompt"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
+            Setting::AiStreamTimeout => t!("settings-ai-stream-timeout"),
             Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
             Setting::AiProviderItem(name) => name,
             Setting::AiProviderBack => t!("settings-ai-provider-back"),
@@ -586,6 +588,7 @@ impl Setting {
             Setting::AiReasoningEffort => Some(t!("settings-ai-effort-desc")),
             Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
+            Setting::AiStreamTimeout => Some(t!("settings-ai-stream-timeout-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::AiProjectProvider => Some(t!("settings-ai-project-provider-desc")),
             Setting::AiFetchModels => Some(t!("settings-ai-fetch-models-desc")),

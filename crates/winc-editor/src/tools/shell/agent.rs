@@ -131,9 +131,15 @@ pub fn run_agent_command(
             }
         }))
     };
-    let output =
-        process::run_with_streams(&mut cmd, Vec::new(), timeout, cancel, [watch(), watch()])
-            .map_err(|e| e.to_string())?;
+    let output = process::run_with_streams(
+        &mut cmd,
+        Vec::new(),
+        timeout,
+        cancel,
+        [watch(), watch()],
+        None,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(CommandOutput {
         code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

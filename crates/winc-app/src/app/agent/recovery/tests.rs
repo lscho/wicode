@@ -35,6 +35,43 @@ fn command(id: &str) -> ai::ToolCall {
     }
 }
 
+#[test]
+fn only_an_identical_failure_of_the_same_retry_reuses_the_interruption_row() {
+    let state = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let mut app = open(project.path(), state.path(), Default::default());
+    let (turn, _) = begin(&mut app);
+    let session = app.agent.chat.session_id().to_owned();
+    app.agent_update(turn, AgentEvent::Failed("Timed out".into()));
+    app.agent_update(turn, AgentEvent::Done);
+    assert_eq!(app.agent.chat.retry_row(), Some(1));
+    drop(app);
+    let mut app = open(project.path(), state.path(), Default::default());
+    app.open_agent_chat(&session).unwrap();
+    let chat = &mut app.agent.chat;
+    let retry = |chat: &mut AgentChat, error: &str, partial: bool| {
+        chat.begin();
+        let recovery = chat.recovery.as_mut().unwrap();
+        chat.turn_start = recovery.start;
+        recovery.begin_retry();
+        if partial {
+            chat.update(AgentEvent::Delta("partial".into()));
+        }
+        chat.update(AgentEvent::Failed(error.into()));
+        chat.update(AgentEvent::Done);
+    };
+    retry(chat, "Timed out", false);
+    assert_eq!(chat.retry_row(), Some(1));
+    assert_eq!(chat.messages.len(), 2);
+    retry(chat, "Service unavailable", false);
+    assert_eq!(chat.retry_row(), Some(2));
+    retry(chat, "Service unavailable", true);
+    assert_eq!(chat.retry_row(), Some(4));
+    assert!(matches!(chat.messages[3].role, Role::Partial));
+    assert_eq!(chat.messages[1].text, "Timed out");
+    assert_eq!(chat.messages[2].text, "Service unavailable");
+}
+
 fn approve(app: &mut App, turn: u64, request: ApprovalRequest) -> Decision {
     let ticket = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel();

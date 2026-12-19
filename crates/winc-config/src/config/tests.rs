@@ -732,6 +732,7 @@ fn round_trips_through_json() {
         ai_api_key: Some("sk-test".to_string()),
         ai_key_reference: Some("saved-service".to_string()),
         ai_timeout: Some(120),
+        ai_stream_timeout: Some(180),
         ai_verify_certificate: Some(false),
         ai_headers: BTreeMap::from([("x-opencode-session".into(), "winc".into())]),
         ai_mcp_servers: BTreeMap::from([(

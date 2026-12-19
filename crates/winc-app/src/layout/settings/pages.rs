@@ -494,6 +494,7 @@ impl SettingsPage {
                             S::GitGenerateCommitMessage,
                             S::AiCommitPrompt,
                             S::AiTimeout,
+                            S::AiStreamTimeout,
                             S::AiVerifyCertificate,
                         ],
                     ));
@@ -743,6 +744,7 @@ impl Setting {
             | S::AiReasoningEffort
             | S::AiCommitPrompt
             | S::AiTimeout
+            | S::AiStreamTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)
             | S::AiProviderItem(_)

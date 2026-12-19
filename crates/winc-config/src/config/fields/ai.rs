@@ -2,6 +2,20 @@
 
 use super::*;
 
+fn read_timeout(value: &Json, name: &str, problems: &mut Vec<String>) -> Option<u64> {
+    let label = t!("config-label-ai-timeout");
+    let seconds = read_number(value, name, Config::AI_TIMEOUT_RANGE, label, problems)?;
+    if seconds.fract() != 0.0 {
+        problems.push(t!(
+            "config-not-integer",
+            name = name,
+            value = seconds.to_string()
+        ));
+        return None;
+    }
+    Some(seconds as u64)
+}
+
 /// `ai` 一节。
 pub(super) const AI: &[Field] = &[
     string_field!("baseUrl", ai_base_url),
@@ -50,20 +64,20 @@ pub(super) const AI: &[Field] = &[
     Field {
         key: "timeout",
         read: |config, value, name, problems| {
-            let label = t!("config-label-ai-timeout");
-            let range = Config::AI_TIMEOUT_RANGE;
-            config.ai_timeout = read_number(value, name, range, label, problems)
-                .filter(|v| {
-                    let whole = v.fract() == 0.0;
-                    if !whole {
-                        let value = v.to_string();
-                        problems.push(t!("config-not-integer", name = name, value = value));
-                    }
-                    whole
-                })
-                .map(|v| v as u64)
+            config.ai_timeout = read_timeout(value, name, problems)
         },
         write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
+    },
+    Field {
+        key: "streamTimeout",
+        read: |config, value, name, problems| {
+            config.ai_stream_timeout = read_timeout(value, name, problems)
+        },
+        write: |config| {
+            config
+                .ai_stream_timeout
+                .map(|secs| Json::Number(secs as f64))
+        },
     },
     string_field!("provider", ai_provider),
     string_field!("webSearch", ai_web_search),

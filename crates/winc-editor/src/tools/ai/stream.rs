@@ -1,5 +1,10 @@
 //! Transport and completion boundaries for streaming model replies.
 use super::*;
+use std::sync::Arc;
+
+/// A misbehaving server must not hold an Agent turn open indefinitely.
+const MAX_STREAM_SECONDS: u64 = 30 * 60;
+const CONNECT_SECONDS: u64 = 30;
 
 /// Stream assistant text and provider-hosted search activity for the editor agent.
 ///
@@ -16,13 +21,20 @@ pub fn stream_tools(
     on_hosted: Option<HostedToolObserver>,
 ) -> Result<Reply, AiError> {
     let config = chat_config_with(endpoint, messages, tools, true);
+    let total = endpoint
+        .stream_idle_timeout
+        .map_or(endpoint.timeout, |_| MAX_STREAM_SECONDS);
+    let idle = endpoint
+        .stream_idle_timeout
+        .map(|seconds| Arc::new(process::IdleTimeout::new(Duration::from_secs(seconds))));
     curl.args(RESPONSE_ARGS)
         .arg("--no-buffer")
-        .args(["--max-time", &endpoint.timeout.to_string()])
+        .args(["--connect-timeout", &CONNECT_SECONDS.to_string()])
+        .args(["--max-time", &total.to_string()])
         .args(["--proto", "=http,https"])
         .args(["--config", "-"])
         .stderr(Stdio::piped());
-    let timeout = Duration::from_secs(endpoint.timeout) + TIMEOUT_GRACE;
+    let timeout = Duration::from_secs(total) + TIMEOUT_GRACE;
 
     // 收到的字节可能把一行切开：攒在缓冲里，只在换行处解析完整的一行。
     let stream = std::sync::Arc::new(std::sync::Mutex::new(ReplyStream {
@@ -31,13 +43,18 @@ pub fn stream_tools(
     }));
     let watch = {
         let protocol = endpoint.protocol;
+        let idle = idle.clone();
         let stream = std::sync::Arc::clone(&stream);
         let on_delta = std::sync::Arc::clone(&on_delta);
         move |chunk: &[u8]| {
             let mut stream = stream
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            stream.feed(protocol, chunk, &*on_delta);
+            if stream.feed(protocol, chunk, &*on_delta)
+                && let Some(idle) = &idle
+            {
+                idle.progress();
+            }
         }
     };
     let output = process::run_with_streams(
@@ -46,6 +63,7 @@ pub fn stream_tools(
         timeout,
         cancel,
         [Some(std::sync::Arc::new(watch)), None],
+        idle.as_deref(),
     )
     .map_err(|e| {
         AiError::Send(match e {
@@ -134,7 +152,10 @@ pub(super) struct ReplyStream {
 
 impl ReplyStream {
     /// Pipe reads can split at any byte, including in the middle of a UTF-8 code point.
-    pub(super) fn feed(&mut self, protocol: AiProtocol, bytes: &[u8], emit: &dyn Fn(&str)) {
+    /// Only a model event advances the idle clock. Headers, SSE comments and
+    /// ping events can continue arriving even when generation has stalled.
+    pub(super) fn feed(&mut self, protocol: AiProtocol, bytes: &[u8], emit: &dyn Fn(&str)) -> bool {
+        let mut progress = false;
         for part in bytes.split_inclusive(|byte| *byte == b'\n') {
             self.pending.extend_from_slice(part);
             if part.last() != Some(&b'\n') {
@@ -152,6 +173,14 @@ impl ReplyStream {
                 .get("type")
                 .or_else(|| json.get("event_type"))
                 .and_then(Json::as_str);
+            if json.as_object().is_some_and(|object| !object.is_empty())
+                && !matches!(
+                    event,
+                    Some("ping" | "keepalive" | "keep_alive" | "heartbeat")
+                )
+            {
+                progress = true;
+            }
             match protocol {
                 AiProtocol::ChatCompletions => {
                     let reason = json
@@ -237,5 +266,6 @@ impl ReplyStream {
             }
             self.calls.absorb(protocol, &json);
         }
+        progress
     }
 }

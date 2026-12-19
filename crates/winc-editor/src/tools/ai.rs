@@ -51,8 +51,10 @@ pub struct Endpoint {
     pub effort: Option<String>,
     /// 密钥；为 `None` 时不发送认证请求头。
     pub api_key: Option<String>,
-    /// 一次请求最长的等待时间（秒），同时作为 `curl` 的 `--max-time`。
+    /// Total timeout for ordinary requests and legacy streams, in seconds.
     pub timeout: u64,
+    /// Stream idle timeout. None preserves the explicit total timeout.
+    pub stream_idle_timeout: Option<u64>,
     /// 是否验证模型服务的证书。
     pub verify_certificate: bool,
     /// 配置的请求头（`ai.headers`）。

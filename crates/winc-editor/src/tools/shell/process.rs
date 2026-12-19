@@ -158,7 +158,39 @@ pub(crate) fn run_watched(
     cancel: &Cancel,
     watch: Option<Watch>,
 ) -> Result<Output, RunError> {
-    run_with_streams(command, input, timeout, cancel, [watch.clone(), watch])
+    run_with_streams(
+        command,
+        input,
+        timeout,
+        cancel,
+        [watch.clone(), watch],
+        None,
+    )
+}
+
+/// A protocol reader may extend the idle deadline on progress. The process
+/// still has an independent absolute deadline and the same cancellation handle.
+pub(crate) struct IdleTimeout {
+    interval: Duration,
+    deadline: Mutex<Instant>,
+}
+
+impl IdleTimeout {
+    pub(crate) fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            deadline: Mutex::new(Instant::now() + interval),
+        }
+    }
+
+    pub(crate) fn progress(&self) {
+        *self.deadline.lock().unwrap_or_else(PoisonError::into_inner) =
+            Instant::now() + self.interval;
+    }
+
+    fn deadline(&self) -> Instant {
+        *self.deadline.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Keep stdout and stderr separate when stdout carries a structured protocol.
@@ -168,6 +200,7 @@ pub(crate) fn run_with_streams(
     timeout: Duration,
     cancel: &Cancel,
     watches: [Option<Watch>; 2],
+    idle: Option<&IdleTimeout>,
 ) -> Result<Output, RunError> {
     // 已经取消时不启动：启动后再终止的，返回时它在 Windows 上的子进程可能还没退出，
     // 仍占着工作目录中刚写的文件。
@@ -252,12 +285,18 @@ pub(crate) fn run_with_streams(
     });
 
     let mut timed_out = false;
-    let status = match exited.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        Ok(status) => status,
-        Err(_) => {
-            timed_out = true;
-            kill_group(pid);
-            exited.recv().map_err(|_| RunError::Timeout)?
+    let next_deadline = || idle.map_or(deadline, |watch| deadline.min(watch.deadline()));
+    let status = loop {
+        let left = next_deadline().saturating_duration_since(Instant::now());
+        match exited.recv_timeout(left) {
+            Ok(status) => break status,
+            // Wait again only if the reader extended the deadline while we slept.
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < next_deadline() => continue,
+            Err(_) => {
+                timed_out = true;
+                kill_group(pid);
+                break exited.recv().map_err(|_| RunError::Timeout)?;
+            }
         }
     };
 
@@ -269,7 +308,7 @@ pub(crate) fn run_with_streams(
             Ok(output) => output,
             Err(_) => {
                 kill_group(pid);
-                let left = deadline.saturating_duration_since(Instant::now());
+                let left = next_deadline().saturating_duration_since(Instant::now());
                 receiver
                     .recv_timeout(left.max(GRACE))
                     .map_err(|_| RunError::Timeout)?

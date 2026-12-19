@@ -549,6 +549,7 @@ fn provider_file_tool_and_approved_shell_revert_together_after_reopening() {
         effort: None,
         protocol: winc_config::AiProtocol::ChatCompletions,
         timeout: 30,
+        stream_idle_timeout: Some(120),
         api_key: None,
         verify_certificate: true,
         headers: Default::default(),

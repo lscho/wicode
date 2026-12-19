@@ -965,7 +965,7 @@ impl App {
         } else if let Some(r) = &mut self.agent.chat.recovery {
             tools.retain(|t| r.tools.iter().any(|allowed| allowed == t.name.as_ref()));
             self.agent.chat.turn_start = r.start;
-            r.notice = None;
+            r.begin_retry();
             let mut history = vec![ChatMessage::new("system", &r.system)];
             history.extend_from_slice(&self.agent.chat.wire);
             history

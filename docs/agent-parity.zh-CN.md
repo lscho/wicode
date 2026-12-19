@@ -15,7 +15,8 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | 查看改动与撤回 | 文件编辑可预览，打开的文件通过编辑器缓冲区接收改动。`/diff turn` 查看最近一轮，`/undo turn` 可选择文件撤回。撤回前核对已保存的版本，并保留二进制内容、符号链接及权限。[快照](../crates/winc-app/src/app/agent/checkpoint/tests.rs) |
 | 审查代码 | `/review` 可检查未提交修改、基准分支、提交或自定义范围。可按改动片段所处的版本读取其他受跟踪文件，引用关联行。重试复用已读取的片段。发现可以跳转源码或读保存的片段、标记已处理、备注、同范围复查和逐项复核。Git、单文件和整轮差异的行评论随下条消息发送。[审查结果](../crates/winc-app/src/app/agent/review/report.rs) · [差异评论](../crates/winc-app/src/app/agent/comments/tests.rs) |
 | 定位符号 | `inspect_symbol` 读取大纲、定义和引用，优先使用打开文档的语言服务器。连接支持层级的语言服务器后，还可查调用方、被调用方、父类型和子类型。调用处和声明均可跳转。大纲、定义和引用的语法结果标为候选。[符号检查](../crates/winc-app/src/app/agent/symbols.rs) |
-| 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
+| 调整等待时间 | 在「设置 → AI → 流式回复超时」设置 `ai.streamTimeout`，可选 10 至 600 秒。默认从发起请求起等待 120 秒，每次收到模型事件重新计时。SSE 注释和心跳不延长等待。建立连接最多等待 30 秒，单个流式请求最长 30 分钟。普通请求默认限时 30 秒。旧配置如只显式填写了 `ai.timeout`，流式请求保留该总时限，直到单独设置流式超时。[请求处理](../crates/winc-editor/src/tools/ai/stream.rs) |
+| 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。超时后由用户决定是否继续。重试遇到相同错误且中间没有其他输出时，沿用同一条中断提示。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
 | 推进目标 | `/goal` 管理目标、预算、暂停和继续。目标随桌面对话保存。达到预算或模型确认完成、受阻后会停止。[目标](../crates/winc-app/src/app/agent/goals/tests.rs) |
 | 并行处理 | `/tasks` 跳回后台任务和待审批事项。`/subagents` 查看子任务，同一父任务最多同时运行四个子任务。服务商的 `agentRoles` 可给角色指定通道内的模型。展开运行卡片可补充要求。只读子任务可读取未保存的缓冲区，子任务用量计入父目标预算。[子任务](../crates/winc-app/src/app/agent/delegation/tests.rs) |
 | 审阅子任务补丁 | 本地 Git 项目的桌面对话可派发可写子任务，获批后在独立工作树编辑文件并运行禁网命令。展开完成卡片可审阅、应用补丁。应用前核对工作树版本与目标文件，保留目标暂存区。[工作树隔离](../crates/winc-app/src/app/agent/delegation/workspace.rs) · [补丁审阅](../crates/winc-app/src/app/agent/worktree.rs) |
@@ -26,6 +27,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 ## 对话历史
 
+- 编辑区和侧栏中的提问靠右，短消息气泡随内容收窄。回答和工具靠左。鼠标悬停或键盘聚焦时，在消息下方显示复制和分叉按钮。读屏仍可区分发言者。[消息布局回归](../crates/winc-app/src/app/snapshot/agent_panel/messages.rs)
 - 成功的调用折为一行，可同时摘要读取、编辑、命令、网页检索和 MCP。展开分组再查看单次调用的参数与结果。等待审批、运行中和失败的调用保留现场状态，失败命令显示诊断与退出码。[工具摘要](../crates/winc-app/src/app/agent/activity/tests.rs)
 - Markdown 支持详情、列表、引用、脚注和横向滚动的宽表格。代码围栏支持语法高亮、折叠、复制与打开全文。查找能展开包含命中的父级并定位代码或表格。[Markdown 交互](../crates/winc-app/src/app/snapshot/agent_panel/markdown.rs)
 - 可跨消息拖选，macOS 可对选区查找释义及翻译。Tab、F6 和 Esc 可在输入框与历史之间移动。辅助功能可操作顶部标签、工具折叠、审批模式、模型和思考档位、技能菜单与 AI 设置，也可阅读编辑器和差异正文。[划词](../crates/winc-app/src/app/snapshot/agent_panel/selection.rs) · [辅助功能](../crates/winc-app/src/app/accessibility/tests.rs)
@@ -62,12 +64,13 @@ Agent 开发分支为 `wicode-agent`。WiCode 保留 Winc 的 Git 历史，通�
 
 ## macOS 验收结果
 
-- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,594 项通过、0 项失败、63 项默认忽略**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
+- 基于 Winc `dev` 的 `c83223b2`，macOS 全工作区测试（含文档测试）共 **3,600 项通过、0 项失败、63 项默认忽略**。随后补充一项工具参数持续到达的测试，重跑编辑器模块 717 项通过，合计 **3,601 项不同测试通过**。全工作区全目标 Clippy、格式检查和 WiCode 构建通过。
 - macOS 应用包使用 `io.github.lscho.wicode`、`wicode://` 和独立的终端辅助进程。[macOS 打包](../xtask/src/dmg.rs)
 - 在同一个临时用户目录交替启动 Winc 0.3.601 与 WiCode 0.2.719，分别校验两边的配置读取。WiCode 首次启动不导入原版设置、最近记录及项目记忆，CLI 写入记忆后原版文件逐字节不变。钥匙串回归使用进程内存储，验证旧 AI 密钥不会被读取，原版条目保持原样。[用户目录回归](../crates/winc/tests/macos_profile.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
 - 同一目录下的项目配置和运行命令使用 `.wicode/`。打开旧项目会保留会话归属，增删目录不会回写 `.winc-project`。[项目文件回归](../crates/winc-app/src/app/snapshot/workspace/project.rs) · [运行配置回归](../crates/winc-app/src/app/snapshot/terminal/run.rs)
 - 服务商管理回归覆盖新建与取消草稿、目录结果归属、模型上下文与思考设置，以及项目通道选择。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [弹窗滚动回归](../crates/winc-app/src/app/snapshot/settings.rs)
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git`、`.agents`、`.winc` 和 `.wicode` 目录写保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)
+- 回环服务在读取文件完成后先返回 72 字节 SSE 注释，第 32 秒返回正文。旧版在约 30 秒时中断，新版应用包在 32.04 秒时成功完成。连续两次超时后跨进程继续，用的是最初保存的读取结果，仅保留一条中断提示。另验证了持续输出、静默、心跳、取消和旧配置的显式总时限。[流式回归](../crates/winc-editor/src/tools/ai/tests.rs) · [超时设置](../crates/winc-app/src/app/settings/stepper.rs)
 - 用隔离配置和回环模型运行最终 CLI，核对首次连接拒绝后的重试、一次项目文件读取和最终回答。桌面专项检查了顶部会话标签、分栏、默认工具折叠、浅色与深色代码显示、划词复制和归档全文检索。[顶部标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [长正文回归](../crates/winc-app/src/app/agent/history/text/tests.rs)
 - 用独立进程和伪终端实测了会话接续、项目隔离和并发写入互斥。模型在命令完成后断线，重试时再次请求同一命令，标记文件仍只有一行。另在已批准的命令运行途中终止 CLI，重开后先核对结果，再复用回执。四种模型协议都通过回环服务验证了跨进程保留目标、前一轮回复和已用预算。[CLI 会话回归](../crates/winc-app/src/app/agent/headless/journal/tests.rs)
 - 回环模型通过 Apple clangd 21.0.0 检查未保存的 C++ 缓冲区，验证了双向调用层级、父子类型以及含 emoji 的调用行列号。[语言服务器验收](../crates/winc-app/src/app/agent/symbols/tests.rs)

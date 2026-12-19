@@ -682,11 +682,26 @@ fn ask_approval(
     allow
 }
 
+fn describe_stream_error(error: &ai::AiError, endpoint: &Endpoint) -> String {
+    use winc_editor::http::SendError;
+    match (error, endpoint.stream_idle_timeout) {
+        (ai::AiError::Send(SendError::Timeout), Some(seconds)) => {
+            t!("agent-error-stream-idle", seconds = seconds).to_owned()
+        }
+        (ai::AiError::Send(SendError::Timeout | SendError::Curl { code: Some(28), .. }), None) => {
+            t!("agent-error-stream-legacy", seconds = endpoint.timeout).to_owned()
+        }
+        _ => describe_ai_error(error),
+    }
+}
+
 /// 描述模型调用失败的原因。
 fn describe_ai_error(error: &ai::AiError) -> String {
     use winc_editor::http::SendError;
     match error {
-        ai::AiError::Send(SendError::Timeout) => t!("agent-error-timeout").to_owned(),
+        ai::AiError::Send(SendError::Timeout | SendError::Curl { code: Some(28), .. }) => {
+            t!("agent-error-timeout").to_owned()
+        }
         ai::AiError::Send(SendError::Cancelled) => t!("agent-error-cancelled").to_owned(),
         ai::AiError::Send(SendError::Spawn(_)) => t!("agent-error-spawn").to_owned(),
         ai::AiError::Send(SendError::Curl { stderr, .. }) => {

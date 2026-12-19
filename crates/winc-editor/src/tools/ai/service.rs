@@ -30,6 +30,7 @@ pub fn service_endpoint_for(service: AiService<'_>) -> Endpoint {
         effort: service.imported_effort().map(str::to_owned),
         api_key: service.key().map(str::to_owned),
         timeout: config.ai_timeout.unwrap_or(Config::AI_TIMEOUT),
+        stream_idle_timeout: config.stream_idle_timeout(),
         verify_certificate: config.ai_verify_certificate != Some(false),
         headers: service.headers().clone(),
         thinking: service.thinking_request(),

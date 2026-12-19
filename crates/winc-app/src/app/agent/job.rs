@@ -271,7 +271,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             let reply = match result {
                 Ok(reply) => reply,
                 Err(error) => {
-                    emit(AgentEvent::Failed(describe_ai_error(&error)));
+                    emit(AgentEvent::Failed(describe_stream_error(&error, &endpoint)));
                     return;
                 }
             };

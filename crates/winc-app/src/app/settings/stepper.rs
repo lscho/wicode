@@ -17,6 +17,15 @@ const LINE_HEIGHT_DIVISIONS: f32 = 10.0;
 /// 设置页中等待模型响应的时间每次调整的量（秒）：取自调参，逐秒调整过细。
 const AI_TIMEOUT_STEP: u64 = 10;
 
+fn model_timeout(config: &Config, setting: Setting) -> u64 {
+    let total = config.ai_timeout.unwrap_or(Config::AI_TIMEOUT);
+    if setting == Setting::AiStreamTimeout {
+        config.stream_idle_timeout().unwrap_or(total)
+    } else {
+        total
+    }
+}
+
 /// 把 `value` 加 1（`up` 为 `true`）或减 1，结果限制在 `range` 之内。
 pub(super) fn step(value: f32, up: bool, range: RangeInclusive<f32>) -> f32 {
     let next = if up { value + 1.0 } else { value - 1.0 };
@@ -109,8 +118,8 @@ impl App {
                 self.repository_scan_depth() as f32,
                 Config::REPOSITORY_SCAN_DEPTH_RANGE,
             ),
-            Setting::AiTimeout => (
-                self.config.ai_timeout.unwrap_or(Config::AI_TIMEOUT) as f32,
+            Setting::AiTimeout | Setting::AiStreamTimeout => (
+                model_timeout(&self.config, setting) as f32,
                 Config::AI_TIMEOUT_RANGE,
             ),
             _ => return (String::new(), true, true),
@@ -196,15 +205,21 @@ impl App {
                 self.config.repository_scan_depth = Some(next);
                 self.git_scan_repositories();
             }
-            Setting::AiTimeout => {
-                let current = self.config.ai_timeout.unwrap_or(Config::AI_TIMEOUT);
+            Setting::AiTimeout | Setting::AiStreamTimeout => {
+                let current = model_timeout(&self.config, setting);
                 let next = match up {
                     true => current + AI_TIMEOUT_STEP,
                     false => current.saturating_sub(AI_TIMEOUT_STEP),
                 };
                 let range = Config::AI_TIMEOUT_RANGE;
                 let next = (next as f32).clamp(*range.start(), *range.end()) as u64;
-                self.config.ai_timeout = Some(next);
+                if setting == Setting::AiStreamTimeout {
+                    self.config.ai_stream_timeout = Some(next);
+                } else {
+                    // Changing ordinary requests must not create a new stream cap.
+                    self.config.ai_stream_timeout = self.config.stream_idle_timeout();
+                    self.config.ai_timeout = Some(next);
+                }
             }
             _ => return,
         }
@@ -212,4 +227,27 @@ impl App {
         self.save_config();
         self.request_redraw();
     }
+}
+
+#[test]
+fn ordinary_and_stream_timeouts_can_be_adjusted_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut app = App::for_test(Default::default(), Config::default());
+    app.store.config_path = Some(path.clone());
+    assert_eq!(app.setting_value(Setting::AiTimeout).0, "30");
+    assert_eq!(app.setting_value(Setting::AiStreamTimeout).0, "120");
+    app.settings_adjust(Setting::AiTimeout, true);
+    assert_eq!(app.config.stream_idle_timeout(), Some(120));
+    app.settings_adjust(Setting::AiStreamTimeout, true);
+    let (config, problems) = Config::parse(&std::fs::read_to_string(&path).unwrap());
+    assert!(problems.is_empty());
+    assert_eq!(config.ai_timeout, Some(40));
+    assert_eq!(config.stream_idle_timeout(), Some(130));
+    app.config.ai_stream_timeout = None;
+    assert_eq!(app.config.stream_idle_timeout(), None);
+    assert_eq!(app.setting_value(Setting::AiStreamTimeout).0, "40");
+    app.settings_adjust(Setting::AiStreamTimeout, false);
+    assert_eq!(app.config.stream_idle_timeout(), Some(30));
+    assert_eq!(app.config.ai_timeout, Some(40));
 }
