@@ -476,13 +476,49 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     let sink = emit.clone();
                     let id = call.id.clone();
                     let log = Arc::new(move |text: String| sink(AgentEvent::Log(id.clone(), text)));
+                    // Review only fresh, permitted calls. The verdict is scoped to this
+                    // immutable invocation and still goes through the normal effect journal.
+                    let mut policy = policy.expect("command policy was checked");
+                    let mut review = None;
+                    if let Some(candidate) = permissions::Candidate::for_call(scope, &call) {
+                        if let Some(goal) = &mut goal
+                            && !goal.before_request(emit.as_ref())
+                        {
+                            return;
+                        }
+                        emit(AgentEvent::ReviewingCommand(true));
+                        let result = candidate.assess(&endpoint, &cancel);
+                        emit(AgentEvent::ReviewingCommand(false));
+                        if let Some(goal) = &mut goal {
+                            goal.account(result.tokens, result.estimate, emit.as_ref());
+                            if !goal.sync(&cancel, emit.as_ref()) {
+                                return;
+                            }
+                        }
+                        if cancel.is_cancelled() {
+                            return;
+                        }
+                        if result.decision == permissions::CommandReview::ModelRead {
+                            policy = AgentCommandPolicy::Probe;
+                        }
+                        review = Some(result.decision);
+                    }
                     match execute(
                         files,
                         &shell,
                         &call,
                         &cancel,
-                        policy.expect("command policy was checked"),
-                        &ask,
+                        policy,
+                        &|mut request| {
+                            if scope.auto_review()
+                                && let Some(local) = request.command_review
+                            {
+                                let decision = review.unwrap_or(local);
+                                request.title = decision.title().to_owned();
+                                request.command_review = Some(decision);
+                            }
+                            ask(request)
+                        },
                         log,
                         &forward,
                     ) {

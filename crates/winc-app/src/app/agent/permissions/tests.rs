@@ -270,7 +270,7 @@ fn changing_project_permissions_blocks_old_tools_when_reopening_and_retrying() {
 }
 
 #[cfg(unix)]
-fn tool_reply(calls: &[(&str, &str)]) -> String {
+pub(super) fn tool_reply(calls: &[(&str, &str)]) -> String {
     let calls = Json::Array(
         calls
             .iter()

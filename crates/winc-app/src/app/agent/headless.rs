@@ -510,7 +510,11 @@ fn terminal_decision(request: &ApprovalRequest, approve: bool, automatic: bool) 
     if automatic {
         eprintln!(
             "{} · {}",
-            t!("agent-permissions-auto-approved"),
+            if request.model_approved() {
+                t!("agent-permissions-model-approved")
+            } else {
+                t!("agent-permissions-auto-approved")
+            },
             request.title
         );
         return Decision::Allow;

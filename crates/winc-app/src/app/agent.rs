@@ -244,6 +244,7 @@ pub(crate) enum AgentEvent {
     SymbolQuery(symbols::Query),
     Delta(String),
     ModelActivity(ai::ModelActivity),
+    ReviewingCommand(bool),
     Answer(ChatMessage),
     FinalAnswer(ChatMessage),
     AwaitingChildren(ChatMessage),

@@ -72,6 +72,7 @@ impl AgentChat {
             self.retry_reason = None;
         }
         match event {
+            AgentEvent::ReviewingCommand(active) => self.progress.reviewing = active,
             AgentEvent::ModelActivity(phase) => self.progress.model = Some(phase),
             AgentEvent::ModelRetry(reason) => self.retry_reason = Some(reason),
             AgentEvent::FilesReady => self.read_file_events(),

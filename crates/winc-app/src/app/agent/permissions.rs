@@ -1,7 +1,9 @@
 //! Permission presets belong to the primary project folder and live in Winc's user data.
 mod command;
+mod reviewer;
 use super::*;
 pub(crate) use command::CommandReview;
+pub(super) use reviewer::Candidate;
 use std::fs::{self, File};
 use std::io::{self, Read};
 
@@ -141,7 +143,9 @@ impl Scope {
         let tool = request.tool.as_str();
         let edit = request.edit.as_deref();
         if self.auto_review() && tool == "run_command" {
-            return request.command_review == Some(CommandReview::Probe);
+            return request
+                .command_review
+                .is_some_and(|review| review == CommandReview::Probe || review.model_approved());
         }
         let file_edit = matches!(tool, "write_file" | "edit_file");
         if self.full_access() {
@@ -246,6 +250,7 @@ impl App {
                 }) = chat.running_tool(&approval.call_id)
                 {
                     tool.history.approved_automatically = true;
+                    tool.history.model_approved = approval.model_approved();
                 }
                 Some(
                     chat.authorize_effect(&approval.call_id, &approval.tool, visible)
@@ -319,6 +324,13 @@ impl App {
             t!("agent-permissions-saved", label = profile.label()),
         );
         Ok(())
+    }
+}
+
+impl ApprovalRequest {
+    pub(super) fn model_approved(&self) -> bool {
+        self.command_review
+            .is_some_and(CommandReview::model_approved)
     }
 }
 

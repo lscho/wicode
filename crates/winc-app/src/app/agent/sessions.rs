@@ -137,6 +137,9 @@ fn encode_message_text(m: &Message, text: &history::text::Text, with_expansion: 
         }
         if tool.history.approved_automatically {
             fields.insert("automatic_approval".into(), Json::Bool(true));
+            if tool.history.model_approved {
+                fields.insert("model_approval".into(), Json::Bool(true));
+            }
         }
         if let Some(child) = &tool.history.delegated {
             fields.insert("delegated".into(), child.encode());
@@ -192,6 +195,7 @@ fn read_message(value: &Json) -> Option<Message> {
                     })
                 }),
                 media: r.get("media").map(mcp::media::Media::decode).map(Arc::new),
+                model_approved: r.get("model_approval").and_then(Json::as_bool) == Some(true),
                 approved_automatically: r.get("automatic_approval").and_then(Json::as_bool)
                     == Some(true),
                 delegated: r

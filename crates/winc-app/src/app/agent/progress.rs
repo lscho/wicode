@@ -11,6 +11,7 @@ pub(super) struct Progress {
     completed: Option<StepKind>,
     pub(super) model: Option<ai::ModelActivity>,
     pub(super) children: bool,
+    pub(super) reviewing: bool,
 }
 
 impl Default for Progress {
@@ -21,6 +22,7 @@ impl Default for Progress {
             completed: None,
             model: None,
             children: false,
+            reviewing: false,
         }
     }
 }
@@ -63,7 +65,9 @@ impl AgentChat {
         let progress = &self.progress;
         let elapsed = progress.started.elapsed().as_secs() / INTERVAL * INTERVAL;
         Some(WaitingStatus {
-            message: if elapsed == 0 {
+            message: if progress.reviewing {
+                t!("agent-progress-review-command")
+            } else if elapsed == 0 {
                 t!("agent-waiting-for-reply")
             } else {
                 progress.message()
@@ -71,7 +75,7 @@ impl AgentChat {
             elapsed,
             next: progress.started + Duration::from_secs(elapsed + INTERVAL),
             // The tool card already signals activity for short operations.
-            visible: elapsed > 0 || progress.running.is_none(),
+            visible: progress.reviewing || elapsed > 0 || progress.running.is_none(),
         })
     }
 

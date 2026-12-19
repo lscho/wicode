@@ -613,6 +613,7 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
         tool.history.media.hash(&mut hash);
         tool.history.log.hash(&mut hash);
         tool.history.approved_automatically.hash(&mut hash);
+        tool.history.model_approved.hash(&mut hash);
         if let Some(child) = &tool.history.delegated {
             (
                 child.status,

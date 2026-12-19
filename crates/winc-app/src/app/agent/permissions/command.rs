@@ -7,6 +7,13 @@ pub(crate) enum CommandReview {
     Expanded,
     Script,
     Other,
+    ModelRead,
+    ModelWrite,
+    Destructive,
+    Sensitive,
+    External,
+    Uncertain,
+    Unavailable,
 }
 
 impl CommandReview {
@@ -17,6 +24,9 @@ impl CommandReview {
             Some(_) => return Self::Expanded,
         }
         let script = args.string("command").unwrap_or_default();
+        if let Some(reason) = reviewer::guard(&script, &args.string("cwd").unwrap_or_default()) {
+            return reason;
+        }
         if script.contains("<<")
             || script.contains("$(")
             || script.contains('`')
@@ -34,8 +44,18 @@ impl CommandReview {
         }
     }
 
+    pub(in crate::app::agent) fn model_approved(self) -> bool {
+        matches!(self, Self::ModelRead | Self::ModelWrite)
+    }
+
     pub(in crate::app::agent) fn title(self) -> &'static str {
         match self {
+            Self::ModelRead | Self::ModelWrite => t!("agent-approve-command"),
+            Self::Destructive => t!("agent-approve-command-destructive"),
+            Self::Sensitive => t!("agent-approve-command-sensitive"),
+            Self::External => t!("agent-approve-command-external"),
+            Self::Uncertain => t!("agent-approve-command-uncertain"),
+            Self::Unavailable => t!("agent-approve-command-unavailable"),
             Self::Expanded => t!("agent-approve-command-expanded"),
             Self::Script => t!("agent-approve-command-script"),
             Self::Other => t!("agent-approve-command-unverified"),

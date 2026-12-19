@@ -270,7 +270,11 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
     if let Role::Tool(tool) = &message.role
         && tool.history.approved_automatically
     {
-        blocks.push(literal(winc_i18n::t!("agent-permissions-auto-approved")));
+        blocks.push(literal(if tool.history.model_approved {
+            winc_i18n::t!("agent-permissions-model-approved")
+        } else {
+            winc_i18n::t!("agent-permissions-auto-approved")
+        }));
     }
     blocks
 }

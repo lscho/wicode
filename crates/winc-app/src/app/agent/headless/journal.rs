@@ -330,6 +330,7 @@ impl Journal {
             }) = state.chat.running_tool(&request.call_id)
         {
             activity.history.approved_automatically = true;
+            activity.history.model_approved = request.model_approved();
         }
         match state
             .chat

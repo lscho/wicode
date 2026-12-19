@@ -70,6 +70,7 @@ pub(crate) struct ActivityHistory {
     pub(crate) mcp: Option<mcp::ToolLabel>,
     pub(crate) media: Option<Arc<mcp::media::Media>>,
     pub(crate) approved_automatically: bool,
+    pub(crate) model_approved: bool,
     pub(crate) delegated: Option<Arc<delegation::Snapshot>>,
     pub(crate) log: Option<Arc<logs::Record>>,
 }
