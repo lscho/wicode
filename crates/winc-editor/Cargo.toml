@@ -35,5 +35,8 @@ libc.workspace = true
 [dev-dependencies]
 winc-backend = { workspace = true, features = ["test-support"] }
 
+[features]
+test-support = []
+
 [lints]
 workspace = true

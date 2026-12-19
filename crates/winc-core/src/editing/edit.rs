@@ -45,6 +45,9 @@ impl Change {
 pub enum EditKind {
     /// 连续键入的单个字符，可以和上一次合并成一个撤销单元。
     Typing,
+    /// 连续删除（退格、向后删除，无选区）：删除的文字首尾相接、不跨行时可以和上一次合并成一个
+    /// 撤销单元。
+    Deleting,
     /// 其他编辑，各自是独立的撤销单元。
     Other,
     /// 整体换成了另一份文本：事务不记录修改的文字，撤销、重做时由调用方换回自己保存的文本（见
@@ -232,7 +235,15 @@ pub fn backspace(
         movement::prev_grapheme(text, pos)
     };
 
-    delete_range(text, selection, from, pos)
+    deleting(delete_range(text, selection, from, pos))
+}
+
+/// 把没有选区时的删除标为 [`EditKind::Deleting`]，使连续的删除合并成一个撤销单元。
+fn deleting(transaction: Option<Transaction>) -> Option<Transaction> {
+    transaction.map(|transaction| Transaction {
+        kind: EditKind::Deleting,
+        ..transaction
+    })
 }
 
 /// 返回删除光标前后各一个字符的事务，用于删除空的括号或引号对；光标位于文档开头时返回 `None`。
@@ -289,7 +300,7 @@ pub fn delete_forward(text: &impl Lines, selection: Selection, word: bool) -> Op
     } else {
         movement::next_grapheme(text, pos)
     };
-    delete_range(text, selection, pos, to)
+    deleting(delete_range(text, selection, pos, to))
 }
 
 /// 返回回车（插入换行）的事务。
@@ -315,9 +326,7 @@ pub fn newline(text: &impl Lines, selection: Selection, options: &EditOptions<'_
     let after = rest.chars().find(|c| !c.is_whitespace());
 
     // 纯文本和 Markdown 的 `indent_after` 为空，括号也不参与判断：行文中的括号不是代码结构。
-    let opens = before.is_some_and(|c| options.indent_after.contains(&c))
-        || (!options.indent_after.is_empty() && unclosed_bracket(slice.slice(..col), options))
-        || (options.tag_indent && before == Some('>') && opens_tag(slice.slice(..col), rest));
+    let opens = opens_block(slice.slice(..col), before, rest, options);
     let between_pair = matches!(
         (before, after),
         (Some('{'), Some('}')) | (Some('('), Some(')')) | (Some('['), Some(']'))
@@ -469,10 +478,83 @@ pub fn selected_lines(text: &impl Lines, selection: Selection) -> (usize, usize)
     (first, last)
 }
 
+/// `before_slice`（行内截至光标处的内容，`before` 是其中最后一个非空白字符）是否开启了一个
+/// 新的缩进块，见 [`newline`] 与 [`indent`]。
+fn opens_block(
+    before_slice: RopeSlice<'_>,
+    before: Option<char>,
+    rest: RopeSlice<'_>,
+    options: &EditOptions<'_>,
+) -> bool {
+    before.is_some_and(|c| options.indent_after.contains(&c))
+        || (!options.indent_after.is_empty() && unclosed_bracket(before_slice, options))
+        || (options.tag_indent && before == Some('>') && opens_tag(before_slice, rest))
+}
+
+/// 向上查找参考行时最多扫描的空行数，避免在超大空文件里线性扫描。
+const INDENT_CONTEXT_SCAN: usize = 64;
+
+/// 根据 `line` 上方最近的非空行推算当前行的目标缩进；无法推算时返回 `None`。
+///
+/// `starts_closing` 为真表示当前行以右括号（`}`、`]`、`)`）开头，目标是与开启该块的缩进对齐。
+fn contextual_indent(
+    text: &impl Lines,
+    line: usize,
+    starts_closing: bool,
+    options: &EditOptions<'_>,
+) -> Option<String> {
+    let min_line = line.saturating_sub(INDENT_CONTEXT_SCAN);
+    for prev in (min_line..line).rev() {
+        let content = text.line_content(prev);
+        let slice = content.slice();
+        let before = slice
+            .chars_at(slice.len_chars())
+            .reversed()
+            .find(|c| !c.is_whitespace());
+        let Some(last) = before else {
+            continue;
+        };
+        let mut target: String = slice
+            .chars()
+            .take_while(|&c| c == ' ' || c == '\t')
+            .collect();
+        let opens = opens_block(slice, Some(last), RopeSlice::from(""), options);
+        if starts_closing {
+            if !opens {
+                dedent_once(&mut target, options);
+            }
+        } else if opens {
+            target.push_str(options.indent_unit);
+        }
+        return Some(target);
+    }
+    None
+}
+
+/// 从缩进字符串 `indent` 末尾去掉一级缩进。
+fn dedent_once(indent: &mut String, options: &EditOptions<'_>) {
+    if indent.ends_with('\t') {
+        indent.pop();
+        return;
+    }
+    let unit = if options.indent_unit == "\t" {
+        options.tab_width.max(1)
+    } else {
+        options.indent_unit.chars().count().max(1)
+    };
+    let trim = indent
+        .bytes()
+        .rev()
+        .take(unit)
+        .take_while(|&b| b == b' ')
+        .count();
+    indent.truncate(indent.len() - trim);
+}
+
 /// 返回 Tab 键的事务。
 ///
-/// 没有选区时在光标处插入一级缩进（缩进单位是空格时补齐到下一个缩进位）；有选区时对选区
-/// 覆盖的行整体缩进。
+/// 没有选区时：光标位于空行或行首缩进区域且当前缩进小于上下文目标缩进时，一次补齐到目标层级；
+/// 否则在光标处插入一级缩进（缩进单位是空格时补齐到下一个缩进位）。有选区时对选区覆盖的行整体缩进。
 pub fn indent(text: &impl Lines, selection: Selection, options: &EditOptions<'_>) -> Transaction {
     let multi_line = {
         let (a, b) = selected_lines(text, selection);
@@ -481,12 +563,40 @@ pub fn indent(text: &impl Lines, selection: Selection, options: &EditOptions<'_>
 
     if !multi_line && selection.is_empty() {
         let (line, col) = text.pos_to_line_col(selection.head);
+        let content = text.line_content(line);
+        let slice = content.slice();
+        let leading_ws = slice.chars().take_while(|&c| c == ' ' || c == '\t').count();
+
+        if col <= leading_ws {
+            let starts_closing = !options.indent_after.is_empty()
+                && matches!(slice.get_char(leading_ws), Some('}' | ']' | ')'));
+            if let Some(target) = contextual_indent(text, line, starts_closing, options) {
+                let existing_cell = text::col_to_cell(slice, leading_ws, options.tab_width);
+                let target_cell = text::col_to_cell(
+                    RopeSlice::from(target.as_str()),
+                    target.chars().count(),
+                    options.tab_width,
+                );
+                if target_cell > existing_cell {
+                    let start = text.line_start(line);
+                    let mut transaction = replace_selection(
+                        text,
+                        Selection::new(start, start + leading_ws),
+                        &target,
+                        EditKind::Other,
+                    );
+                    transaction.before = selection;
+                    transaction.after = Selection::point(start + target.chars().count());
+                    return transaction;
+                }
+            }
+        }
 
         let inserted = if options.indent_unit == "\t" {
             "\t".to_owned()
         } else {
             let unit = options.indent_unit.chars().count().max(1);
-            let cell = text::col_to_cell(text.line_content(line).slice(), col, options.tab_width);
+            let cell = text::col_to_cell(slice, col, options.tab_width);
             " ".repeat(unit - cell % unit)
         };
 

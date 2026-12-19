@@ -163,13 +163,18 @@ fn revert_hunk(before: &str, after: &str, n: &str) -> Result<String, String> {
         .ok_or("Expected hunk number")?;
     let hunks = winc_core::diff::line_hunks(before, after);
     let selected = hunks.get(at).ok_or("Unknown hunk")?.old.clone();
-    Ok(winc_core::diff::drop_changes(before, after, |_, range| {
-        if range == selected {
-            winc_core::diff::Pick::Apply
-        } else {
-            winc_core::diff::Pick::Skip
-        }
-    }))
+    Ok(winc_core::diff::drop_changes(
+        before,
+        after,
+        false,
+        |_, range| {
+            if range == selected {
+                winc_core::diff::Pick::Apply
+            } else {
+                winc_core::diff::Pick::Skip
+            }
+        },
+    ))
 }
 
 // Changes are appended in turn order. Old transcripts start with ungrouped

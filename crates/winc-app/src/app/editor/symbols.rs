@@ -45,11 +45,14 @@ impl App {
         }
         self.finish_name_input();
         self.overlays.picker.places = None;
+        self.overlays.picker.log_choices = None;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
+        self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -92,9 +95,7 @@ impl App {
             && let Some(((side, _), view)) = diff.zip(doc.diff.as_deref())
         {
             let side_text = view.side(side);
-            let path = side_text.path.as_deref().or(view.file_path());
-            let name = path.map(winc_editor::display_name).unwrap_or_default();
-            let items = symbols::symbols(&side_text.text, winc_syntax::detect(&name));
+            let items = symbols::symbols(&side_text.text, side_text.highlighter.language());
             self.overlays.picker.symbols = Some(SymbolList {
                 id: doc.id,
                 side: Some(side),

@@ -49,10 +49,13 @@ impl CommandReview {
 // Every clause of a compound check must be independently eligible.
 fn probe(script: &str) -> bool {
     script.len() <= 1024
-        && script.split([';', '\n']).all(|line| {
-            line.split("&&")
-                .all(|part| part.split("||").all(simple_probe))
-        })
+        && script
+            .trim_matches([' ', '\t', '\n'])
+            .split([';', '\n'])
+            .all(|line| {
+                line.split("&&")
+                    .all(|part| part.split("||").all(simple_probe))
+            })
 }
 
 fn simple_probe(command: &str) -> bool {
@@ -68,12 +71,10 @@ fn simple_probe(command: &str) -> bool {
     match words.as_slice() {
         ["pwd" | "true" | "false" | "uname" | "ls"] => true,
         ["uname", "-a" | "-m" | "-s" | "-r"] => true,
-        ["ls", flags] => {
-            *flags == "."
-                || flags
-                    .strip_prefix('-')
-                    .is_some_and(|s| s.chars().all(|c| "aAlh1".contains(c)))
-        }
+        ["ls", "."] => true,
+        ["ls", flags] | ["ls", flags, "."] => flags
+            .strip_prefix('-')
+            .is_some_and(|s| !s.is_empty() && s.chars().all(|c| "aAlh1".contains(c))),
         ["command", "-v", name] | ["which", name] => {
             name.starts_with(|c: char| c.is_ascii_alphanumeric())
         }
@@ -90,6 +91,7 @@ fn simple_probe(command: &str) -> bool {
 fn only_complete_environment_checks_are_probes() {
     for script in [
         "pwd && ls -la",
+        "pwd && ls -la .\n",
         "command -v node",
         "python3 --version\nnode --version 2>/dev/null || true",
         "uname -m; which git",
@@ -103,6 +105,7 @@ fn only_complete_environment_checks_are_probes() {
         "sh -c pwd",
         "pwd && curl x",
         "ls -l ../",
+        "ls -la . && python3 -c print",
         "ls -la .env",
         "ls >out",
         "pwd | sh",

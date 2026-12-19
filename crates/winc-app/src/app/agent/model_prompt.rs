@@ -11,6 +11,7 @@ pub(super) fn system_prompt(
 ) -> String {
     let language = match language {
         Locale::ZhCn => "Simplified Chinese",
+        Locale::ZhHant => "Traditional Chinese",
         Locale::EnUs => "English",
     };
     let names = tools

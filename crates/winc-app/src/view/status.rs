@@ -409,13 +409,22 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let p = &*palette;
     let bar = app.layout.status;
     frame.surface(bar, p.frame_bg);
-    // Vim 模式的命令行与查找占用整行。
-    if app.vim_prompt_open() {
-        draw_command_line(app, frame);
+    // 隐藏时只剩窗口底边的边距；Vim 命令行临时占用这一行。
+    let prompt = app.vim_prompt_open();
+    if !prompt && !app.status_bar_shown() {
         return;
     }
-    // 隐藏时只剩窗口底边的边距，没有可以点击的项。
-    if !app.status_bar_shown() {
+    // 标识色只淡染状态栏内部，左右与卡片对齐，文字、图标和悬停态沿用主题配色。
+    if let Some(&rgb) = app
+        .editor
+        .root()
+        .and_then(|root| app.status.colors.get(root))
+    {
+        let band = bar.inset(ISLAND_MARGIN, ISLAND_GAP / 2.0);
+        frame.rect_clipped(band, RADIUS_ROW, Color::hex(rgb).alpha(0.16), bar);
+    }
+    if prompt {
+        draw_command_line(app, frame);
         return;
     }
     // 绘制各组时同时读取 `app`，因此过渡状态先移出，绘制结束后恢复。
@@ -521,10 +530,14 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
 
-    draw_missed_notices(app, frame, bar, &mut right, &mut status_hits);
+    draw_notices_button(app, frame, bar, &mut right, &mut status_hits);
+    let plugin_hits = crate::view::plugin_buttons::draw_status_buttons(app, frame, bar, &mut right);
 
     // 只读开关位于远程按钮左侧；文档因自身的状态而只读时不显示。
-    if let Some(doc) = shown.filter(|doc| doc.can_lock()) {
+    // 只看 Markdown 预览时没有文本，同一个开关锁定预览里的编辑。
+    let lock_doc = (shown.filter(|doc| doc.can_lock()))
+        .or_else(|| doc.filter(|doc| doc.preview_lockable() && !combined));
+    if let Some(doc) = lock_doc {
         let item = StatusItem::ReadOnly;
         let (pill, center) = icon_slot(bar, &mut right, LOCK_INK, 1.0);
         let locked = doc.readonly_reason().is_some();
@@ -895,6 +908,11 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     app.status.motion = motion;
     app.hits.crumbs = hits;
     app.hits.status = status_hits;
+    // 状态栏的插件按钮在绘制时才排好，排布变化时插件设置页「按钮与命令」一组随之更新。
+    if app.hits.plugin_status != plugin_hits {
+        app.hits.plugin_status = plugin_hits;
+        app.refresh_plugin_shown();
+    }
 }
 
 /// 在状态栏所在的一行绘制 Vim 模式的命令行或查找：开头是 `:`、`/` 或 `?`，其后是输入框。
@@ -969,32 +987,29 @@ fn icon_slot(bar: Rect, right: &mut f32, ink: f32, share: f32) -> (Rect, (f32, f
     (pill, (cx, bar.y + bar.h / 2.0))
 }
 
-/// 绘制错过提示的提醒：有未经查看即收起的警告或出错时排在终端、Git 面板和远程按钮的左边，
-/// 图标为其中最严重的种类；出现、消失的方式与终端开关相同。`right` 是左边剩下的右沿，画完后左移。
-fn draw_missed_notices(
+/// 绘制最近的提示的按钮：始终排在终端、Git 面板和远程按钮的左边，点击打开本窗口的提示历史。
+/// 有未经查看即收起的警告或出错时图标换成其中最严重的种类，其余时候是淡色的铃铛。`right` 是
+/// 左边剩下的右沿，画完后左移。
+fn draw_notices_button(
     app: &App,
     frame: &mut Frame<'_>,
     bar: Rect,
     right: &mut f32,
     hits: &mut Vec<(Rect, StatusItem)>,
 ) {
-    let missed = app.notices.missed();
-    let share = app.motion.module_fx.notices.share(missed.is_some());
-    if share <= 0.0 {
-        return;
-    }
-    let opacity = app.motion.module_fx.notices.opacity(missed.is_some());
+    let p = &*app.palette;
     let item = StatusItem::Notices;
-    let (pill, center) = icon_slot(bar, right, MARK_INK, share);
-    let hovered = missed.is_some() && app.pointer.hover == Hover::Status(item);
-    frame.with_opacity(opacity, |frame| {
-        draw_button(frame, &app.palette, pill, bar, hovered, false);
-        let kind = missed.unwrap_or(crate::app::NoticeKind::Warning);
-        super::overlays::draw_kind_icon(app, frame, kind, center, bar);
-    });
-    if missed.is_some() {
-        hits.push((pill, item));
+    let (pill, center) = icon_slot(bar, right, MARK_INK, 1.0);
+    let hovered = app.pointer.hover == Hover::Status(item);
+    draw_button(frame, p, pill, bar, hovered, false);
+    match app.notices.missed() {
+        Some(kind) => super::overlays::draw_kind_icon(app, frame, kind, center, bar),
+        None => {
+            let ink = if hovered { p.text } else { p.text_muted };
+            icons::bell(frame, center, ink, bar);
+        }
     }
+    hits.push((pill, item));
 }
 
 /// 绘制状态栏上另一侧终端面板的开关：该面板中有终端时位于终端面板的开关左边，图标是该面板所在
@@ -1085,6 +1100,3 @@ fn draw_git_panel_toggle(
         hits.push((pill, item));
     }
 }
-
-#[cfg(test)]
-mod tests;

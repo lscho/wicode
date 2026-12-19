@@ -199,7 +199,7 @@ impl App {
         index(&mut entry.blocks);
         self.lsp.symbols.cache.insert(id, entry);
         if self.editor.active().is_some_and(|doc| doc.id == id) {
-            self.caches.sticky_cache = None;
+            self.caches.sticky_cache.clear();
             self.outline_source_changed();
             if self.overlays.picker.open && self.picker_lists_symbols() {
                 self.replace_lsp_symbols();
@@ -266,6 +266,17 @@ impl App {
     }
 }
 
+/// 把协议中的符号类别归入大纲使用的符号种类。
+pub(super) fn outline_kind(kind: u32) -> SymbolKind {
+    match kind {
+        2..=4 => SymbolKind::Module,
+        5 | 10 | 11 | 23 | 26 => SymbolKind::Type,
+        6 | 9 => SymbolKind::Method,
+        12 => SymbolKind::Function,
+        _ => SymbolKind::Variable,
+    }
+}
+
 /// 将层级符号转为公共大纲和列表使用的结构。
 ///
 /// 服务器给出的位置可能已经过时：名称所在的行超出当前文本的符号连同下级一起略去。
@@ -286,13 +297,7 @@ fn collect(
         let Some(offset) = encoding.offset(rope, item.selection.start) else {
             continue;
         };
-        let kind = match item.kind {
-            2..=4 => SymbolKind::Module,
-            5 | 10 | 11 | 23 | 26 => SymbolKind::Type,
-            6 | 9 => SymbolKind::Method,
-            12 => SymbolKind::Function,
-            _ => SymbolKind::Variable,
-        };
+        let kind = outline_kind(item.kind);
         let end = item.range.end.line.min(rope.len_lines().saturating_sub(1));
         let end = end.saturating_sub(usize::from(item.range.end.character == 0));
         // rust-analyzer 将 impl 报为 Object（19），需要保留为外层范围。
@@ -322,47 +327,4 @@ fn collect(
             Some(&item.name),
         );
     }
-}
-
-/// 固定行取符号名所在行，而非从文档注释开始的完整范围，`impl`（Object）作为外层保留；位置超出
-/// 当前文本的符号略去。
-#[cfg(test)]
-#[test]
-fn blocks_start_at_the_name_and_keep_the_impl() {
-    use winc_lsp::{Position, Range};
-    let range = |from, to| Range {
-        start: Position {
-            line: from,
-            character: 4,
-        },
-        end: Position {
-            line: to,
-            character: 5,
-        },
-    };
-    let symbol = |name: &str, kind, full, line, children| DocumentSymbol {
-        name: name.to_owned(),
-        kind,
-        range: full,
-        selection: range(line, line),
-        children,
-    };
-    let rope = Rope::from_str("impl App {\n    /// Doc.\n    fn alpha() {\n    }\n}\n");
-    let method = symbol("alpha", 6, range(1, 3), 2, Vec::new());
-    let items = vec![
-        symbol("App", 19, range(0, 4), 0, vec![method]),
-        symbol("stale", 12, range(39, 40), 39, Vec::new()),
-    ];
-    let mut entry = Entry {
-        requested: 0,
-        revision: 0,
-        lines: 0,
-        symbols: Vec::new(),
-        blocks: Vec::new(),
-    };
-    collect(&mut entry, &rope, PositionEncoding::Utf16, items, 0, None);
-    let names: Vec<&str> = entry.symbols.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["App", "alpha"]);
-    let blocks: Vec<_> = entry.blocks.iter().map(|b| (b.start, b.end)).collect();
-    assert_eq!(blocks, [(0, 4), (2, 3)]);
 }

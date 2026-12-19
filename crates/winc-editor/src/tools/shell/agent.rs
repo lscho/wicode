@@ -74,7 +74,7 @@ pub fn run_agent_command(
         (None, _) => platform_shell(),
     };
     cmd.env_clear();
-    for (key, value) in shell.vars() {
+    for (key, value) in shell.vars().iter() {
         if [
             "PATH",
             "HOME",
@@ -387,7 +387,7 @@ fn command_network_access_changes_without_broadening_workspace_writes() {
 pub struct AgentProcess {
     /// Child pipes used for the stdio protocol.
     pub child: std::process::Child,
-    cancel: Cancel,
+    registration: process::group::Registration,
 }
 
 impl AgentProcess {
@@ -397,28 +397,20 @@ impl AgentProcess {
     /// Returns the OS error if the server cannot start, or cancellation if the turn was stopped.
     pub fn spawn(command: &mut Command, cancel: &Cancel) -> std::io::Result<Self> {
         use std::process::Stdio;
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(command, 0);
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
-        let mut child = command
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        if !cancel.started(child.id()) {
-            let _ = child.wait();
-            return Err(std::io::Error::other("Cancelled"));
-        }
+            .stderr(Stdio::piped());
+        let (child, registration) = process::group::spawn(command, cancel)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
         Ok(Self {
             child,
-            cancel: cancel.clone(),
+            registration,
         })
     }
 }
 impl Drop for AgentProcess {
     fn drop(&mut self) {
-        self.cancel.finished();
         // Give services a brief chance to exit after their pipes close.
         drop(self.child.stdin.take());
         for _ in 0..10 {
@@ -428,7 +420,7 @@ impl Drop for AgentProcess {
             std::thread::sleep(Duration::from_millis(20));
         }
         if self.child.try_wait().is_ok_and(|s| s.is_none()) {
-            process::kill_group(self.child.id());
+            self.registration.group.kill();
         }
         let _ = self.child.wait();
     }

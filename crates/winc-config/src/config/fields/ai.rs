@@ -2,20 +2,6 @@
 
 use super::*;
 
-fn read_timeout(value: &Json, name: &str, problems: &mut Vec<String>) -> Option<u64> {
-    let label = t!("config-label-ai-timeout");
-    let seconds = read_number(value, name, Config::AI_TIMEOUT_RANGE, label, problems)?;
-    if seconds.fract() != 0.0 {
-        problems.push(t!(
-            "config-not-integer",
-            name = name,
-            value = seconds.to_string()
-        ));
-        return None;
-    }
-    Some(seconds as u64)
-}
-
 /// `ai` 一节。
 pub(super) const AI: &[Field] = &[
     string_field!("baseUrl", ai_base_url),
@@ -24,6 +10,7 @@ pub(super) const AI: &[Field] = &[
     bool_field!("verifyCertificate", ai_verify_certificate),
     Field {
         key: "protocol",
+        hint: Hint::String,
         read: |config, value, name, problems| {
             config.ai_protocol = (value.as_str())
                 .and_then(|key| AiProtocol::ALL.into_iter().find(|p| p.key() == key));
@@ -37,6 +24,7 @@ pub(super) const AI: &[Field] = &[
     string_field!("reasoningEffort", ai_reasoning_effort),
     Field {
         key: "contextWindows",
+        hint: Hint::Object,
         read: |config, value, name, problems| {
             config.ai_context_windows = read_windows(value, name, problems)
         },
@@ -44,6 +32,7 @@ pub(super) const AI: &[Field] = &[
     },
     Field {
         key: "thinking",
+        hint: Hint::String,
         read: |config, value, name, problems| {
             config.ai_thinking = value.as_str().and_then(|key| {
                 if key == "off" {
@@ -63,15 +52,24 @@ pub(super) const AI: &[Field] = &[
     },
     Field {
         key: "timeout",
+        hint: Hint::Number,
         read: |config, value, name, problems| {
-            config.ai_timeout = read_timeout(value, name, problems)
+            let label = t!("config-label-ai-timeout");
+            config.ai_timeout = read_u64(value, name, Config::AI_TIMEOUT_RANGE, label, problems);
         },
         write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
     },
     Field {
         key: "streamTimeout",
+        hint: Hint::Number,
         read: |config, value, name, problems| {
-            config.ai_stream_timeout = read_timeout(value, name, problems)
+            config.ai_stream_timeout = read_u64(
+                value,
+                name,
+                Config::AI_TIMEOUT_RANGE,
+                t!("config-label-ai-timeout"),
+                problems,
+            );
         },
         write: |config| {
             config
@@ -83,6 +81,7 @@ pub(super) const AI: &[Field] = &[
     string_field!("webSearch", ai_web_search),
     Field {
         key: "projectProviders",
+        hint: Hint::Object,
         read: |config, value, name, problems| {
             let Some(projects) = value.as_object() else {
                 problems.push(t!("config-not-object", name = name));
@@ -103,6 +102,7 @@ pub(super) const AI: &[Field] = &[
     },
     Field {
         key: "mcpServers",
+        hint: Hint::Object,
         read: |config, value, name, problems| {
             config.ai_mcp_servers = super::super::mcp::read_servers(value, name, problems);
         },
@@ -119,12 +119,14 @@ pub(super) const AI: &[Field] = &[
     },
     Field {
         key: "providers",
+        hint: Hint::Array,
         read: |config, value, name, problems| {
             let Some(items) = value.as_array() else {
                 problems.push(t!("config-not-array", name = name));
                 return;
             };
             for (index, item) in items.iter().enumerate() {
+                let problems = &mut problems.index(index);
                 let entry = format!("{name}[{index}]");
                 let Some(provider_name) = item.get("name").and_then(Json::as_str) else {
                     problems.push(t!("config-ai-provider-invalid", name = entry));
@@ -326,12 +328,14 @@ pub(super) const AI: &[Field] = &[
     },
     Field {
         key: "headers",
+        hint: Hint::Object,
         read: |config, value, name, problems| {
             let Some(headers) = value.as_object() else {
                 problems.push(t!("config-not-object", name = name));
                 return;
             };
             for (header, value) in headers {
+                let problems = &mut problems.key(header);
                 match value.as_str().map(str::trim) {
                     Some(value) if Config::ai_header_valid(header, value) => {
                         config.ai_headers.insert(header.clone(), value.to_owned());
@@ -352,11 +356,7 @@ pub(super) const AI: &[Field] = &[
     },
 ];
 
-fn read_agent_roles(
-    item: &Json,
-    entry: &str,
-    problems: &mut Vec<String>,
-) -> BTreeMap<String, String> {
+fn read_agent_roles(item: &Json, entry: &str, problems: &mut Problems) -> BTreeMap<String, String> {
     let Some(value) = item.get("agentRoles") else {
         return BTreeMap::new();
     };
@@ -389,7 +389,7 @@ fn read_model_map<T>(
     item: &Json,
     key: &str,
     entry: &str,
-    problems: &mut Vec<String>,
+    problems: &mut Problems,
     parse: impl Fn(&str) -> Option<T>,
 ) -> BTreeMap<String, T> {
     let Some(value) = item.get(key) else {
@@ -422,7 +422,7 @@ fn write_model_map<T>(values: &BTreeMap<String, T>, write: impl Fn(&T) -> String
     })
 }
 
-fn read_windows(value: &Json, name: &str, problems: &mut Vec<String>) -> BTreeMap<String, u32> {
+fn read_windows(value: &Json, name: &str, problems: &mut Problems) -> BTreeMap<String, u32> {
     let mut windows = BTreeMap::new();
     let Some(models) = value.as_object() else {
         problems.push(t!("config-not-object", name = name));

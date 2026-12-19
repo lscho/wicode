@@ -407,6 +407,7 @@ fn layout(
         heading_number: None,
         preedit: false,
         line_numbers: false,
+        code_wrap: true,
         tall: 320.0,
         repeat: 0,
         toggles: Default::default(),
@@ -1216,7 +1217,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 let track = Rect::new(area.x, area.bottom() - h, area.w, h);
                 let offset = cache.table_offset(key, scroller.max());
                 crate::view::preview::markdown::draw_table_fades(
-                    frame, p, scroller, area, offset, clip,
+                    false, frame, p, scroller, area, offset, clip,
                 );
                 if let Some(thumb) =
                     crate::layout::hscrollbar_thumb(track, offset, scroller.content)

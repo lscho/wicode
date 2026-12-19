@@ -217,13 +217,18 @@ impl App {
         // 问题列表按缓存中的地址找到打开的文档：只拉取、不发布的服务器在此登记地址，已发布的缓存
         // 不改动。
         let uri = sent.uri.clone();
-        if let Some(server) = self.lsp_hub().borrow_mut().get_mut(key) {
+        self.lsp.bump_diagnostics();
+        let hub = self.lsp_hub();
+        let mut hub = hub.borrow_mut();
+        if let Some(server) = hub.get_mut(key) {
             (server.diagnostics.entry(uri.clone())).or_insert_with(|| Diagnostics {
                 uri,
                 version: None,
                 items: Vec::new(),
             });
+            hub.bump_diagnostics();
         }
+        drop(hub);
         self.request_redraw();
         true
     }
@@ -276,15 +281,5 @@ impl App {
         if list.is_empty() {
             self.lsp.pull.docs.remove(&id);
         }
-    }
-
-    /// 是否还有待发出或尚未应答的拉取请求。
-    #[cfg(all(test, unix))]
-    pub(crate) fn lsp_pulls_waiting(&self) -> bool {
-        let requests = self.lsp.sessions.values().flat_map(|s| s.requests.values());
-        self.lsp.pull.due.is_some()
-            || requests
-                .into_iter()
-                .any(|p| matches!(p.feature, Feature::PullDiagnostics))
     }
 }

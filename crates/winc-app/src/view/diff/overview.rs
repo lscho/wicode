@@ -22,15 +22,13 @@ pub(super) fn draw_overview(
         parts.body.h,
     );
     let content = editor_content_height(total, track.h, app.fonts.line_height);
-    // 使用普通文件概览标尺的同一列和颜色，半透明的滑块绘制在上方。一侧为空（新文件、已删除的
+    // 分别标记删除和新增，半透明的滑块绘制在上方。一侧为空（新文件、已删除的
     // 文件）时整个文件是一处改动，贯穿全长的色条不提供位置信息，因此不绘制。
     let ruler = Ruler::new(track, total);
     if !view.one_side_empty() {
         // 按滚动位置标记，与滑块使用相同的换算。
-        for (i, hunk) in view.hunks.iter().enumerate() {
-            let span = view.hunk_span(i);
-            let rows = span.start.floor() as usize..span.end.ceil() as usize;
-            ruler.mark(frame, GIT_LANE, rows, hunk_shade(p, hunk).mark);
+        for i in 0..view.hunks.len() {
+            mark_hunk(frame, &ruler, p, view, i, 0.0);
         }
     }
     draw_scrollbar(

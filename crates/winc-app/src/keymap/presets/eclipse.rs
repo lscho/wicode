@@ -18,6 +18,7 @@ pub(in crate::keymap) const RESERVED: (&[&str], &[&str]) = (
         "cmd+j",
         "cmd+b",
         "alt+cmd+b",
+        "shift+cmd+b",
     ],
     &[
         "ctrl+t",
@@ -28,6 +29,7 @@ pub(in crate::keymap) const RESERVED: (&[&str], &[&str]) = (
         "ctrl+j",
         "ctrl+b",
         "ctrl+alt+b",
+        "ctrl+shift+b",
         "f11",
     ],
 );
@@ -45,6 +47,13 @@ pub(in crate::keymap) const ECLIPSE: &[PresetRow] = &[
     row(ShowCommands, Global, &["cmd+3"], &["ctrl+3"]),
     row(GoToLine, Global, &["cmd+l"], &["ctrl+l"]),
     row(GoToDefinition, Editor, &["f3"], &["f3"]),
+    row(SwitchHeaderSource, Editor, &["alt+o"], &["alt+o"]),
+    row(
+        GoToRelatedFile,
+        Editor,
+        &["ctrl+cmd+up"],
+        &["ctrl+alt+home"],
+    ),
     row(FindReferences, Editor, &["shift+cmd+g"], &["ctrl+shift+g"]),
     row(GoBack, Global, &["cmd+["], &["alt+left"]),
     row(GoForward, Global, &["cmd+]"], &["alt+right"]),

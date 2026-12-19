@@ -61,13 +61,7 @@ impl App {
     /// 打开或关闭下拉菜单。
     pub(crate) fn toggle_agent_menu(&mut self, kind: AgentMenuKind) {
         if kind == AgentMenuKind::Model && self.agent_models().is_empty() {
-            let provider = self
-                .agent_service()
-                .and_then(|service| service.provider)
-                .map(|p| p.name.clone());
-            let setting = if let Some(provider) = provider {
-                self.open_settings();
-                self.open_ai_provider(&provider);
+            let setting = if self.agent_provider_name().is_some() {
                 crate::layout::Setting::AiFetchModels
             } else if self.config.ai_providers.is_empty() {
                 crate::layout::Setting::AiProviderAdd

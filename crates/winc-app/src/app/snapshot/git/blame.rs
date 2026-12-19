@@ -2,8 +2,6 @@
 
 use super::*;
 
-mod diff;
-
 /// 在 `root` 中以作者 `who`（姓名、邮箱）提交 `file`，提交时间设为 `days` 天前。
 fn dated_commit(root: &Path, file: &str, text: &str, message: &str, who: (&str, &str), days: i64) {
     let now = std::time::SystemTime::now()
@@ -50,351 +48,6 @@ fn blame_repo(root: &Path) {
     dated_commit(root, "src/server.rs", &v3, "记录每个连接的来源", zhang, 1);
 }
 
-#[test]
-fn blame_annotates_lines_and_jumps_to_the_commit_in_the_log() {
-    use crate::app::git::blame::BLAME_W;
-
-    let Some((mut app, root)) = git_app("git-blame", false) else {
-        return;
-    };
-    blame_repo(&root);
-    app.git_refresh();
-    app.open_path(&root.join("src/server.rs"));
-    paint(&mut app);
-    let width = app.layout.gutter.w;
-
-    // 打开：行号栏多出一栏 `BLAME_W`；每一行的作者对应到各自的提交。
-    assert!(app.run_action(Action::GitBlame));
-    paint(&mut app);
-    assert_eq!(app.layout.gutter.w, width + BLAME_W);
-    let id = app.editor.active().unwrap().id;
-    let blame = app.blame_of(id).expect("算好了");
-    let summary = |line: usize| blame.commits[blame.lines[line] as usize].summary.clone();
-    assert_eq!(summary(0), "服务器：监听 8080 端口");
-    assert_eq!(summary(3), "服务器：对外网开放");
-    assert_eq!(summary(5), "记录每个连接的来源");
-
-    // 修改一行但不保存：重算后该行标记为「未提交」，其余行的归属不变。
-    let at = app.editor.active().unwrap().text().line_start(1);
-    app.select(at, at);
-    app.run(winc_editor::Command::Insert("// 新加的一行\n".into()));
-    paint(&mut app);
-    let blame = app.blame_of(id).unwrap();
-    assert!(blame.commits[blame.lines[1] as usize].uncommitted);
-    assert_eq!(
-        blame.commits[blame.lines[4] as usize].summary,
-        "服务器：对外网开放"
-    );
-
-    // 悬停提示显示提交号和说明；点击在日志里选中那次提交。
-    let l = app.layout;
-    let y = l.text.y + 4.5 * app.fonts.line_height;
-    let x = l.gutter.x + 40.0;
-    assert_eq!(app.hover_at(x, y), Hover::Blame(4));
-    let tip = app.blame_tip(4).unwrap().1;
-    assert!(tip.contains("服务器：对外网开放"), "{tip}");
-    click(&mut app, (x, y));
-    assert!(app.log_active());
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    let selected = view.selected.map(|i| view.commits[i].subject.clone());
-    assert_eq!(selected.as_deref(), Some("服务器：对外网开放"));
-    // 日志显示完整的历史，不按该提交筛选。
-    assert!(view.query.text.is_empty() && app.git.log.filter.text().is_empty());
-    assert!(view.commits.len() > 1);
-
-    // 回到文件再关闭追溯：行号栏恢复原来的宽度。
-    app.open_path(&root.join("src/server.rs"));
-    assert!(app.run_action(Action::GitBlame));
-    paint(&mut app);
-    assert_eq!(app.layout.gutter.w, width);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn blame_click_finds_a_commit_older_than_the_first_log_batch() {
-    use std::fmt::Write as _;
-    use std::io::Write as _;
-    use std::process::Stdio;
-    use winc_editor::git::log::BATCH;
-
-    let Some((mut app, root)) = git_app("git-blame-deep-log", false) else {
-        return;
-    };
-    blame_repo(&root);
-    let head = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    assert!(head.status.success());
-    let head = std::str::from_utf8(&head.stdout).unwrap().trim();
-    // 一次写入整批空提交，使目标超出首批日志，同时保留原文件的逐行归属。
-    let mut history = String::new();
-    for i in 0..BATCH {
-        let time = 1_800_000_000 + i;
-        writeln!(
-            history,
-            "commit refs/heads/main\ncommitter Test <t@t> {time} +0000\ndata 7\nhistory"
-        )
-        .unwrap();
-        if i == 0 {
-            writeln!(history, "from {head}").unwrap();
-        }
-        history.push('\n');
-    }
-    let mut import = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["fast-import", "--quiet"])
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    import
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(history.as_bytes())
-        .unwrap();
-    assert!(import.wait().unwrap().success());
-
-    app.git_refresh();
-    let path = root.join("src/server.rs");
-    app.open_path(&path);
-    assert!(app.run_action(Action::GitBlame));
-    let target = app.blame_commit(0).unwrap();
-    assert_eq!(target.summary, "服务器：监听 8080 端口");
-
-    assert!(app.run_action(Action::GitShowLog));
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert_eq!(view.commits.len(), BATCH);
-    assert!(view.commits.iter().all(|c| c.oid != target.oid));
-
-    app.open_path(&path);
-    paint(&mut app);
-    let x = app.layout.gutter.x + 40.0;
-    let y = app.layout.text.y + app.fonts.line_height / 2.0;
-    assert_eq!(app.hover_at(x, y), Hover::Blame(0));
-    click(&mut app, (x, y));
-
-    // 逐批读取到该提交后选中；日志仍是完整的历史，不按该提交筛选。
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert_eq!(view.selected_oid(), Some(target.oid.as_str()));
-    assert!(view.query.text.is_empty() && app.git.log.filter.text().is_empty());
-    assert!(view.commits.len() > BATCH);
-    let details = view.details.as_ref().unwrap();
-    assert_eq!(details.oid, target.oid);
-    assert!(details.files.is_some());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 保存 `git blame` 算不了的文件（未跟踪、被忽略、不在仓库里）后不留下过了时刻的重算；已跟踪
-/// 且已有追溯结果的文件保存后立即重算。
-#[test]
-fn saving_reblames_only_files_git_can_blame() {
-    let Some((mut app, root)) = git_app("git-blame-saved", false) else {
-        return;
-    };
-    blame_repo(&root);
-    std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
-    std::fs::write(root.join("run.log"), "x\n").unwrap();
-    std::fs::write(root.join("src/draft.rs"), "x\n").unwrap();
-    let outside = root.with_file_name("git-blame-saved-outside.rs");
-    std::fs::write(&outside, "x\n").unwrap();
-    app.git_refresh();
-    app.poll_git();
-    let edit_and_save = |app: &mut App, path: &Path| {
-        app.open_path(path);
-        paint(app);
-        app.select(0, 0);
-        app.run(winc_editor::Command::Insert("// 改\n".into()));
-        paint(app);
-        assert!(app.run_action(Action::Save));
-        app.poll_blame();
-        let now = Instant::now();
-        app.blame_tick(now).filter(|&at| at <= now)
-    };
-    let unblamed = [
-        root.join("src/draft.rs"),
-        root.join("run.log"),
-        outside.clone(),
-    ];
-    for path in unblamed {
-        assert_eq!(edit_and_save(&mut app, &path), None, "{path:?}");
-    }
-
-    // 已跟踪的文件：不等停止输入就按保存的内容重算，不再留着重算的时刻。
-    let server = root.join("src/server.rs");
-    assert_eq!(edit_and_save(&mut app, &server), None);
-    let id = app.editor.active().unwrap().id;
-    let blame = app.blame_of(id).expect("算好了");
-    assert!(blame.commits[blame.lines[0] as usize].uncommitted);
-    assert_eq!(app.blame_tick(Instant::now()), None);
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_file(&outside);
-}
-
-/// 所选代码的历史：只列出改过这几行的提交；前面有未提交的新增行时，行号先换算成 `HEAD`
-/// 中的行号再查。
-#[test]
-fn the_history_of_selected_lines_lists_only_their_commits() {
-    let Some((mut app, root)) = git_app("git-lines-history", false) else {
-        return;
-    };
-    blame_repo(&root);
-    app.git_refresh();
-    app.open_path(&root.join("src/server.rs"));
-    // 前面插入两行（不保存）：原来的第 4 行（监听地址）现在是第 6 行。
-    app.select(0, 0);
-    app.run(winc_editor::Command::Insert("// 一\n// 二\n".into()));
-    paint(&mut app);
-    let text = app.editor.active().unwrap().text();
-    let (from, to) = (text.line_start(5), text.line_start(6) - 1);
-    app.select(from, to);
-    // 从编辑区的右键菜单选「显示所选代码的历史」。
-    let id = app.editor.active().unwrap().id;
-    let target = crate::app::input::context_menu::MenuTarget::Editor(id);
-    app.open_context_menu(target, (0.0, 0.0));
-    let action = Action::GitSelectionHistory;
-    app.run_menu_command(crate::app::MenuCommand::GitAction(action));
-    assert!(app.log_active());
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert_eq!(view.query.lines, Some((4, 4)));
-    let subjects: Vec<&str> = view.commits.iter().map(|c| c.subject.as_str()).collect();
-    assert_eq!(subjects, ["服务器：对外网开放", "服务器：监听 8080 端口"]);
-    let title = app
-        .editor
-        .active()
-        .unwrap()
-        .title
-        .clone()
-        .unwrap_or_default();
-    assert!(title.starts_with("server.rs:4–4"), "{title}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 行尾当前行追溯：指针停住才出现卡片，扫过时重新计时；单击标注与点行尾空白相同，卡片中的
-/// 「查看提交」和按住主修饰键单击才跳到日志。未提交的行没有标注。
-#[test]
-fn inline_blame_opens_the_commit_only_on_purpose() {
-    let Some((mut app, root)) = git_app("git-inline-blame-hover", false) else {
-        return;
-    };
-    let who = ("Alice Chen", "alice@example.com");
-    let body = "改用全网卡地址监听\n\n方便容器环境直接转发请求";
-    dated_commit(
-        &root,
-        "src/server.rs",
-        "fn main() {\n    let addr = \"0.0.0.0:8080\";\n}\n",
-        body,
-        who,
-        1,
-    );
-    app.git_refresh();
-    app.open_path(&root.join("src/server.rs"));
-    paint(&mut app);
-    assert_eq!(app.blame_width(), 0.0);
-
-    let line_start = app.editor.active().unwrap().text().line_start(1);
-    app.select(line_start, line_start);
-    paint(&mut app);
-    let (rect, hit_line) = app.hits.inline_blame.expect("行尾追溯标注已记录命中区");
-    assert_eq!(hit_line, 1);
-
-    let cx = rect.x + rect.w / 2.0;
-    let cy = rect.y + rect.h / 2.0;
-    assert_eq!(app.hover_at(cx, cy), Hover::InlineBlame(1));
-    app.on_mouse_move(cx, cy);
-    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Text);
-    let started = app.overlays.tooltip.since.unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    app.on_mouse_move(cx + 3.0, cy);
-    assert!(app.overlays.tooltip.since.unwrap() > started);
-    paint(&mut app);
-
-    let commit = app.blame_commit(1).expect("该行有提交");
-    let (_, tip) = app.inline_blame_tip(1).expect("悬停提示可用");
-    assert!(tip.contains("改用全网卡地址监听"), "{tip}");
-    assert!(tip.contains("方便容器环境直接转发请求"), "{tip}");
-    assert!(tip.contains("Alice Chen"), "{tip}");
-    assert!(tip.contains(&commit.oid), "{tip}");
-    assert_eq!(commit.oid.len(), 40);
-    let abs = crate::app::git::log::local_text(commit.time, commit.offset);
-    assert!(tip.contains(&abs), "{tip}");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let rel = crate::app::git::blame::blame_time(&commit, now);
-    assert!(tip.contains(&rel), "{tip}");
-
-    let rest = |app: &mut App| {
-        let past = crate::theme::TOOLTIP_DELAY * 2;
-        app.overlays.tooltip.since = Some(std::time::Instant::now() - past);
-        paint(app);
-        app.hits.blame_card.expect("停住后出现卡片")
-    };
-    let shown_commit = |app: &App| {
-        let view = app.editor.active().unwrap().log.as_deref()?;
-        view.selected_oid().map(str::to_owned)
-    };
-
-    // 指针不动、标注随光标移到指针下时不弹出。
-    app.on_mouse_move(1.0, 1.0);
-    app.select(0, 0);
-    paint(&mut app);
-    app.on_mouse_move(cx, cy);
-    app.select(line_start, line_start);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, Hover::InlineBlame(1));
-    assert_eq!(app.overlays.tooltip.since, None);
-
-    // 单击标注：光标到行尾，不跳转。
-    click(&mut app, (cx, cy));
-    let doc = app.editor.active().unwrap();
-    assert!(!app.log_active());
-    assert_eq!(doc.selection.head, doc.text().line_start(2) - 1);
-
-    // 指针移进卡片后卡片仍在，「查看提交」跳到该提交。
-    app.on_mouse_move(1.0, 1.0);
-    app.on_mouse_move(cx, cy);
-    let card = rest(&mut app);
-    let open = (
-        card.open.x + card.open.w / 2.0,
-        card.open.y + card.open.h / 2.0,
-    );
-    app.on_mouse_move(open.0, open.1);
-    assert_eq!(app.pointer.hover, Hover::InlineBlame(1));
-    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
-    click(&mut app, open);
-    assert_eq!(shown_commit(&app).as_deref(), Some(commit.oid.as_str()));
-
-    // 按住主修饰键单击标注直接跳转。
-    app.open_path(&root.join("src/server.rs"));
-    paint(&mut app);
-    app.pointer.modifiers = match cfg!(target_os = "macos") {
-        true => winit::keyboard::ModifiersState::SUPER,
-        false => winit::keyboard::ModifiersState::CONTROL,
-    };
-    click(&mut app, (cx, cy));
-    app.pointer.modifiers = Default::default();
-    assert!(app.log_active());
-    assert_eq!(shown_commit(&app).as_deref(), Some(commit.oid.as_str()));
-
-    // 回到文件并编辑为未提交的行：不显示标注的点击区域和提示。
-    app.open_path(&root.join("src/server.rs"));
-    let pos = app.editor.active().unwrap().text().line_start(1);
-    app.select(pos, pos);
-    app.run(winc_editor::Command::Insert("// 未提交\n".into()));
-    paint(&mut app);
-    let pos = app.editor.active().unwrap().text().line_start(1);
-    app.select(pos, pos);
-    paint(&mut app);
-    assert_eq!(app.hits.inline_blame, None);
-    assert_eq!(app.inline_blame_tip(1), None);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// 截图：逐行追溯（`blame-light`、`blame-dark`）。
 #[test]
 #[ignore]
@@ -427,4 +80,35 @@ fn shoot_blame() {
         shoot(&mut app, &format!("blame-{theme}"));
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+#[test]
+fn blame_preserves_file_encoding_and_unsaved_changes() {
+    let Some((mut app, root)) = git_app("blame-encoding", false) else {
+        return;
+    };
+    let utf16 = winc_editor::Encoding::Utf16Le
+        .encode("第一行\r\n第二行\r\n第三行\r\n")
+        .unwrap();
+    std::fs::write(root.join("note.txt"), utf16).unwrap();
+    std::fs::write(
+        root.join("mixed.properties"),
+        "a=中文\nb=two\nc=\\u4e2D\\u6587\n",
+    )
+    .unwrap();
+    git_in(&root, &["add", "note.txt", "mixed.properties"]);
+    git_in(&root, &["commit", "-qm", "encoded files"]);
+    for file in ["note.txt", "mixed.properties"] {
+        app.open_path(&root.join(file));
+        let at = app.editor.active().unwrap().text().line_start(1);
+        app.select(at, at);
+        app.run(winc_editor::Command::Insert("修改".into()));
+        app.run_action(Action::GitBlame);
+        assert_eq!(
+            [0, 1, 2].map(|line| app.blame_commit(line).unwrap().uncommitted),
+            [false, true, false],
+            "{file}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

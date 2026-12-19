@@ -155,11 +155,7 @@ impl Git {
             command.arg(if staged { "--cached" } else { "HEAD" });
             command.arg("--").args(batch);
             let stdout = self.run(&mut command, STATUS_TIMEOUT, &cancel)?;
-            let text = String::from_utf8_lossy(&stdout);
-            let lines = text
-                .lines()
-                .filter(|l| l.starts_with('+') && !l.starts_with("+++"));
-            added.extend(lines.map(|l| l[1..].to_owned()));
+            added.extend(added_in_diff(&String::from_utf8_lossy(&stdout)).map(str::to_owned));
         }
         Ok(added)
     }
@@ -180,39 +176,78 @@ impl Git {
     pub fn recent_history(
         &self,
         root: &Path,
+        status: &Status,
         commits: usize,
         own: usize,
+        cancel: &Cancel,
     ) -> Result<RecentHistory, String> {
-        let cancel = Cancel::default();
-        let mut command = self.command(root);
-        command.args(["config", "user.email"]);
-        let me = self
-            .run(&mut command, STATUS_TIMEOUT, &cancel)
-            .unwrap_or_default();
-        let me = String::from_utf8_lossy(&me).trim().to_lowercase();
-        let mut command = self.command(root);
-        let count = format!("--max-count={commits}");
-        command.args(["log", "--no-merges", "--format=%aN <%aE>%x00%B%x1e", &count]);
-        let stdout = self.run(&mut command, STATUS_TIMEOUT, &cancel)?;
+        use std::collections::HashSet;
+
+        let me = &status.user_email;
         let mut history = RecentHistory {
             me: me.clone(),
             ..RecentHistory::default()
         };
-        for record in String::from_utf8_lossy(&stdout).split('\x1e') {
-            let Some((author, message)) = record.trim_start_matches('\n').split_once('\0') else {
+        let Some(oid) = &status.oid else {
+            return Ok(history);
+        };
+
+        // 只扫描最近 `commits` 条非合并提交的哈希与作者（不拉取可能长达数 MB 的 `%B`），
+        // 避免在百万提交大仓库里因 `--author` 找不到匹配而向历史深处扫描全库。
+        let mut command = self.command(root);
+        let count = format!("--max-count={commits}");
+        // 锚定读取状态时的提交，避免切换分支时把新分支历史写入旧提交的缓存。
+        command.args([
+            "log",
+            "--no-merges",
+            "--format=%H%x00%aN <%aE>",
+            &count,
+            "--end-of-options",
+            oid,
+            "--",
+        ]);
+        let stdout = self.run(&mut command, STATUS_TIMEOUT, cancel)?;
+        let me_suffix = (!me.is_empty()).then(|| format!("<{me}>"));
+        let mut seen_authors: HashSet<String> = HashSet::new();
+        let mut own_oids: Vec<String> = Vec::new();
+        let max_own_oids = own.saturating_mul(2);
+        for line in String::from_utf8_lossy(&stdout).lines() {
+            let Some((oid, author)) = line.split_once('\0') else {
                 continue;
             };
-            let mine = !me.is_empty() && author.to_lowercase().ends_with(&format!("<{me}>"));
-            if !mine {
-                if !author.is_empty() && !history.authors.iter().any(|a| a == author) {
-                    history.authors.push(author.to_owned());
+            if author.is_empty() {
+                continue;
+            }
+            if me_suffix
+                .as_deref()
+                .is_some_and(|suffix| author.to_lowercase().ends_with(suffix))
+            {
+                if own_oids.len() < max_own_oids && is_commit_hash(oid) {
+                    own_oids.push(oid.to_owned());
                 }
                 continue;
             }
-            let message = message.trim_end();
-            let known = history.own.iter().any(|m| m == message);
-            if !message.is_empty() && !known && history.own.len() < own {
-                history.own.push(message.to_owned());
+            if seen_authors.insert(author.to_owned()) {
+                history.authors.push(author.to_owned());
+            }
+        }
+
+        // 只为命中的本人提交单独取 `%B`；在大仓库中没有本人提交时跳过第二次进程调用。
+        if !own_oids.is_empty() && own > 0 {
+            let mut command = self.command(root);
+            command.args(["show", "-s", "--format=%B%x1e", "--end-of-options"]);
+            command.args(&own_oids);
+            if let Ok(stdout) = self.run(&mut command, STATUS_TIMEOUT, cancel) {
+                let mut seen_own: HashSet<String> = HashSet::new();
+                for record in String::from_utf8_lossy(&stdout).split('\x1e') {
+                    let message = record.trim_start_matches('\n').trim_end();
+                    if !message.is_empty() && seen_own.insert(message.to_owned()) {
+                        history.own.push(message.to_owned());
+                        if history.own.len() >= own {
+                            break;
+                        }
+                    }
+                }
             }
         }
         Ok(history)
@@ -436,4 +471,22 @@ pub(super) fn commit_parents(commit: &str) -> Vec<String> {
         .filter_map(|line| line.strip_prefix("parent "))
         .map(|oid| oid.trim().to_owned())
         .collect()
+}
+
+/// 返回 `git diff` 输出 `diff` 中新增的行（不含开头的 `+`）。
+///
+/// 只读第一个 `@@` 之后的行：文件头里的 `+++ b/…` 不是新增的内容，而内容以 `++` 开头的新增行
+/// 在差异里同样以 `+++` 开头，不能按前缀区分。
+pub(super) fn added_in_diff(diff: &str) -> impl Iterator<Item = &str> {
+    let mut in_hunk = false;
+    diff.lines().filter_map(move |line| {
+        if line.starts_with("diff ") {
+            in_hunk = false;
+        } else if line.starts_with("@@") {
+            in_hunk = true;
+        } else if in_hunk {
+            return line.strip_prefix('+');
+        }
+        None
+    })
 }

@@ -85,6 +85,22 @@ fn read_catalog(mut endpoint: Endpoint, reference: Option<&str>) -> Result<Vec<M
 }
 
 impl App {
+    pub(crate) fn set_ai_settings_project(&mut self, project: Option<PathBuf>) {
+        if self.settings.ai_project != project {
+            self.settings.ai_project = project;
+            self.settings.cache = None;
+            self.request_redraw();
+        }
+    }
+
+    pub(in crate::app) fn ai_project_path(&self) -> Option<&std::path::Path> {
+        if self.is_settings_window() {
+            self.settings.ai_project.as_deref()
+        } else {
+            self.session_path()
+        }
+    }
+
     pub(crate) fn ai_settings_service(&self) -> AiService<'_> {
         if let Some(draft) = &self.settings.ai_draft {
             return self.config.ai_provider_service(&draft.provider);
@@ -445,7 +461,7 @@ impl App {
             };
             Some(provider.name.clone())
         };
-        if let Some(path) = self.session_path() {
+        if let Some(path) = self.ai_project_path() {
             let Some(path) = path.to_str().map(str::to_owned) else {
                 self.notify(NoticeKind::Warning, t!("settings-ai-project-path-invalid"));
                 return;

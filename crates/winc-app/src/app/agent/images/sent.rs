@@ -78,6 +78,7 @@ impl SentImage {
                     style: Style {
                         flags: Style::SMALL,
                         link: 1,
+                        ..Default::default()
                     },
                 },
                 Run {
@@ -85,6 +86,7 @@ impl SentImage {
                     style: Style {
                         flags: Style::SMALL,
                         link: 0,
+                        ..Default::default()
                     },
                 },
                 Run {
@@ -92,6 +94,7 @@ impl SentImage {
                     style: Style {
                         flags: Style::SMALL,
                         link: 2,
+                        ..Default::default()
                     },
                 },
             ],

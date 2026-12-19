@@ -11,7 +11,7 @@ impl App {
         self.git.panel.docked
             && !self.git.panel.full
             && self.log_view().is_some_and(|view| {
-                view.query.path.is_some() && view.compare.is_none() && view.anchor.is_none()
+                view.query.path.is_some() && view.compare.is_none() && !view.multi_selected()
             })
     }
 
@@ -31,9 +31,7 @@ impl App {
                 self.diff.land = land;
             }
             None => {
-                self.git.log.open_first = (self.log_view())
-                    .and_then(|view| view.selected_oid())
-                    .map(str::to_owned);
+                self.git.log.open_first = (self.log_view()).and_then(|view| view.selected_key());
             }
         }
     }

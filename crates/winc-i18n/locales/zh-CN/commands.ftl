@@ -6,18 +6,27 @@ cmd-go-to-symbol = 转到文件中的符号…
 cmd-go-to-line = 转到行…
 cmd-go-to-definition = 转到定义
 cmd-go-to-implementation = 转到实现
+cmd-go-to-supertypes = 转到父级类型
+cmd-go-to-declaration = 转到声明
+cmd-switch-header-source = 切换头文件/源文件
+cmd-go-to-related-file = 转到相关文件
+cmd-go-to-type-definition = 转到类型定义
 cmd-open-link = 打开链接
 cmd-find-references = 查找引用
 cmd-go-back = 后退
 cmd-go-forward = 前进
+cmd-jump-history = 显示跳转历史
 cmd-settings = 设置
 cmd-export-settings = 导出设置…
+cmd-open-config = 打开全局配置文件
 cmd-import-settings = 导入设置…
 cmd-release-notes = 更新日志
 cmd-recent-notices = 最近的提示
 cmd-keyboard-shortcuts = 快捷键
 cmd-record-keys = 录制按键
 cmd-new-file = 新建文件
+cmd-new-file-in-current-folder = 在当前目录下新建文件
+cmd-new-file-in-root = 在根目录新建文件
 cmd-new-window = 新建窗口
 cmd-reload-from-disk = 从磁盘重新加载
 cmd-open-file = 打开…
@@ -38,6 +47,7 @@ cmd-save-all = 全部保存
 cmd-close-tab = 关闭标签页
 cmd-close-other-tabs = 关闭其他标签页
 cmd-close-all-tabs = 关闭所有标签页
+cmd-toggle-pin-tab = 切换固定标签页
 cmd-reopen-closed = 重新打开关闭的标签页
 cmd-split-right = 向右拆分
 cmd-split-down = 向下拆分
@@ -53,6 +63,7 @@ cmd-move-terminal-to-group = 终端：移到新分栏
 cmd-move-terminal-to-other-dock = 终端：移到另一侧面板
 cmd-move-terminal-to-editor = 终端：移到编辑区
 cmd-new-editor-terminal = 终端：在编辑区新建
+cmd-new-ssh-terminal = 在 SSH 主机上新建终端…
 cmd-move-terminal-to-panel = 终端：移到面板
 cmd-next-terminal-pane = 终端中的下一个窗格
 cmd-previous-terminal-pane = 终端中的上一个窗格
@@ -149,6 +160,7 @@ cmd-copy-lines-down = 向下复制行
 cmd-join-lines = 合并行
 cmd-expand-selection = 扩大选区
 cmd-shrink-selection = 缩小选区
+cmd-select-line = 选取整行
 cmd-add-cursor-above = 在上方添加光标
 cmd-add-cursor-below = 在下方添加光标
 cmd-add-next-occurrence = 将选择添加到下一个匹配项
@@ -165,6 +177,7 @@ cmd-column-select-right = 列选择：向右
 cmd-jump-to-bracket = 转到括号
 cmd-transform-to-uppercase = 转换为大写
 cmd-transform-to-lowercase = 转换为小写
+cmd-transform-toggle-case = 切换大小写
 cmd-transform-to-titlecase = 转换为词首字母大写
 cmd-sort-lines-ascending = 按升序排列行
 cmd-sort-lines-descending = 按降序排列行
@@ -229,10 +242,11 @@ cmd-delete-file-permanently = 永久删除
 cmd-open-selected = 打开
 cmd-preview-selected = 打开（焦点保留在文件树）
 cmd-find-in-folder = 在目录中查找…
+cmd-collapse-all-folders = 折叠所有目录
 cmd-toggle-sidebar = 显示或隐藏侧栏
 cmd-focus-sidebar = 聚焦到侧栏
 cmd-show-files = 显示文件
-cmd-show-outline = 显示大纲
+cmd-show-outline = 显示或隐藏大纲
 cmd-increase-font-size = 放大字号
 cmd-decrease-font-size = 缩小字号
 cmd-reset-font-size = 还原字号
@@ -270,6 +284,7 @@ cmd-next-diff-file = 下一个文件
 cmd-previous-diff-file = 上一个文件
 cmd-toggle-diff-layout = 切换差异单栏视图
 cmd-git-show-changes = Git：显示差异
+cmd-diff-open-source = 差异：转到源文件
 cmd-git-show-all-changes = Git：显示未提交的更改
 cmd-git-toggle-combined-diff = Git：切换合并差异视图
 cmd-changes-show-diff = Git：显示选中文件的差异
@@ -280,6 +295,7 @@ cmd-git-go-to-revision = Git：转到提交号、分支或标签…
 cmd-git-reword-commit = Git：编辑提交说明…
 cmd-git-go-to-child-commit = Git：转到子提交
 cmd-git-go-to-parent-commit = Git：转到父提交
+cmd-git-refresh-log = Git：刷新日志
 cmd-git-show-output = Git：显示输出
 cmd-git-generate-commit-message = Git：生成提交信息
 cmd-git-clone = Git：克隆仓库…
@@ -303,9 +319,11 @@ cmd-git-unstage-all = Git：取消暂存全部更改
 cmd-git-stage-file = Git：暂存当前文件
 cmd-git-file-history = Git：显示当前文件的历史
 cmd-git-compare-with-branch = Git：与分支比较…
+cmd-git-compare-with-previous = Git：与上一版本比较
 cmd-git-selection-history = Git：显示所选代码的历史
 cmd-git-blame = Git：逐行追溯
 cmd-show-commit = Git：提交…
+cmd-git-focus-changes = Git：聚焦改动列表
 cmd-git-revert-change = Git：回滚光标处的更改
 cmd-toggle-terminal = 聚焦或隐藏终端
 cmd-toggle-terminal-panel = 终端：显示或隐藏面板
@@ -381,21 +399,30 @@ cmd-cli-usage =
       wicode                  恢复上次打开的目录
       wicode .                打开当前目录
       wicode 文件:行[:列]     打开文件并转到指定行，也可写范围（文件:10-20）
+      wicode 文件 行 [列]     跳到指定行和列，数字与已有文件或目录同名时按路径打开
       wicode 新文件           打开尚不存在的文件，保存时创建
       wicode ssh://主机/目录 [ssh://主机/文件:行[:列]]
-                            打开远端主机上的目录和其中的文件（需要启用远程模块）
+                              打开远端主机上的目录和其中的文件（需要启用远程模块）
       wicode -                读取标准输入（例如 cargo build 2>&1 | wicode -）
+      wicode plugin new 插件标识 [-o 目录]
+                              创建含示例命令、插件栏按钮和翻译的插件目录（默认以标识命名）
+      wicode plugin check [目录]
+                              检查插件目录（默认为当前目录）并列出问题
+      wicode plugin pack [目录] [-o 文件.zip]
+                              检查插件目录并打包为 WiCode 可以安装的压缩包（默认为「标识-版本.zip」）
+      wicode plugin import-vscode 扩展目录 [-o 目录]
+                              将 VS Code 扩展的代码片段、语言和配色主题转换为新的插件目录（默认为「发布者.名称-wicode」）
       -g, --goto 文件:行[:列]
-                            与直接写「文件:行[:列]」相同，供以此写法调用编辑器的工具使用
+                              与直接写「文件:行[:列]」相同，供以此写法调用编辑器的工具使用
       -d, --diff 文件1 文件2
-                            并排比较两个文件，可多次给出（例如 git difftool：wicode -w -d "$LOCAL" "$REMOTE"）
+                              并排比较两个文件，可多次给出（例如 git difftool：wicode -w -d "$LOCAL" "$REMOTE"）
       -m, --merge 当前 对方 共同祖先 结果
-                            三路合并，在结果文件中解决冲突（例如 git mergetool：wicode -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"）
-      -a, --add             将目录添加到当前窗口的项目中（例如 wicode -a .）
-      -w, --wait            文件的标签页全部关闭后再退出（例如 git config core.editor "wicode -w"）
-      -n, --new-instance    不复用正在运行的 WiCode，启动新进程（例如在 WiCode 的终端中运行开发版本）
-      -h, --help            显示帮助
-      -v, --version         显示版本号
+                              三路合并，在结果文件中解决冲突（例如 git mergetool：wicode -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"）
+      -a, --add               将目录添加到当前窗口的项目中（例如 wicode -a .）
+      -w, --wait              文件的标签页全部关闭后再退出（例如 git config core.editor "wicode -w"）
+      -n, --new-instance      不复用正在运行的 WiCode，启动新进程（例如在 WiCode 的终端中运行开发版本）
+      -h, --help              显示帮助
+      -v, --version           显示版本号
 cmd-cli-unknown-option = 无法识别的选项「{ $flag }」
 cmd-cli-bad-link = 无法打开链接「{ $link }」：应为 wicode://file/ 加绝对路径
 cmd-cli-bad-ssh = 无法打开「{ $link }」：应为 ssh://[用户@]主机[:端口]/绝对路径
@@ -416,6 +443,43 @@ cmd-cli-wait-folder = 「{ $path }」是目录，--wait 只能打开文件
 cmd-cli-open-failed = 无法打开「{ $path }」：{ $error }
 cmd-cli-no-such-folder = 目录不存在
 cmd-cli-event-loop-failed = 无法创建事件循环：{ $error }
+cmd-cli-plugin-needs-command = wicode plugin 需要指定命令：new、check、pack 或 import-vscode
+cmd-cli-plugin-unknown-command = 无法识别的插件命令「{ $command }」，应为 new、check、pack 或 import-vscode
+cmd-cli-plugin-extra-argument = 多余的参数「{ $arg }」，只能指定一个插件目录
+cmd-cli-plugin-output-needs-file = -o 需要指定文件名
+cmd-cli-plugin-not-folder = 不是目录
+cmd-cli-plugin-unreadable = 无法读取插件目录「{ $path }」：{ $error }
+cmd-cli-plugin-error = 错误
+cmd-cli-plugin-warning = 警告
+cmd-cli-plugin-summary = { $errors } 个错误，{ $warnings } 个警告
+cmd-cli-plugin-pack-stopped = 插件存在错误，未打包
+cmd-cli-plugin-pack-several = 此目录包含多个插件，请分别打包每个插件目录
+cmd-cli-plugin-checking = 检查 { $path }
+cmd-cli-plugin-pack-unpackable = 无法打包「{ $file }」：以点号开头的文件、符号链接和插件目录之外的文件不会打包
+cmd-cli-plugin-pack-case = 「{ $file }」与「{ $other }」仅大小写不同，安装时会被拒绝
+cmd-cli-plugin-pack-too-large = 插件过大，无法打包为压缩包
+cmd-cli-plugin-overview-not-file = 不是普通文件
+cmd-cli-plugin-overview-too-large = 超过 64 KiB
+cmd-cli-plugin-overview-not-utf8 = 不是有效的 UTF-8 文本
+cmd-cli-plugin-write-failed = 无法写入「{ $path }」：{ $error }
+cmd-cli-plugin-packed = 已将 { $count } 个文件打包到 { $path }
+cmd-cli-plugin-new-needs-id = new 需要指定插件标识，例如 acme.tools
+cmd-cli-plugin-new-invalid-id = 插件标识「{ $id }」无效：只能使用小写字母、数字、「.」「-」和「_」，不能以「.」结尾，也不能以 con、aux、com1 等 Windows 设备名开头
+cmd-cli-plugin-new-extra-argument = 多余的参数「{ $arg }」，new 只接受一个插件标识
+cmd-cli-plugin-new-created = 已创建 { $path }。在 WiCode 中选择「设置 → 插件 → 添加插件 → 加载开发插件」以加载它。
+cmd-cli-plugin-import-needs-folder = import-vscode 需要指定 VS Code 扩展目录
+cmd-cli-plugin-import-unreadable = 无法读取扩展目录「{ $path }」：{ $error }
+cmd-cli-plugin-import-no-manifest = package.json 不是 JSON 对象
+cmd-cli-plugin-import-outside = 不是扩展目录中的文件
+cmd-cli-plugin-import-too-large = 超过 { $limit } MiB
+cmd-cli-plugin-import-occupied = 输出目录「{ $path }」不为空
+cmd-cli-plugin-import-file-skipped = 已跳过 { $file }：{ $error }
+cmd-cli-plugin-import-snippet-syntax = 已跳过 { $file } 中的代码片段「{ $name }」：使用了 WiCode 不支持的片段语法
+cmd-cli-plugin-import-snippet-fields = 已跳过 { $file } 中的代码片段「{ $name }」：前缀或正文缺失或无效
+cmd-cli-plugin-import-language = 已跳过 { $file }：语言「{ $language }」既不是内置语言，也不是扩展定义的语言
+cmd-cli-plugin-import-extension = 已跳过语言「{ $language }」的扩展名「{ $extension }」：WiCode 只匹配单段扩展名
+cmd-cli-plugin-import-not-converted = 未转换：{ $items }
+cmd-cli-plugin-import-converted = 已写入 { $path }：{ $snippets } 个代码片段、{ $languages } 个语言条目、{ $themes } 个主题
 
 ## 「快捷键」页：命令的生效范围和分组
 
@@ -436,6 +500,14 @@ cmd-group-edit = 编辑
 cmd-group-find = 查找
 cmd-group-tree = 文件树
 cmd-group-view = 视图
+cmd-group-plugins = 插件
 
 cmd-clear-recent = 清空最近列表
+
+cmd-insert-snippet = 插入代码片段…
+cmd-new-plugin = 插件：新建插件…
+cmd-edit-snippets = 编辑代码片段
+cmd-edit-project-snippets = 编辑项目代码片段
+completion-kind-snippet = 代码片段
+
 cmd-toggle-agent = 智能助手：打开或关闭对话标签

@@ -18,7 +18,7 @@ impl App {
     }
 
     pub(in crate::app) fn agent_service(&self) -> Option<winc_config::AiService<'_>> {
-        self.config.ai_project_service(self.session_path())
+        self.config.ai_project_service(self.ai_project_path())
     }
 
     pub(in crate::app) fn agent_provider_mut(&mut self) -> Option<&mut winc_config::AiProvider> {

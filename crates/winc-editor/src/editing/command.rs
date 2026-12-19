@@ -194,6 +194,8 @@ pub enum Command {
     ExpandSelection,
     /// 缩小选区（`⌃⇧⌘←`）：退回到上一次扩大之前的选区。
     ShrinkSelection,
+    /// 选取当前行（含行尾换行符）；重复执行时向下扩展一行。
+    SelectLine,
     /// 撤销上一个撤销单元。
     Undo,
     /// 重做最近撤销的撤销单元。
@@ -225,6 +227,7 @@ impl Command {
                 | Command::JumpToBracket
                 | Command::ExpandSelection
                 | Command::ShrinkSelection
+                | Command::SelectLine
         )
     }
 }
@@ -307,6 +310,17 @@ impl Document {
                 }
                 return;
             }
+            Command::SelectLine => {
+                let start = self
+                    .text
+                    .line_start(self.text.line_of(self.selection.from()));
+                let end = self
+                    .text
+                    .line_span(self.text.line_of(self.selection.to()))
+                    .end;
+                self.selection = Selection::new(start, end);
+                return;
+            }
             _ => {}
         }
 
@@ -326,6 +340,7 @@ impl Document {
                     lsp: &mut self.lsp,
                     inlays: &mut self.inlays,
                     run: &mut self.run,
+                    snippet: &mut self.snippet_edits,
                 };
                 let result = if undo {
                     self.history.undo(&mut text)
@@ -376,6 +391,7 @@ impl Document {
         }
         let delta = self.line_delta(delta);
         // CSV 按列对齐显示时，按绘制出的列位置上下移动，保持在同一列。
+        let rule = self.cell_rule(tab_width);
         let (pos, goal) = match self.columns(tab_width) {
             Some(columns) => movement::vertical(
                 &self.text,
@@ -384,17 +400,26 @@ impl Document {
                 self.goal_cell,
                 Aligned {
                     columns: &columns,
-                    tab_width,
+                    rule: rule.with_advance(winc_core::text::Advance::GRID),
                 },
             ),
             // 内联提示和色块的宽度因行而异，按各行自己的显示列换算。
-            None if !self.inlays.is_empty() => self.inlay_vertical(delta, tab_width),
+            None if !self.inlays.is_empty()
+                || self.shows_whole_line(self.text.line_of(before))
+                || self
+                    .shows_whole_line(self.text.line_of(before).saturating_add_signed(delta)) =>
+            {
+                self.indexed_vertical(delta, tab_width)
+            }
             None => movement::vertical(
                 &self.text,
                 self.selection.head,
                 delta,
                 self.goal_cell,
-                tab_width,
+                winc_core::text::Units {
+                    rule,
+                    gaps: winc_core::text::Gaps::NONE,
+                },
             ),
         };
         self.goal_cell = Some(goal);
@@ -404,16 +429,16 @@ impl Document {
 
     /// 返回光标上下移动 `delta` 行后的（位置，目标显示列），显示列计入各行的内联提示；越过首尾
     /// 的规则见 [`movement::vertical`]。
-    fn inlay_vertical(&self, delta: isize, tab_width: usize) -> (usize, usize) {
+    fn indexed_vertical(&self, delta: isize, tab_width: usize) -> (usize, usize) {
         let (line, col) = self.text.pos_to_line_col(self.selection.head);
-        let goal = (self.goal_cell).unwrap_or_else(|| self.col_to_cell(line, col, tab_width));
+        let goal = (self.goal_cell).unwrap_or_else(|| self.col_to_x(line, col, tab_width));
         let Some(target) = line.checked_add_signed(delta) else {
             return (0, goal);
         };
         if target >= self.text.line_count() {
             return (self.text.end_pos(), goal);
         }
-        let col = self.cell_to_col(target, goal, tab_width);
+        let col = self.x_to_col(target, goal, tab_width);
         let pos = self.text.line_col_to_pos(target, col);
         (movement::snap_to_grapheme(&self.text, pos), goal)
     }
@@ -674,8 +699,8 @@ fn insert(
         '[' => Some(']'),
         '{' => Some('}'),
         // 单引号不是字符串定界符的语言（如 Rust），单引号多用于生命周期，不补全。
-        '\'' if !language.single_quote_string => None,
-        '`' if !language.backtick_string => None,
+        '\'' if !wrapping && !language.single_quote_string => None,
+        '`' if !wrapping && !language.backtick_string => None,
         // 紧跟在单词之后的引号多用作撇号（如 don't），不补全；紧跟在同种引号之后时通常是在
         // 输入连续引号（```、"""），同样不补全。
         '"' | '\'' | '`' => (wrapping || !follows_word_or_quote(prev, c)).then_some(c),

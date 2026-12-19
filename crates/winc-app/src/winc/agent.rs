@@ -33,6 +33,34 @@ impl Shared {
 }
 
 impl Winc {
+    /// Capture open document paths and unsaved edits together for cross-window handoffs.
+    pub(super) fn refresh_shared_documents(&self) {
+        // 逐项比较，没有变化时不分配内存；耗时与各窗口打开的文档数成正比。
+        let documents = || {
+            self.windows.iter().flat_map(|slot| {
+                let paths = slot.app.editor.documents.iter();
+                paths.filter_map(|doc| {
+                    Some((
+                        slot.key,
+                        doc.path.as_deref()?,
+                        doc.is_dirty() || doc.in_provisional(),
+                    ))
+                })
+            })
+        };
+        let same = {
+            let known = self.shared.documents.borrow();
+            known.len() == documents().count()
+                && (known.iter().zip(documents())).all(|((k, p, dirty), (key, path, unsaved))| {
+                    *k == key && p == path && *dirty == unsaved
+                })
+        };
+        if !same {
+            let fresh = documents().map(|(key, path, unsaved)| (key, path.to_path_buf(), unsaved));
+            *self.shared.documents.borrow_mut() = fresh.collect();
+        }
+    }
+
     pub(crate) fn route_agent_event(&mut self, event: UserEvent) {
         let id = match &event {
             UserEvent::AgentUpdate(id, _)

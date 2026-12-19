@@ -35,6 +35,8 @@ pub(super) struct LiveRaw {
     prose: bool,
     /// 输入法正在组合的文字；只排入正文和表格。
     preedit: Option<Arc<str>>,
+    /// 文档中的链接引用定义（用于解析单段中的引用式链接与图片）。
+    link_defs: Option<Arc<str>>,
 }
 
 /// 读取光标所在叶子块 `live` 的顶层块现在的原文；没有光标或文档不是文本时返回 `None`。
@@ -58,6 +60,7 @@ pub(super) fn live_raw(app: &App, parsed: &Markdown, live: Option<&LiveLeaf>) ->
         caret: snap(live.at).saturating_sub(start),
         prose: live.prose,
         preedit: ((live.prose || live.table) && !preedit.is_empty()).then(|| Arc::from(preedit)),
+        link_defs: parsed.link_defs.clone(),
     })
 }
 
@@ -97,8 +100,13 @@ pub(super) fn with_cx<R>(
     let p = &*app.palette;
     let doc = app.editor.active().and_then(|d| d.path.clone());
     let remote = app.config.markdown_remote_images != Some(false);
-    let image_path =
-        |url: &str| crate::app::preview::markdown::image_path(doc.as_deref(), url, remote);
+    // 插件的说明标签没有路径：本地图片只在插件目录之内解析，网址的图片照常处理。
+    let root = app.plugin_doc_root();
+    let image_path = |url: &str| {
+        let found = crate::app::preview::markdown::image_path(doc.as_deref(), url, remote);
+        let confined = || crate::app::plugins::confined_path(root.as_deref()?, url);
+        found.or_else(confined)
+    };
     let token = |kind| p.token(kind);
     let markdown = &mut app.preview.markdown;
     let mut cx = Cx {
@@ -121,6 +129,7 @@ pub(super) fn with_cx<R>(
         cell: None,
         preedit: false,
         line_numbers: key.numbers,
+        code_wrap: key.code_wrap,
         tall: key.tall,
         repeat: 0,
         toggles: HashMap::new(),
@@ -153,7 +162,7 @@ pub(super) fn lay_block(
     cx.memo.take_touched();
     cx.raw = raw.map(|r| {
         let (text, preedit) = (Arc::clone(&r.text), r.preedit.clone());
-        Raw::new(
+        let mut raw = Raw::new(
             text,
             r.leaf.clone(),
             r.parsed_end,
@@ -161,7 +170,9 @@ pub(super) fn lay_block(
             r.caret,
             r.prose,
             preedit,
-        )
+        );
+        raw.link_defs = r.link_defs.clone();
+        raw
     });
     cx.preedit = false;
     cx.cell = None;

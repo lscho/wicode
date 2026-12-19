@@ -13,7 +13,12 @@ use winc_editor::{SaveJob, Saved};
 use super::*;
 
 /// 后台保存完成的结果：文档、成功时是否不提示、保存结果。
-type Done = (DocumentId, bool, Saved);
+type Done = (
+    DocumentId,
+    bool,
+    Saved,
+    Option<Box<crate::app::settings::diagnostics::Checked>>,
+);
 
 /// 等待后台保存期间检查远端连接是否还有响应的间隔（毫秒）。
 const STALL_CHECK: std::time::Duration = std::time::Duration::from_millis(250);
@@ -52,9 +57,10 @@ impl App {
             .document(id)
             .and_then(|d| d.path.as_deref())
             .and_then(crate::app::agent::WorkspaceWrite::begin);
+        let snapshot = self.config_snapshot(id);
         let save = move || {
             let _writing = writing;
-            let _ = sender.send((id, quiet, job.run()));
+            let _ = sender.send((id, quiet, job.run(), snapshot.map(|s| s.check())));
         };
         // 远端的文件与改名、移动、删除在同一个线程上按顺序执行。
         let remote = (self.editor.document(id))
@@ -116,7 +122,7 @@ impl App {
         })
     }
 
-    fn saved_in_background(&mut self, (id, quiet, saved): Done) {
+    fn saved_in_background(&mut self, (id, quiet, saved, checked): Done) {
         self.disk.saves.running.remove(&id);
         let Some(doc) = self.editor.document_mut(id) else {
             return;
@@ -133,7 +139,11 @@ impl App {
                 self.lsp_saved(id);
                 self.run_file_saved(id);
                 self.exclude_file_saved(id);
-                self.config_file_saved(id);
+                if let Some(checked) = checked {
+                    self.config_checked(id, checked, true)
+                }
+                self.snippet_file_saved(id);
+                self.theme_file_saved(id);
                 if let Some(path) = &path
                     && self
                         .editor
@@ -143,6 +153,7 @@ impl App {
                 {
                     self.rescan_tree_paths(std::slice::from_ref(path));
                 }
+                self.run_plugins_after_save(id);
                 self.request_redraw();
             }
             Err(e) => self.save_failed(id, &name, &e),
@@ -171,10 +182,20 @@ impl App {
             name = name,
             error = error.to_string()
         );
-        let doc = self.editor.document(id).filter(|doc| !doc.is_large());
-        let path = doc.and_then(|doc| doc.path.as_deref());
-        if path.is_some_and(|path| crate::elevated::can_retry(path, error)) {
-            self.notify_with(NoticeKind::Error, message, NoticeAction::SaveAsAdmin(id));
+        let path = self
+            .editor
+            .document(id)
+            .filter(|doc| !doc.is_large())
+            .and_then(|doc| doc.path.as_deref());
+        if let Some(path) = path.filter(|path| crate::elevated::can_retry(path, error)) {
+            if cfg!(unix) && self.is_user_config(path) {
+                self.notify(
+                    NoticeKind::Error,
+                    winc_i18n::t!("workspace-save-config-private"),
+                );
+            } else {
+                self.notify_with(NoticeKind::Error, message, NoticeAction::SaveAsAdmin(id));
+            }
         } else {
             self.notify(NoticeKind::Error, message);
         }
@@ -188,6 +209,24 @@ impl App {
     pub(in crate::app) fn save_as_admin(&mut self, id: DocumentId) {
         if self.saving(id) {
             return;
+        }
+        if let Some(doc) = self.editor.document(id)
+            && doc
+                .path
+                .as_deref()
+                .is_some_and(|path| self.is_user_config(path))
+        {
+            // 管理员写入原地保留权限，不能用来替代配置文件的私有写入。
+            if cfg!(unix) {
+                self.notify(
+                    NoticeKind::Error,
+                    winc_i18n::t!("workspace-save-config-private"),
+                );
+                return;
+            }
+            if !self.check_user_config_encoding(doc.encoding) {
+                return;
+            }
         }
         let Some(doc) = self.editor.document_mut(id) else {
             return;
@@ -222,13 +261,19 @@ impl App {
         };
         self.disk.saves.running.insert(id);
         let sender = self.disk.saves.results.0.clone();
+        let snapshot = self.config_snapshot(id);
         let owner = crate::elevated::Owner::of(self.window.handle.as_deref());
         let writing = crate::app::agent::WorkspaceWrite::begin(handed.target());
         self.spawn_blocking_then(UserEvent::Saved, move || {
             let _writing = writing;
             let result = crate::elevated::write(&copy, handed.target(), owner);
             let _ = winc_backend::fs::remove_all(&dir);
-            let _ = sender.send((id, false, handed.finish(result)));
+            let _ = sender.send((
+                id,
+                false,
+                handed.finish(result),
+                snapshot.map(|s| s.check()),
+            ));
         });
     }
 }

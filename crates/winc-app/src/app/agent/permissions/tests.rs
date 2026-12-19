@@ -302,11 +302,18 @@ fn long_turn_can_finish_or_resume_after_a_guard_without_duplicate_effects() {
     use crate::app::agent::test_server::serve_requests;
     use std::io::Write;
     use std::net::TcpListener;
-    for (count, path, expected) in [
-        (35, "file", 35),
-        (MAX_TOOLS + 1, "file", 0),
-        (4, "missing", 3),
+    for (batches, expected) in [
+        // A single failed tool between successful groups must not stop the
+        // next batch when the cumulative count reaches the old limit of 32.
+        (
+            vec![(16, "file"), (1, "missing"), (15, "file"), (3, "file")],
+            35,
+        ),
+        (vec![(MAX_TOOLS + 1, "file")], 0),
+        (vec![(4, "missing")], 3),
     ] {
+        let count: usize = batches.iter().map(|(n, _)| n).sum();
+        let requests = batches.len() + 1;
         let base = tempfile::tempdir().unwrap();
         let root = base.path().join("repo");
         fs::create_dir(&root).unwrap();
@@ -321,9 +328,10 @@ fn long_turn_can_finish_or_resume_after_a_guard_without_duplicate_effects() {
         let server = std::thread::spawn(move || {
             let mut n = 0;
             serve_requests(listener, stop, |conn, _| {
-                let args = format!(r#"{{"path":"{path}"}}"#);
-                let reply = if n == 0 {
+                let reply = if let Some(&(count, path)) = batches.get(n) {
+                    let args = format!(r#"{{"path":"{path}"}}"#);
                     tool_reply(&vec![("read_file", args.as_str()); count])
+                        .replace("call_read_file_", &format!("call_{n}_read_file_"))
                 } else {
                     "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"}}]}\n\ndata: [DONE]\n\n"
                         .into()
@@ -364,6 +372,6 @@ fn long_turn_can_finish_or_resume_after_a_guard_without_duplicate_effects() {
         );
         assert!(app.agent.chat.retry_row().is_none());
         drop(alive);
-        assert_eq!(server.join().unwrap(), 2);
+        assert_eq!(server.join().unwrap(), requests);
     }
 }

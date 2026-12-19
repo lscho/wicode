@@ -44,7 +44,7 @@ pub enum McpTransport {
 pub(super) fn read_servers(
     value: &Json,
     name: &str,
-    problems: &mut Vec<String>,
+    problems: &mut Problems,
 ) -> BTreeMap<String, McpServer> {
     let Some(servers) = value.as_object() else {
         problems.push(t!("config-mcp-servers-object", name = name));

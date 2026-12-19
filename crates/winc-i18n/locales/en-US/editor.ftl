@@ -35,7 +35,7 @@ editor-replaced = Replaced { $count ->
     }
 editor-find-large-multiline = Multiline regex search isn’t supported in large files
 editor-replace-all-pending = Search isn’t finished yet; try Replace All again shortly
-editor-replace-all-too-many = More than 10,000 matches; can’t replace all
+editor-replace-all-too-many = More than 1,000,000 matches; can’t replace all
 editor-replace-all-gave-up = The regular expression backtracked too much on some lines, so the results are incomplete; can’t replace all
 editor-replace-too-long = The matched text is too long to replace
 editor-large-no-multi-cursor = The file is too large for multi-cursor search
@@ -72,10 +72,18 @@ editor-symbol-section = Section
 editor-definition-no-name = No name to look up at the cursor
 editor-no-link = No link at the cursor
 editor-usages-not-found = No other usages of “{ $name }” found
+editor-header-source-not-found = No matching header or source file found
+editor-related-file-not-found = No related file in this folder
 editor-definition-at-caret = The cursor is already at the definition of “{ $name }”
 editor-definition-not-found = No definition of “{ $name }” found
 editor-implementation-not-found = No implementation of “{ $name }” found
+editor-supertypes-not-found = No supertype of “{ $name }” found
+editor-declaration-not-found = No declaration of “{ $name }” found
+editor-type-definition-not-found = No type definition of “{ $name }” found
 editor-implementation-unavailable = The language server can’t find implementations
+editor-supertypes-unavailable = The language server can’t find supertypes
+editor-declaration-unavailable = The language server can’t find declarations
+editor-type-definition-unavailable = The language server can’t find type definitions
 editor-open-folder-first = Open a folder first
 editor-places-definitions-count = { $count ->
         [one] { $count } definition
@@ -89,9 +97,25 @@ editor-places-implementations-count = { $count ->
         [one] { $count } implementation
        *[other] { $count } implementations
     }
+editor-places-supertypes-count = { $count ->
+        [one] { $count } supertype
+       *[other] { $count } supertypes
+    }
+editor-places-declarations-count = { $count ->
+        [one] { $count } declaration
+       *[other] { $count } declarations
+    }
+editor-places-type-definitions-count = { $count ->
+        [one] { $count } type definition
+       *[other] { $count } type definitions
+    }
 editor-places-bookmarks-count = { $count ->
         [one] { $count } bookmark
        *[other] { $count } bookmarks
+    }
+editor-places-jump-history-count = { $count ->
+        [one] { $count } location
+       *[other] { $count } locations
     }
 editor-places-search-count = { $count ->
         [one] { $count } result
@@ -101,10 +125,18 @@ editor-places-no-match = No matching locations
 editor-places-usages-suffix = { " " }usages
 editor-places-definitions-suffix = { " " }definitions
 editor-places-implementations-suffix = { " " }implementations
+editor-places-supertypes-suffix = { " " }supertypes
+editor-places-declarations-suffix = { " " }declarations
+editor-places-type-definitions-suffix = { " " }type definitions
 editor-places-definitions = Definitions
 editor-places-implementations = Implementations
+editor-places-supertypes = Supertypes
+editor-places-declarations = Declarations
+editor-places-type-definitions = Type Definitions
 editor-places-usages = Usages
 editor-places-bookmarks = Bookmarks
+editor-places-jump-history = Jump History
+editor-jump-history-none = No jump history
 
 ## Diff view.
 
@@ -302,7 +334,7 @@ hex-status-selected = Offset { $offset } · { $count } bytes selected
 hex-copy-too-large = The selection is larger than { $limit }, so it wasn't copied
 hex-copy-failed = Couldn’t read the selected bytes: { $error }
 hex-goto-title = Go to Offset
-hex-goto-placeholder = 0x4E or 78
+hex-goto-placeholder = 0x4E, 78, or 0x10+8
 hex-goto-total = { $size } in total
 editor-readonly-hex = The hex view is read-only
 editor-definition-in-dependencies = “{ $name }” isn’t defined in the project; searching dependencies…
@@ -343,3 +375,6 @@ editor-json-too-deep = Couldn’t { $action ->
         [compact] minify
        *[pretty] pretty-print
     } JSON: nesting is deeper than { $depth } levels
+editor-readonly-preview-locked = Editing in the preview is locked
+editor-lock-preview = Lock Editing
+editor-unlock-preview = Enable Editing

@@ -111,6 +111,12 @@ impl App {
         {
             return;
         }
+        // 只看 Markdown 预览时，开关直接锁定或恢复预览里的编辑。
+        if item == StatusItem::ReadOnly
+            && self.editor.active().is_some_and(|d| d.preview_lockable())
+        {
+            return self.toggle_read_only();
+        }
         let Some(&(rect, _)) = self.hits.status.iter().find(|&&(_, i)| i == item) else {
             return;
         };
@@ -180,10 +186,12 @@ impl App {
                 }
             }
             MenuCommand::UseLanguage(i) => {
-                if let Some(&language) = winc_syntax::languages().get(i) {
+                if let Some(&language) = self.editor.languages().get(i) {
                     self.use_language(language);
                     self.update_state(move |state| state.remember_language(language.id));
-                    self.set_extension_language(Some(language));
+                    if winc_syntax::by_id(language.id).is_some() {
+                        self.set_extension_language(Some(language));
+                    }
                 }
             }
             MenuCommand::UsePlainText => {
@@ -193,16 +201,9 @@ impl App {
             MenuCommand::DetectLanguage => {
                 // 先取消扩展名所用的语言，再按文件名识别。
                 self.set_extension_language(None);
-                let name = self
-                    .editor
-                    .active()
-                    .and_then(|d| d.path.as_deref()?.file_name());
-                if let Some(name) = name.and_then(|n| n.to_str()).map(str::to_owned) {
-                    self.use_language(winc_syntax::detect(&name));
-                    // 回到按文件名识别（含首行的 `#!`），现场与备份不再记下语言。
-                    if let Some(doc) = self.editor.active_mut() {
-                        doc.set_language(&name);
-                    }
+                if self.editor.redetect_active_language() {
+                    self.relayout();
+                    self.request_redraw();
                 }
             }
             _ => {}
@@ -277,7 +278,7 @@ impl App {
                 let damaged = doc.encoding == Encoding::Lossy;
                 self.sync_lsp_documents();
                 if self.editor.active().is_some_and(|d| d.id == id) {
-                    self.caches.sticky_cache = None;
+                    self.caches.sticky_cache.clear();
                     self.relayout();
                     self.clamp_scroll();
                     self.ensure_caret_visible();
@@ -300,6 +301,15 @@ impl App {
 
     /// 将当前文档的保存编码改为 `encoding`，并立即保存。
     pub(super) fn save_with_encoding(&mut self, encoding: Encoding) {
+        if self
+            .editor
+            .active()
+            .and_then(|doc| doc.path.as_deref())
+            .is_some_and(|path| self.is_user_config(path))
+            && !self.check_user_config_encoding(encoding)
+        {
+            return;
+        }
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
@@ -324,6 +334,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let (id, size) = (doc.id, doc.indent_size(tab_width));
+            self.convert_large_indentation(id, to_tabs, size);
+            return;
+        }
         match doc.convert_indentation(to_tabs, tab_width) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -347,6 +366,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let id = doc.id;
+            self.convert_large_line_ending(id, eol);
+            return;
+        }
         match doc.change_line_ending(eol) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -365,9 +393,7 @@ impl App {
         if leaves {
             self.set_preview_mode(PreviewMode::Source);
         }
-        if let Some(doc) = self.editor.active_mut() {
-            doc.choose_language(language);
-        }
+        self.editor.choose_active_language(language);
         self.relayout();
         self.request_redraw();
     }
@@ -380,10 +406,10 @@ impl App {
         let name = (self.editor.active())
             .and_then(|doc| winc_editor::file_name(doc.path.as_deref()?))
             .map(String::from);
-        let Some((name, extension)) = name.and_then(|name| {
-            let extension = winc_syntax::unrecognized_extension(&name)?;
-            Some((name, extension))
-        }) else {
+        let Some(extension) = name
+            .as_deref()
+            .and_then(winc_syntax::unrecognized_extension)
+        else {
             return;
         };
         let languages = &mut self.config.extension_languages;
@@ -400,25 +426,14 @@ impl App {
             self.extension_languages_changed();
             self.save_config();
         }
-        if let Some(doc) = self.editor.active_mut() {
-            doc.set_language(&name);
-        }
+        self.editor.redetect_active_language();
     }
 
-    /// 按配置 `editor.extensionLanguages` 重新识别语言：没有手动选过语言、扩展名内置规则认不出的
-    /// 文档改用该扩展名现在所用的语言。
+    /// 扩展名设置改变时按本窗口的规则重新识别，保留手动选择的语言。
     pub(in crate::app) fn extension_languages_changed(&mut self) {
         install_extension_languages(&self.config);
-        for doc in &mut self.editor.documents {
-            let name = (doc.path.as_deref())
-                .and_then(winc_editor::file_name)
-                .map(String::from);
-            if let Some(name) = name
-                && doc.chosen_language().is_none()
-                && winc_syntax::unrecognized_extension(&name).is_some()
-            {
-                doc.set_language(&name);
-            }
+        if !self.editor.refresh_languages() {
+            return;
         }
         self.relayout();
         self.request_redraw();

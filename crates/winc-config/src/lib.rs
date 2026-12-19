@@ -5,11 +5,17 @@
 //! `state.json` 中。写入都先写临时文件并落盘，再改名覆盖。
 
 mod config;
+mod lsp_command;
+pub use lsp_command::LspCommand;
 pub mod files;
 mod font;
 mod json;
+pub mod plugin;
+mod problem;
+pub use problem::{ConfigProblem, LspOptionsError};
 mod project;
 mod run;
+pub use run::split_tool_command;
 mod state;
 mod version;
 
@@ -17,14 +23,15 @@ mod version;
 pub const PROJECT_SETTINGS_DIR: &str = ".wicode";
 
 pub use config::{
-    AiProtocol, AiProvider, AiService, AutoPair, AutoPairs, AutoSave, BackgroundFit, Backup,
-    BracketGuides, Config, ContextWindowSource, CursorStyle, FolderDrop, ForwardPort, Imported,
-    LogPlacement, LspServer, McpServer, McpTransport, ModelThinking, NO_TOOL, OptionAsMeta,
-    OutlinePosition, PullMode, RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret,
-    SplitPosition, StartupView, TerminalRightClick, TextWidth, ThemeChoice, ThinkingKind,
-    ThinkingLevel, ThinkingRequest, ThinkingSource, TreeSortOrder, VimClipboard, VimMapMode,
-    VimMapping, WorktreeOpen, config_path, export_config, import_config, project_config_path,
-    set_settings_sections, themes_dir,
+    AiProtocol, AiProvider, AiService, AppIcon, AutoPair, AutoPairs, AutoSave, BackgroundFit,
+    Backup, BracketGuides, Config, ConfigFile, ContextWindowSource, CursorStyle,
+    ENVIRONMENT_SELECT, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer, McpServer,
+    McpTransport, ModelThinking, NO_TOOL, OptionAsMeta, OutlinePosition, PathSeparator, PullMode,
+    RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret, SplitPosition, StartupView,
+    TerminalRightClick, TextWidth, ThemeChoice, ThinkingKind, ThinkingLevel, ThinkingRequest,
+    ThinkingSource, TreeSortOrder, VimClipboard, VimMapMode, VimMapping, WorktreeOpen, config_path,
+    export_config, import_config, move_server_options, plugins_dir, project_config_path,
+    server_settings_span, set_settings_sections, themes_dir,
 };
 pub use font::{FontRequest, font_list, resolve_font, resolve_font_list};
 pub use json::Json;
@@ -35,12 +42,14 @@ pub use project::{
 };
 pub use run::{
     RunConfig, affects_detected_configs, create_run_configs, detected_run_configs,
-    load_run_configs, python_tool, run_configs_path,
+    load_run_configs, parse_run_configs, python_tool, run_configs_path,
 };
 pub use state::writer as state_writer;
 pub use state::{
-    AuxKind, AuxPanel, AuxSearch, AuxSession, BADGE_COLORS, FilePlace, MAX_COMMIT_MESSAGES,
-    MAX_PLACES, MAX_RECENT, MAX_RECENT_FILES, MAX_SESSIONS, PaneNode, RECENT_IN_MENU, Session,
+    ApprovalKey, AuxKind, AuxPanel, AuxSearch, AuxSession, BADGE_COLORS, Changelist,
+    ChangelistNameError, FilePlace, LspState, MAX_COMMIT_MESSAGES, MAX_PLACES,
+    MAX_PLUGIN_INPUT_PROJECTS, MAX_RECENT, MAX_RECENT_FILES, MAX_SESSIONS, PaneNode, PluginSource,
+    PluginUpdate, RECENT_IN_MENU, RegistrySource, RegistryStatus, RepoChangelists, Session,
     SessionPane, SessionPanes, SessionRepositories, State, Tab, TerminalEditor, TerminalGroup,
     TerminalSession, WindowFrame, state_path, terminal_outputs_dir,
 };

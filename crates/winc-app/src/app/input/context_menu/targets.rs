@@ -7,7 +7,7 @@ impl App {
     pub(super) fn recent_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
         let entry = if self.overlays.picker.open {
             if !self.overlays.picker.folders {
-                return None;
+                return self.snippet_context_target(x, y);
             }
             let parts = crate::app::workspace::picker::picker_parts(self, self.layout.picker);
             if !parts.list.contains(x, y) {
@@ -17,7 +17,7 @@ impl App {
             self.recent_entry(*self.overlays.picker.hits.get(row)?)?
         } else {
             if self.blocks_context_menu(x, y) {
-                return None;
+                return self.snippet_context_target(x, y);
             }
             match hit(&self.hits.start, x, y)? {
                 StartAction::Recent(i) | StartAction::Forget(i) => {
@@ -55,6 +55,21 @@ impl App {
         self.panels.global.selected.clone()
     }
 
+    /// 右键点在底部面板「搜索」结果列表的一行上：选中这一行，焦点给结果列表，返回行号。
+    pub(super) fn search_dock_context_target(&mut self, x: f32, y: f32) -> Option<usize> {
+        let Some(crate::app::workspace::search_dialog::DialogPart::Row(index)) =
+            self.docked_part_at(x, y)
+        else {
+            return None;
+        };
+        if self.search_dialog.stale {
+            return None;
+        }
+        self.search_dialog_select(index);
+        self.set_focus(Focus::SearchDock);
+        Some(index)
+    }
+
     /// 右键点在提交视图里的一条储藏上：返回它是第几条储藏。
     pub(super) fn stash_context_target(&self, x: f32, y: f32) -> Option<usize> {
         if !self.commit_shown() || self.git.commit.hits_generation != self.git.generation {
@@ -87,6 +102,40 @@ impl App {
         }
     }
 
+    /// 右键点在提交视图分组标题行上（勾选式下的默认列表或自定义列表，含空列表与其他仓库）：
+    /// 返回所属仓库根目录和分组。
+    pub(super) fn commit_group_target(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<(PathBuf, crate::app::CommitGroup)> {
+        if !self.commit_shown()
+            || self.git.commit.staging()
+            || self.git.commit.hits_generation != self.git.generation
+        {
+            return None;
+        }
+        match hit(&self.hits.commit, x, y)? {
+            CommitTarget::Group(group) | CommitTarget::GroupCheck(group)
+                if matches!(
+                    group,
+                    crate::app::CommitGroup::Changes | crate::app::CommitGroup::Custom(_)
+                ) =>
+            {
+                Some((self.git.root.clone()?, group))
+            }
+            CommitTarget::OtherGroup(repo, group) | CommitTarget::OtherGroupFiles(repo, group) => {
+                let mapped = match group {
+                    crate::app::OtherGroup::Changes => crate::app::CommitGroup::Changes,
+                    crate::app::OtherGroup::Custom(id) => crate::app::CommitGroup::Custom(id),
+                    _ => return None,
+                };
+                Some((self.git.repositories.get(repo)?.clone(), mapped))
+            }
+            _ => None,
+        }
+    }
+
     /// 右键点在提交视图改动列表里的一个文件上：选中它（不打开预览），返回它的路径。
     ///
     /// 点击目录或组标题时选中其下的各个文件，返回第一个文件的路径。
@@ -98,6 +147,11 @@ impl App {
             return None;
         }
         let (index, path) = match hit(&self.hits.commit, x, y)? {
+            target @ (CommitTarget::OtherFile(..)
+            | CommitTarget::OtherStagedFile(..)
+            | CommitTarget::OtherCheck(..)) => {
+                return self.select_other_file(target, true);
+            }
             CommitTarget::File(i) | CommitTarget::Check(i) => {
                 (i, self.git.status.as_ref()?.entries.get(i)?.path.clone())
             }
@@ -113,13 +167,14 @@ impl App {
             }
             // 组标题的处理方式同目录：菜单作用于组内的各个文件，组收起时同样适用。
             CommitTarget::Group(group) | CommitTarget::GroupCheck(group) => {
+                let root = self.git.root.as_deref();
                 let files: Vec<PathBuf> = self
                     .git
                     .status
                     .as_ref()?
                     .entries
                     .iter()
-                    .filter(|e| group.holds(e, self.git.commit.staging()))
+                    .filter(|e| self.git.commit.group_holds(root, group, e))
                     .map(|e| e.path.clone())
                     .collect();
                 let first = files.first()?.clone();

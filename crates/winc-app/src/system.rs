@@ -281,6 +281,53 @@ pub fn move_to_trash(path: &Path) -> io::Result<()> {
     }
 }
 
+/// 批量把路径移到系统废纸篓（远端路径直接删除）：Windows 上使用默认废纸篓且有多个本机路径时，
+/// 走单次 `SHFileOperationW` 批量调用，避免大批量回滚或删除时按文件逐个弹窗确认。
+pub fn trash_many(
+    paths: Vec<std::path::PathBuf>,
+    trash: fn(&Path) -> io::Result<()>,
+) -> Vec<(std::path::PathBuf, io::Result<()>)> {
+    #[cfg(windows)]
+    if paths.len() > 1
+        && !paths.iter().any(|p| winc_backend::is_remote(p))
+        && std::ptr::fn_addr_eq(trash, move_to_trash as fn(&Path) -> io::Result<()>)
+    {
+        let mut results = Vec::new();
+        let mut batch = Vec::new();
+        for path in paths {
+            if let Err(e) = winc_backend::ensure_local(&path) {
+                results.push((path, Err(e)));
+            } else if has_no_trash(&path, true) {
+                let res = winc_backend::fs::remove_all(&path);
+                results.push((path, res));
+            } else {
+                batch.push(path);
+            }
+        }
+        if !batch.is_empty() {
+            match crate::windows::move_all_to_recycle_bin(&batch) {
+                Ok(()) => results.extend(batch.into_iter().map(|p| (p, Ok(())))),
+                Err(e) => {
+                    if let Some(first) = batch.into_iter().next() {
+                        results.push((first, Err(e)));
+                    }
+                }
+            }
+        }
+        return results;
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let result = match winc_backend::is_remote(&path) {
+                true => winc_backend::fs::remove_all(&path),
+                false => trash(&path),
+            };
+            (path, result)
+        })
+        .collect()
+}
+
 /// 在文件管理器中显示并选中 `path`。
 ///
 /// Windows 上经 shell 的 `SHOpenFolderAndSelectItems`，macOS 以外的 Unix 平台上经 D-Bus 的
@@ -429,6 +476,17 @@ fn spawn(command: &mut Command) -> io::Result<()> {
     let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// 公历日期是 1970-01-01 之后第几天（Howard Hinnant 的算法）。
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 /// 返回当前本地时间：年、月、日、时、分、秒。

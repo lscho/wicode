@@ -18,13 +18,14 @@ use crate::app::{COMMIT_ROW, CommitTarget, HistoryTarget, ResultRow};
 /// 下方并水平居中；下方放不下时（状态栏上的按钮）改在上方；概览标尺上的提示位于标尺左侧。
 pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
     // 停留时间不足时不拼接提示文字，也不查找命中框。
+    let delay = app.tooltip_delay();
     let rested = app
         .overlays
         .tooltip
         .since
-        .is_some_and(|since| since.elapsed() >= TOOLTIP_DELAY);
+        .is_some_and(|since| since.elapsed() >= delay);
     let mut language = None;
-    if !matches!(app.pointer.hover, Hover::LspDiagnostic(_)) {
+    if !matches!(app.pointer.hover, Hover::LspDiagnostic(_)) || app.command_popup_active() {
         app.lsp_note_pointer_card(None);
     }
     if let Some(signature) = app.lsp_signature_card()
@@ -40,6 +41,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         ));
     } else if let Hover::LspDiagnostic(index) = app.pointer.hover
         && rested
+        && !app.command_popup_active()
     {
         // 诊断的下划线或问题圆点：与跳转到诊断时相同的诊断卡片，不遮挡诊断所在的一行；
         // 名字的说明合并在同一张卡片中。
@@ -93,7 +95,11 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         Hover::RulerChange(_) | Hover::MarkdownInsert(..) => TipPlace::Beside,
         // 列表的一行：提示从开始悬停时鼠标的位置开始。
         Hover::Log(
-            LogTarget::Row(_) | LogTarget::Refs(_) | LogTarget::BranchRow(_) | LogTarget::File(_),
+            LogTarget::Row(_)
+            | LogTarget::RefBadge(..)
+            | LogTarget::RefsMore(_)
+            | LogTarget::BranchRow(_)
+            | LogTarget::File(_),
         )
         | Hover::TreeRow(_)
         | Hover::Result(_)
@@ -220,9 +226,20 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             let (rect, action) = app.hits.agent.history.get(index)?;
             (*rect, action.tooltip(app)?)
         }
+        Hover::Search(crate::layout::SearchButton::Dock) => (
+            app.layout.search_parts().dock,
+            workspace::search_dialog::dock_name(app).to_owned(),
+        ),
         Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
-            Some(&(button, _)) => (button, tool.label().to_owned()),
+            Some(&(button, _)) => {
+                let action = match tool {
+                    crate::layout::TreeTool::NewFile => Some(Action::NewFileInCurrentFolder),
+                    crate::layout::TreeTool::CollapseAll => Some(Action::CollapseAllFolders),
+                    _ => None,
+                };
+                (button, crate::layout::with_key(tool.label(), action))
+            }
             None => return None,
         },
         Hover::TreeMore => (
@@ -232,6 +249,15 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
         Hover::SidebarButton => (
             app.layout.sidebar_button,
             crate::layout::with_key(t!("cmd-toggle-sidebar"), Some(Action::ToggleSidebar)),
+        ),
+        Hover::GifToggle => (
+            app.hits.gif_toggle,
+            if app.gif_playing()? {
+                t!("preview-gif-pause")
+            } else {
+                t!("preview-gif-play")
+            }
+            .to_owned(),
         ),
         Hover::Browser => (app.layout.browser, t!("preview-browser-open").to_owned()),
         Hover::RunFile => (
@@ -313,16 +339,33 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
             let hint = t!("preview-markdown-link-hint", key = key);
             (anchor, format!("{target}\n{hint}"))
         }
-        // Markdown 预览中的链接：提示地址，脚注的编号提示脚注的内容；可编辑的预览中另起一行
-        // 说明怎样打开。
+        // 代码块右上角的「自动换行」切换按钮。
+        Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i)
+            if app.hits.markdown_links.get(i).is_some_and(|(_, url, ..)| {
+                url == crate::app::preview::markdown::laid::CODE_WRAP
+            }) =>
+        {
+            let (rect, ..) = app.hits.markdown_links.get(i)?;
+            let label = if app.state.markdown_code_nowrap {
+                t!("preview-markdown-code-wrap-on")
+            } else {
+                t!("preview-markdown-code-wrap-off")
+            };
+            (*rect, label.to_owned())
+        }
+        // Markdown 预览中的链接：有 title 时提示 title，否则提示地址，脚注的编号提示脚注的内容；
+        // 可编辑的预览中另起一行说明怎样打开。
         Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i) if !app.markdown_link_is_control(i) => {
-            let (rect, url, _) = app.hits.markdown_links.get(i)?;
+            let (rect, url, _, title) = app.hits.markdown_links.get(i)?;
             let note = (url.strip_prefix("#fn-"))
                 .and_then(|n| app.preview.markdown.parsed.as_ref()?.footnote_text(n));
             let text = match note {
                 Some(note) => note,
                 None if url.starts_with("#fnref-") => return None,
-                None => url.clone(),
+                None => title
+                    .as_deref()
+                    .filter(|t| !t.is_empty())
+                    .map_or_else(|| url.clone(), str::to_owned),
             };
             // 无法打开的链接另起一行显示原因。
             let text = match app.preview.markdown.links.get(url) {
@@ -337,6 +380,10 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
                 _ => (*rect, text),
             }
         }
+        Hover::MarkdownImage(i) => {
+            let (rect, title) = app.hits.markdown_image_titles.get(i)?;
+            (*rect, title.to_string())
+        }
         _ => return None,
     })
 }
@@ -344,6 +391,33 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
 /// 返回鼠标所在的日志条目（头像、提交图的线段、截短的分支名、文件和提交说明）的提示；鼠标不在
 /// 这些位置上时为 `None`。
 fn log_tip(app: &App) -> Option<(Rect, String)> {
+    use crate::app::git::log::{LogPill, LogTarget};
+    if let Hover::Log(target @ LogTarget::Filter(pill)) = app.pointer.hover {
+        let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
+        let view = app.log_view()?;
+        let values: &[String] = match pill {
+            LogPill::Branch => &view.query.branches,
+            LogPill::Author => &view.query.authors,
+            LogPill::Path => &view.query.paths,
+            _ => &[],
+        };
+        let text = if (2..=5).contains(&values.len()) {
+            values
+                .iter()
+                .map(|s| pill.label(s))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
+            view.repositories
+                .iter()
+                .map(|r| app.log_repository_name(r))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            git::log::pill_value(app, view, pill)
+        };
+        return Some((rect, text));
+    }
     Some(match app.pointer.hover {
         // 日志列表中的作者头像：提示作者名和邮箱。
         Hover::Log(crate::app::git::log::LogTarget::Avatar(i)) => {
@@ -358,23 +432,44 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 _ => return None,
             }
         }
-        // 日志列表中截短或合并的引用：提示全部名称。
-        Hover::Log(target @ crate::app::git::log::LogTarget::Refs(i)) => {
+        // 日志列表中名称被截短的单个引用徽章：提示完整名称。
+        Hover::Log(target @ crate::app::git::log::LogTarget::RefBadge(i, idx)) => {
+            if !app.git.log.truncated_badges.contains(&(i, idx)) {
+                return None;
+            }
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
             let commit = app.log_view()?.commits.get(i)?;
+            let (r, remote) = *commit.labels().get(idx)?;
+            (hit.0, r.label(remote))
+        }
+        // 日志列表中收起的「+N」引用：弹窗未打开时提示全部名称。
+        Hover::Log(target @ crate::app::git::log::LogTarget::RefsMore(i)) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            let commit = app.log_view()?.commits.get(i)?;
+            if app
+                .git
+                .log
+                .refs_popover
+                .as_ref()
+                .is_some_and(|p| p.key.matches(commit))
+            {
+                return None;
+            }
             let names: Vec<String> = (commit.labels().into_iter())
                 .map(|(r, remote)| r.label(remote))
                 .collect();
             (hit.0, names.join("\n"))
         }
-        // 分支面板中分支行上的拉取按钮。
-        Hover::Log(target @ crate::app::git::log::LogTarget::PullBranch(i)) => {
+        // 分支面板中分支行左侧的收藏星标按钮。
+        Hover::Log(target @ crate::app::git::log::LogTarget::StarBranch(i)) => {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
             let branch = app.git.branches.get(app.log_branch_index(i)?)?;
-            (
-                hit.0,
-                t!("git-branch-pull-tip", name = branch.name.as_str()),
-            )
+            let tip = if app.is_favorite_branch(branch) {
+                t!("git-branch-unfavorite")
+            } else {
+                t!("git-branch-favorite")
+            };
+            (hit.0, tip.to_owned())
         }
         // 提交图中线段的目标：点击后跳转到的提交。
         Hover::Log(crate::app::git::log::LogTarget::Line(row, line)) => {
@@ -408,13 +503,13 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 .log
                 .iter()
                 .find(|(_, t)| *t == LogTarget::BranchRow(i));
-            let row = app.log_branch_rows().into_iter().nth(i);
-            let name = match row {
+            let rows = app.log_branch_rows();
+            let name = match rows.get(i) {
                 Some(BranchRow::Branch { index, .. }) => {
-                    app.git.branches.get(index).map(|b| b.name.clone())
+                    app.git.branches.get(*index).map(|b| b.name.clone())
                 }
-                Some(BranchRow::Tag(index)) => app.git.tags.get(index).cloned(),
-                Some(BranchRow::Folder { path, .. }) => Some(path),
+                Some(BranchRow::Tag(index)) => app.git.tags.get(*index).cloned(),
+                Some(BranchRow::Folder { path, .. }) => Some(path.clone()),
                 _ => None,
             };
             match (hit, name) {
@@ -446,7 +541,7 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
             (hit.0, fold_all_tip(&app.log_file_layout()))
         }
         // 日志列表中延伸到右端仍放不下的提交说明：提示整句。
-        Hover::Log(crate::app::git::log::LogTarget::Row(i)) if app.git.log.clipped == Some(i) => {
+        Hover::Log(crate::app::git::log::LogTarget::Row(i)) => {
             let hit = app
                 .hits
                 .log
@@ -454,7 +549,14 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 .find(|(_, t)| *t == crate::app::git::log::LogTarget::Row(i));
             let commit = app.log_view().and_then(|v| v.commits.get(i));
             match (hit, commit) {
-                (Some(&(rect, _)), Some(c)) => (rect, c.subject.clone()),
+                (Some(&(rect, _)), Some(c)) => {
+                    let label = match &c.repository {
+                        Some(root) => format!("{}\n{}", c.subject, root.display()),
+                        None if app.git.log.clipped == Some(i) => c.subject.clone(),
+                        None => return None,
+                    };
+                    (rect, label)
+                }
                 _ => return None,
             }
         }
@@ -496,14 +598,50 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             let label = crate::layout::with_key(tip, Some(Action::GitShowLog));
             Some((commit_hit(target)?, label))
         }
-        Hover::Log(target @ crate::app::git::log::LogTarget::DetailsToggle) => {
+        Hover::Log(
+            target @ (crate::app::git::log::LogTarget::Refresh
+            | crate::app::git::log::LogTarget::Fetch
+            | crate::app::git::log::LogTarget::CompareWorktree
+            | crate::app::git::log::LogTarget::CherryPick
+            | crate::app::git::log::LogTarget::LocateHead
+            | crate::app::git::log::LogTarget::BranchesToggle
+            | crate::app::git::log::LogTarget::DetailsToggle
+            | crate::app::git::log::LogTarget::Columns
+            | crate::app::git::log::LogTarget::BranchesExpandAll
+            | crate::app::git::log::LogTarget::BranchesCollapseAll),
+        ) => {
+            use crate::app::git::log::LogTarget;
             let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
-            let label = if app.state.log_details.unwrap_or(true) {
-                t!("git-log-hide-details")
-            } else {
-                t!("git-log-show-details")
+            let label = match target {
+                LogTarget::Refresh => t!("git-log-refresh"),
+                LogTarget::Fetch => t!("menu-git-fetch"),
+                LogTarget::CompareWorktree => t!("menu-log-compare-worktree"),
+                LogTarget::CherryPick => t!("menu-log-cherry-pick"),
+                LogTarget::LocateHead => t!("git-log-locate-head"),
+                LogTarget::BranchesToggle => {
+                    if app.state.log_branches.unwrap_or(true) {
+                        t!("git-log-hide-branches")
+                    } else {
+                        t!("git-log-show-branches")
+                    }
+                }
+                LogTarget::DetailsToggle => {
+                    if app.state.log_details.unwrap_or(true) {
+                        t!("git-log-hide-details")
+                    } else {
+                        t!("git-log-show-details")
+                    }
+                }
+                LogTarget::Columns => t!("git-log-view-options"),
+                LogTarget::BranchesExpandAll => t!("git-log-expand-branches"),
+                LogTarget::BranchesCollapseAll => t!("git-log-collapse-branches"),
+                _ => return None,
             };
-            Some((rect, label.to_owned()))
+            let action = match target {
+                LogTarget::Refresh => Some(Action::GitRefreshLog),
+                _ => None,
+            };
+            Some((rect, crate::layout::with_key(label, action)))
         }
         _ => None,
     }
@@ -673,7 +811,16 @@ pub(in crate::view) fn language_anchor(app: &App, at: usize) -> Option<Rect> {
     if !app.layout.text.contains(x, y + app.fonts.line_height / 2.0) {
         return None;
     }
-    Some(Rect::new(x, y, app.metrics.cell, app.fonts.line_height))
+    let width = app
+        .anchor_point(at + 1)
+        .filter(|&(right, top)| top == y && right > x)
+        .map_or(app.metrics.cell, |(right, _)| right - x);
+    Some(Rect::new(x, y, width, app.fonts.line_height))
+}
+
+/// 围栏语言是否为 Typst 代码模式（`typc`），其内容没有前导 `#`，需按代码模式分析。
+fn is_typst_code(lang: &str) -> bool {
+    lang.eq_ignore_ascii_case("typc")
 }
 
 /// 根据代码块围栏语言或当前文档语言解析词法高亮规则。
@@ -1058,9 +1205,9 @@ fn layout_language_tip(
             }
             HoverKind::Text => (Font::ui(size), false),
             HoverKind::Code { lang, first } => {
-                if (*first || index == 0)
-                    && let Some(language) = resolve_code_language(lang.as_deref(), fallback)
-                {
+                let typst_code = lang.as_deref().is_some_and(is_typst_code);
+                let language = resolve_code_language(lang.as_deref(), fallback);
+                if (*first || index == 0) && (typst_code || language.is_some()) {
                     let block = lines[index..]
                         .iter()
                         .take(1)
@@ -1070,10 +1217,14 @@ fn layout_language_tip(
                         .map(|line| line.text.as_str())
                         .collect::<Vec<_>>()
                         .join("\n");
-                    for (row, spans) in tokens[index..]
-                        .iter_mut()
-                        .zip(winc_syntax::highlight_block(language, &block))
-                    {
+                    let rows = if typst_code {
+                        winc_syntax::highlight_typst_code(&block)
+                    } else {
+                        language.map_or_else(Vec::new, |language| {
+                            winc_syntax::highlight_block(language, &block)
+                        })
+                    };
+                    for (row, spans) in tokens[index..].iter_mut().zip(rows) {
                         *row = spans;
                     }
                 }

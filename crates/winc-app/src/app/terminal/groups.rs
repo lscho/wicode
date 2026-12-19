@@ -580,12 +580,18 @@ impl App {
         self.request_redraw();
     }
 
+    /// 点在不在用的一栏上时那一栏的位置；按在分栏的分隔线上是调整大小，不换。
+    pub(in crate::app) fn terminal_group_to_focus(&self, x: f32, y: f32) -> Option<usize> {
+        if self.terminal_group_split_at(x, y).is_some() {
+            return None;
+        }
+        self.terminal_group_at(x, y)
+            .filter(|&at| at != self.terminal.group_at)
+    }
+
     /// 点在不在用的一栏上：先改用那一栏，再按平常处理这一下。
     pub(in crate::app) fn focus_terminal_group_at(&mut self, x: f32, y: f32) {
-        if self.terminal_group_split_at(x, y).is_some() {
-            return;
-        }
-        if let Some(at) = self.terminal_group_at(x, y) {
+        if let Some(at) = self.terminal_group_to_focus(x, y) {
             self.focus_terminal_group(at);
         }
     }
@@ -819,11 +825,7 @@ impl App {
         if let Some(tab) = self.terminal.tab_mut() {
             self.scroll.bars.exchange(&mut tab.scrollbars, &area);
         }
-        for dock in Dock::ALL {
-            if self.has_aux_tabs_in(dock) && self.terminal.dock(dock).open {
-                self.ensure_terminal_dock_group(dock);
-            }
-        }
+        self.ensure_open_aux_dock_groups();
         if dropped {
             if self.focus.in_terminal() && !self.terminal.group_shown(self.terminal.group_at) {
                 self.set_focus(Focus::Editor);

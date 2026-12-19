@@ -10,6 +10,16 @@ use winc_lsp::{
 #[cfg(test)]
 mod tests;
 
+fn language_of(path: &Path, text: &Rope) -> &'static winc_syntax::Language {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let first: String = text
+        .lines()
+        .next()
+        .map(|l| l.chars().take(256).collect())
+        .unwrap_or_default();
+    winc_syntax::detect_with_first_line(&name, &first)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Operation {
     Outline,
@@ -83,7 +93,7 @@ pub(super) fn inspect(
     };
     let path = files::relative(&args.string("path").ok_or("Missing path")?)?;
     let text = Rope::from_str(&files.read(path.to_str().ok_or("Invalid path")?)?);
-    let language = usages::language_of(&path, &text);
+    let language = language_of(&path, &text);
     let mut found = Locations {
         entries: Vec::new(),
         limit: args.number("limit", 40, 100).max(1),
@@ -193,7 +203,7 @@ fn syntax_locations(
     found: &mut Locations,
     cancel: &Cancel,
 ) -> Result<(), String> {
-    let language = usages::language_of(path, origin);
+    let language = language_of(path, origin);
     let filter = usages::Filter::new(name, language).ok_or("Invalid symbol name")?;
     let finder = Finder::new(name, true, filter.ignore_case()).ok_or("Invalid symbol name")?;
     let mut visit = |rel: &Path, text: &Rope, lang| {
@@ -257,7 +267,7 @@ fn syntax_locations(
                 continue;
             }
             let text = Rope::from_str(&body);
-            let lang = usages::language_of(rel, &text);
+            let lang = filter.language_of(rel, &text);
             if language.is_related(lang) && !visit(rel, &text, lang) {
                 break;
             }

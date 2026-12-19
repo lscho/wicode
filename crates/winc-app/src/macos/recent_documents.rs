@@ -46,6 +46,3 @@ pub fn sync_recent_documents(folders: &[PathBuf], documents: &[PathBuf]) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

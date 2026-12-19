@@ -46,7 +46,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     } else {
         regular
     };
-    let width = widened.min(window.w - 32.0).max(160.0).round();
+    // 向上取整，避免本来放得下的一行因少了不足一个像素而再次折行。
+    let width = widened.ceil().min(window.w - 32.0).max(160.0);
     let text_w = width - 2.0 * PAD;
 
     let message: Vec<String> = lines(frame, size, &alert.message, text_w);
@@ -61,9 +62,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         } else {
             6.0 + detail.len() as f32 * (LINE - 2.0)
         };
-    // 按钮一行放不下时纵向排列；勾选框与按钮排不下时另起一行，长标签不被截短。
+    // 按钮一行放不下时纵向排列。需要勾选确认或勾选框与按钮排不下时另起一行，长标签不被截短。
     let vertical = buttons > text_w;
-    let stacked = checkbox > 0.0 && (vertical || buttons + checkbox > text_w);
+    let stacked =
+        checkbox > 0.0 && (vertical || alert.require_checked || buttons + checkbox > text_w);
     let extra = if stacked { BUTTON_H + BUTTON_GAP } else { 0.0 };
     let height = PAD + text_h + PAD + extra + buttons_h(alert.buttons.len(), vertical) + PAD;
     let card = Rect::new(
@@ -133,19 +135,23 @@ fn draw_contents(
             true => truncate_end(frame, &button.title, size, rect.w - 2.0 * DIALOG_BUTTON_PAD),
             false => Cow::Borrowed(button.title.as_str()),
         };
-        let hovered = alert.hover == Some(AlertPart::Button(i));
-        let role = if i == 0 && button.key.is_none() {
-            ButtonRole::Primary
-        } else if button.destructive {
-            ButtonRole::Destructive
-        } else {
-            ButtonRole::Normal
+        let enabled = alert.button_enabled(i);
+        let hovered = enabled && alert.hover == Some(AlertPart::Button(i));
+        let primary = i == 0 && button.key.is_none();
+        let role = match (primary, button.destructive) {
+            (true, true) => ButtonRole::PrimaryDestructive,
+            (true, false) => ButtonRole::Primary,
+            (false, true) => ButtonRole::Destructive,
+            (false, false) => ButtonRole::Normal,
         };
-        draw_action_button(app, frame, rect, &title, role, true, hovered);
+        draw_action_button(app, frame, rect, &title, role, enabled, hovered);
+        if enabled && alert.focus == AlertPart::Button(i) {
+            ring(frame, rect, p.accent, card);
+        }
         buttons.push(rect);
     }
 
-    // 勾选框在按钮那一行的左边；排不下时在所有按钮上方占一行。
+    // 勾选框在按钮那一行的左边。需要勾选确认或排不下时在所有按钮上方占一行。
     let checkbox = alert.suppression.as_ref().map(|text| {
         let w = frame.measure(Font::ui(size), text) + 20.0;
         let (y, room) = match stacked {
@@ -155,12 +161,20 @@ fn draw_contents(
         let row = Rect::new(card.x + PAD, y, w.min(room), BUTTON_H);
         let label = truncate_end(frame, text, size, row.w - 20.0);
         draw_check_option(app, frame, row, &label, alert.checked);
+        if alert.focus == AlertPart::Checkbox {
+            ring(frame, row, p.accent, card);
+        }
         row
     });
 
     if let Some(alert) = app.overlays.alert.as_mut() {
         alert.parts = AlertParts { buttons, checkbox };
     }
+}
+
+/// 在 `rect` 外绘制键盘焦点环。
+fn ring(frame: &mut Frame<'_>, rect: Rect, color: Color, clip: Rect) {
+    super::dialog::focus_outline(frame, rect.inset(-2.0, -2.0), RADIUS_ROW + 2.0, color, clip);
 }
 
 /// 返回 `count` 个按钮占的高度（逻辑像素）：纵向时一个一行，否则都在一行。
@@ -178,7 +192,11 @@ fn natural_width(frame: &mut Frame<'_>, (size, small): (f32, f32), alert: &InApp
     };
     let text = widest(size, &alert.message).max(widest(small, &alert.detail));
     let (buttons, checkbox) = row_widths(frame, size, alert);
-    text.max(buttons + checkbox)
+    if alert.require_checked {
+        text.max(buttons).max(checkbox)
+    } else {
+        text.max(buttons + checkbox)
+    }
 }
 
 /// 返回按钮一行的宽度，以及勾选框连同它与按钮之间距离的宽度（没有勾选框时为 0）。

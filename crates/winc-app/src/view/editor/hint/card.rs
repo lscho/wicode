@@ -38,11 +38,12 @@ pub(super) fn draw_diagnostic_card(
     frame: &mut Frame<'_>,
     (card, hover, fix): (&DiagnosticCard, Option<&[HoverLine]>, bool),
     (tip, opacity): (TipCard, f32),
+    anchor: Option<Rect>,
 ) -> Option<(DiagnosticCardHit, TipHit)> {
     if app.overlay_area() != app.layout.editor {
         return None;
     }
-    let anchor = language_anchor(app, card.at)?;
+    let anchor = anchor.or_else(|| language_anchor(app, card.at))?;
     let mark = 2.0 * PROBLEM_DOT;
     let max_w = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
     let p = &*app.palette;
@@ -183,8 +184,6 @@ pub(super) fn draw_diagnostic_card(
     });
     let card_hit = DiagnosticCardHit {
         zone,
-        #[cfg(all(test, unix))]
-        card: rect,
         fix: fix.then_some(fix_rect),
         copy,
         slot,

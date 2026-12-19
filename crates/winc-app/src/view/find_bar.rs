@@ -7,6 +7,28 @@ use crate::app::Focus;
 use crate::icons::Direction;
 use crate::layout::SearchButton;
 
+/// 绘制查找条或全局搜索面板的搜索历史下拉按钮。
+pub(super) fn draw_history_button(
+    app: &App,
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    clip: Rect,
+    hovered: bool,
+    global: bool,
+) {
+    let p = &*app.palette;
+    let active = app.search_history_open(global);
+    draw_button(frame, p, rect, clip, hovered, active);
+    let color = if active {
+        p.accent
+    } else if app.state.search_history.is_empty() {
+        p.text_dim
+    } else {
+        p.text_muted
+    };
+    icons::history(frame, center(rect), color, clip);
+}
+
 /// 绘制查找条（⌘F、⌥⌘F）：浮在编辑区右上角，内含查找输入框，展开后含替换输入框。
 pub(super) fn draw_search(app: &mut App, frame: &mut Frame<'_>) {
     // 绘制时需要更新输入框中记录的几何信息：先将输入框从 `app` 中取出，绘制后放回。
@@ -40,6 +62,9 @@ pub(super) fn draw_search(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 返回查找输入框右端的匹配计数及其颜色，查询为空时计数为空串。
 fn match_count(app: &App) -> (String, Color) {
+    if app.table_find_active() {
+        return table_match_count(app);
+    }
     let p = &*app.palette;
     let search = &app.bars.search;
     let query = &search.query;
@@ -60,6 +85,34 @@ fn match_count(app: &App) -> (String, Color) {
         (_, Some(i)) => format!("{}/{total}{}", i + 1, if searching { "…" } else { "" }),
         (_, None) => {
             let more = if incomplete { "+" } else { "" };
+            let count = t!("workspace-find-count", count = matches, more = more);
+            format!("{count}{}", if searching { "…" } else { "" })
+        }
+    };
+    let failed = search.error().is_some() || (!query.is_empty() && matches == 0 && !searching);
+    (count, if failed { p.error } else { p.text_dim })
+}
+
+/// 表格查找的匹配计数：命中按单元格计数，扫描未完成时带上省略号。
+fn table_match_count(app: &App) -> (String, Color) {
+    let p = &*app.palette;
+    let search = &app.preview.table_search;
+    let query = &app.bars.search.query;
+    let matches = search.total();
+    let total = if search.exceeds_limit() {
+        format!("{matches}+")
+    } else {
+        matches.to_string()
+    };
+    let searching = !search.is_complete();
+    let count = match (matches, search.current_index()) {
+        (0, _) if query.is_empty() => String::new(),
+        _ if search.error().is_some() => t!("workspace-find-regex-invalid").to_owned(),
+        (0, _) if searching => t!("workspace-find-searching").to_owned(),
+        (0, _) => t!("workspace-find-no-results").to_owned(),
+        (_, Some(i)) => format!("{}/{total}{}", i + 1, if searching { "…" } else { "" }),
+        (_, None) => {
+            let more = if search.exceeds_limit() { "+" } else { "" };
             let count = t!("workspace-find-count", count = matches, more = more);
             format!("{count}{}", if searching { "…" } else { "" })
         }
@@ -155,6 +208,15 @@ fn draw_search_bar(
         bar,
     );
 
+    draw_history_button(
+        app,
+        frame,
+        parts.history,
+        bar,
+        hovered(SearchButton::History),
+        false,
+    );
+
     // 匹配计数靠查找区域右端，在第一行的高度上居中。
     let field = parts.field;
     let text_area = find_text_area(app, frame, field, &count);
@@ -188,19 +250,20 @@ fn draw_search_bar(
     frame.rect(parts.divider, p.popup_border);
 
     // 没有结果时，上一个、下一个、替换按钮都置灰，悬停也不响应。
-    let can_step = search.total_matches() > 0;
+    let can_step = app.find_total_matches() > 0;
     let step = if can_step { p.text_muted } else { p.text_dim };
     for button in [SearchButton::Prev, SearchButton::Next] {
         let rect = parts.rect(button);
         draw_button(frame, p, rect, bar, can_step && hovered(button), false);
     }
     // 「只显示匹配的行」开关：开启时与三个选项开关一样铺强调色底色。差异标签里用不了（两侧
-    // 按改动对齐），预览上也用不了（没有「行」），置灰。
+    // 按改动对齐），预览和表格上也用不了（没有「行」），置灰。
     let on = app.bars.find.filter_lines;
     let filter_usable = app.editor.active().is_none_or(|d| d.diff.is_none())
         && !app.combined_active()
         && !app.markdown_focused()
-        && !app.markdown_live();
+        && !app.markdown_live()
+        && !app.table_find_active();
     draw_toggle(
         frame,
         p,
@@ -215,6 +278,27 @@ fn draw_search_bar(
         (true, false) => p.text_muted,
     };
     icons::filter(frame, center(parts.filter), filter_color, bar);
+    let dock_usable = !search.query.is_empty() && app.active_searchable_document().is_some();
+    draw_button(
+        frame,
+        p,
+        parts.dock,
+        bar,
+        dock_usable && hovered(SearchButton::Dock),
+        false,
+    );
+    let dock_color = if dock_usable {
+        p.text_muted
+    } else {
+        p.text_dim
+    };
+    icons::panel(
+        frame,
+        center(parts.dock),
+        app.result_tab_right(None),
+        dock_color,
+        bar,
+    );
     draw_button(
         frame,
         p,

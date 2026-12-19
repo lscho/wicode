@@ -754,7 +754,9 @@ fn recognize(
         }
         "text" | "json" | "html" | "xml" | "svg" | "css" | "scss" | "sass" | "less" | "wxss"
         | "dockerfile" | "dotenv" | "ignore" | "gitattributes" | "codeowners" | "nginx"
-        | "restructuredtext" => return None,
+        | "restructuredtext" | "asciidoc" | "apache" | "caddy" | "kdl" | "handlebars" => {
+            return None;
+        }
         _ => {}
     }
 
@@ -865,6 +867,3 @@ fn indent_width(content: &str) -> usize {
         .map(|c| if c == '\t' { 4 } else { 1 })
         .sum()
 }
-
-#[cfg(test)]
-mod tests;

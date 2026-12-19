@@ -98,6 +98,12 @@ workspace-open-folder-where-detail = Opening it in this window closes “{ $curr
 workspace-open-folder-this-window = This Window
 workspace-open-folder-new-window = New Window
 workspace-open-folder-attach = Add to This Project
+workspace-move-untitled = { $count ->
+        [one] Do you want to move the untitled document into “{ $name }”?
+       *[other] Do you want to move the { $count } untitled documents into “{ $name }”?
+    }
+workspace-move-untitled-detail = If you don’t move them, “{ $name }” opens in a new window and they stay in this window.
+workspace-move-untitled-move = Move
 
 ## Start page
 
@@ -129,11 +135,14 @@ workspace-search-include = Include
 workspace-search-include-example = e.g. src, *.rs
 workspace-search-exclude = Exclude
 workspace-search-include-ignored = Search Ignored Files (excluded by .gitignore and similar rules)
-workspace-search-open-only = Search Only in Open Files (including untitled documents)
+workspace-search-open-only = Search Only in Open Files
+workspace-search-mask-apply = Apply file mask
+workspace-search-mask-pause = Pause file mask
 workspace-search-exclude-example = e.g. *.min.js, docs
 workspace-search-searching = Searching…
 workspace-search-scope-project = In Project
 workspace-search-scope-directory = Directory
+workspace-search-scope-file = Current File
 workspace-search-dock-bottom = Show in Bottom Panel
 workspace-search-dock-right = Show in Right Panel
 workspace-search-dock-tab = Search
@@ -165,6 +174,9 @@ workspace-search-remote-failed-hint = The results are incomplete; search again
 workspace-search-not-utf8 = Not UTF-8 encoded; can’t replace
 workspace-search-tool-refresh = Search again
 workspace-search-tool-clear = Clear search results
+workspace-search-tool-open-in-editor = Open results in editor
+workspace-search-tool-copy-all = Copy all matching lines
+workspace-search-editor-title = Search: { $query }
 workspace-search-tool-open-dialog = Open in a dialog
 workspace-search-tool-expand-all = Expand all
 workspace-search-tool-collapse-all = Collapse all
@@ -234,6 +246,9 @@ workspace-find-count = { $count ->
 workspace-find-placeholder = Find
 workspace-find-replace-placeholder = Replace
 workspace-find-toggle-replace = Toggle replace
+workspace-find-history = Search history (↑↓)
+workspace-find-history-empty = No search history
+workspace-find-history-clear = Clear search history
 workspace-find-match-case = Match case
 workspace-find-whole-word = Match whole word
 workspace-find-use-regex = Use regular expression
@@ -253,6 +268,7 @@ workspace-stash-title = Stash Changes
 workspace-stash-placeholder = Message (optional)
 workspace-stash-hint = Includes untracked files · { common-key-enter } Stash
 workspace-picker-remote-hosts-placeholder = Select a host, or type user@host or host:folder
+workspace-picker-remote-terminal-placeholder = Select a host, or type user@host
 workspace-picker-remote-folders-placeholder = Type to filter folders, / to enter; paths work too
 workspace-picker-remote-connected = Connected
 workspace-picker-remote-connect = Connect to { $host }
@@ -301,6 +317,12 @@ workspace-remote-dialog-installing = Installing Server…
 workspace-remote-dialog-starting = Starting Server…
 workspace-remote-dialog-invalid-host = Invalid host name
 workspace-remote-dialog-invalid-port = Invalid port
+workspace-remote-connection-failed = SSH connection failed
+workspace-remote-key-permissions = SSH ignored the key due to open permissions.
+workspace-remote-publickey-failed = Public key rejected. Check username and key.
+workspace-remote-auth-failed = SSH authentication failed.
+workspace-remote-host-key-changed = Host key changed. Verify the host first.
+workspace-remote-host-key-failed = Host key verification failed.
 workspace-picker-remote-new = New Host…
 workspace-remote-menu = Connect to SSH Host…
 workspace-remote-submenu = Connect to SSH Host
@@ -340,6 +362,7 @@ workspace-remote-canceled = Connection canceled
 workspace-remote-failed = Couldn’t connect to { $host }: { $error }
 workspace-remote-not-project = “{ $name }” isn’t a folder or project file
 workspace-remote-no-server = the installation is missing the remote server program; reinstall WiCode
+workspace-remote-server-offline = Cannot get the remote server program: { $reason }. On a computer with internet access, download { $url }, rename it to { $name } and put it in { $dir }, then connect again.
 workspace-remote-unsupported-system = the host’s system ({ $system }) is not supported
 workspace-remote-install-timed-out = installing the server program timed out
 workspace-remote-download-failed = Couldn’t download the server: { $error }
@@ -366,6 +389,10 @@ workspace-tag-hint = From { $commit } · { common-key-enter } Create
 workspace-picker-languages = { $count ->
         [one] { $count } language
        *[other] { $count } languages
+    }
+workspace-picker-wsl = { $count ->
+        [one] { $count } distribution
+       *[other] { $count } distributions
     }
 workspace-picker-notices = { $count ->
         [one] { $count } notice
@@ -411,14 +438,17 @@ workspace-picker-no-matching-recent-files = No matching recent files
 workspace-picker-recently-opened = Recently opened
 workspace-picker-no-matching-commands = No matching commands
 workspace-picker-no-matching-languages = No matching languages
+workspace-picker-no-matching-wsl = No matching WSL distributions
 workspace-picker-no-notices = No notices yet
 workspace-picker-no-matching-notices = No matching notices
 workspace-picker-recently-used = Recently used
 workspace-picker-symbols-too-large = File too large to list symbols
 workspace-picker-no-symbols = No symbols found in this file
 workspace-picker-no-matching-symbols = No matching symbols
+workspace-picker-no-workspace-symbols = No running language server offers workspace symbols
 workspace-picker-folders-placeholder = Search by name or path…
 workspace-picker-languages-placeholder = Select a language…
+workspace-picker-wsl-placeholder = Select a WSL distribution…
 workspace-picker-notices-placeholder = Filter notices…
 workspace-picker-folders-new-window = { $platform ->
     [macos] ⌥↩
@@ -442,8 +472,10 @@ workspace-tip-commit-menu = More commit options
 workspace-tip-git-log = Git log
 workspace-tip-git-refresh = Refresh
 workspace-tip-more-actions = More actions
+workspace-tip-more-buttons = More Buttons
 workspace-tip-file-details = { $size } · Modified { $time }
 workspace-tip-missed-notices = Missed notices
+workspace-tip-notices = Recent notices
 workspace-tip-show-as-tree = Show as Tree
 workspace-tip-show-as-list = Show as List
 workspace-tip-previous-conflict = Previous conflict
@@ -463,6 +495,7 @@ workspace-tip-include-line = Include this line in the commit
 workspace-tip-expand-unchanged = Expand all unchanged regions
 workspace-tip-collapse-unchanged = Collapse unchanged regions
 workspace-tip-close-tab = Close
+workspace-tip-unpin-tab = Unpin
 workspace-tip-all-tabs = Show all tabs
 workspace-tip-commit-changes = { $count ->
     [one] Commit · 1 change
@@ -584,6 +617,8 @@ workspace-deleted-on-disk = “{ $name }” was deleted from disk and wasn’t a
 workspace-save-as-dirty-elsewhere = Couldn’t save as “{ $name }”: that file has unsaved changes in another tab
 workspace-save-conflict = Couldn’t save “{ $name }”: the file was changed by another app; choose which version to keep first
 workspace-save-failed = Couldn’t save “{ $name }”: { $error }
+workspace-save-config-utf8 = The user configuration must be UTF-8. Choose UTF-8 in “Save with Encoding”.
+workspace-save-config-private = The user configuration must be saved privately. Check write permissions for its directory.
 workspace-save-admin = Retry as Administrator…
 workspace-save-admin-cancelled = Saving as administrator was canceled
 workspace-save-admin-failed = Writing as administrator failed
@@ -622,6 +657,8 @@ workspace-close-save-many = { $count ->
     }
 workspace-close-save-all = Save All
 workspace-close-dont-save = Don’t Save
+workspace-close-keep-untitled = Keep Untitled
+workspace-close-keep-detail = Keep Untitled leaves the untitled documents open outside the folder.
 workspace-reopen-tab-none = No closed tabs to reopen
 
 ## Notices and window
@@ -655,6 +692,10 @@ workspace-recent-clear-title = Clear Recent?
 workspace-recent-clear-detail = Only recent records will be removed. Files and folders on disk will stay as they are.
 workspace-recent-more = More…
 workspace-recent-remote = { $name } ({ $host })
+
+workspace-picker-snippets = { $count } snippets
+workspace-picker-snippets-placeholder = Search snippets
+workspace-picker-no-matching-snippets = No matching snippets
 
 agent-title = Agent
 agent-ax-tabs = Editor tabs
@@ -721,7 +762,6 @@ agent-thinking-high = High
 agent-thinking-xhigh = Extra high
 agent-thinking-max = Maximum
 agent-thinking-ultra = Ultra
-
 agent-context = Context
 agent-context-messages = Messages
 agent-context-used = Estimated usage
@@ -740,7 +780,6 @@ agent-approve-command-expanded = Run command · Requests extra access
 agent-approve-command-unverified = Run command · Read-only access unverified
 agent-approve-command = Run command
 agent-diff-more = { $count } more lines
-
 agent-local-only = The project agent needs a local workspace.
 agent-workspace-needed = Open a workspace to use project tools.
 agent-tool-limit = The next batch would exceed this turn’s limit of { $count } tool calls. Review progress and continue.
@@ -874,7 +913,6 @@ agent-edit = Edit
 agent-list = List files
 agent-search = Search
 agent-run = Run
-
 agent-new-chat = New chat
 agent-chat-history = Chat history
 agent-sent-image-title = Sent · { $name }

@@ -77,6 +77,14 @@ pub fn login_path(dir: &Path) -> Option<String> {
     path
 }
 
+/// 忘记记下的远端主机 `target` 的登录 shell `PATH`，下一次 [`login_path`] 重新询问。
+pub fn forget_login_path(target: &Target) {
+    let mut paths = PATHS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(all) = paths.as_mut() {
+        all.remove(target);
+    }
+}
+
 /// 返回在 `dir` 所在的远端主机上启动用户的工具时要设置的环境变量，不在远端时为空。
 ///
 /// `login` 为真时先放登录 shell 的 `PATH`（见 [`login_path`]），再放用户为那台主机设置的变量
@@ -116,7 +124,7 @@ pub fn tool_env(dir: &Path, login: bool) -> Vec<(String, String)> {
 
 /// 返回在 `dir` 所在的远端主机上查找用户的工具所用的 `PATH`，即 [`tool_env`] 最终设置的
 /// `PATH`，不设置时返回 `None`，沿用服务进程的。
-fn search_path(dir: &Path) -> Option<String> {
+pub fn search_path(dir: &Path) -> Option<String> {
     (tool_env(dir, true).into_iter().rev())
         .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
         .map(|(_, value)| value)
@@ -175,15 +183,38 @@ pub fn home_dir(dir: &Path) -> Option<PathBuf> {
     Some(winc_backend::virtual_path(&at.target, &home?))
 }
 
+/// 返回 `dir` 所在的 Windows 远端主机上服务进程的环境变量，名字换成大写；`dir` 不在远端或
+/// 问不出来时返回 `None`。要等远端应答，在后台线程上调用。
+pub fn windows_env(dir: &Path) -> Option<HashMap<String, String>> {
+    let at = winc_backend::locate(dir)?;
+    let root = winc_backend::virtual_path(&at.target, b"/");
+    let output = ask(&root, &Exec::this_server().arg("env"))?;
+    let pairs = output.lines().filter_map(|line| line.split_once('='));
+    Some(
+        pairs
+            .map(|(key, value)| (key.to_ascii_uppercase(), value.to_owned()))
+            .collect(),
+    )
+}
+
 /// 在远端主机 `target` 上按登录 shell 的 `PATH` 依次查找程序 `names`，返回各自在那台主机上
 /// 的路径，找不到的为 `None`；无法查询时返回 `None`。要等远端应答，在后台线程上调用。
 pub fn find_programs(target: &Target, names: &[String]) -> Option<Vec<Option<PathBuf>>> {
+    find_programs_mode(target, names, false)
+}
+
+pub(crate) fn find_programs_mode(
+    target: &Target,
+    names: &[String],
+    exact: bool,
+) -> Option<Vec<Option<PathBuf>>> {
     let root = winc_backend::virtual_path(target, b"/");
     // Windows 主机上没有 `sh`：由服务进程按 `PATH` 和 `PATHEXT` 逐个查找，没找到时以 1 退出。
     let path = search_path(&root);
     if on_windows(target) {
+        let helper = if exact { "which-exact" } else { "which" };
         let exec = |name: &String| {
-            let exec = Exec::this_server().arg("which").arg(name);
+            let exec = Exec::this_server().arg(helper).arg(name);
             path.iter().fold(exec, |exec, path| exec.env("PATH", path))
         };
         let which = |name: &String| match run(&root, &exec(name))? {

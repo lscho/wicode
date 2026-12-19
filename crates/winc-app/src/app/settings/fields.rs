@@ -14,9 +14,13 @@ impl App {
 
         let current = match tool_setting(setting) {
             Some((task, id)) => self.user_command(task, id),
-            None if let Setting::LspCommand(id, slot) = setting => {
-                (self.lsp_commands_for(id)).and_then(|list| list.get(slot).cloned())
-            }
+            None if let Setting::LspCommand(id, slot) = setting => self
+                .lsp_commands_for(id)
+                .and_then(|list| list.get(slot))
+                .map(|entry| entry.line.clone()),
+            None if self.plugin_value_secret(setting).is_some() => None,
+            None if setting == Setting::GithubToken => None,
+            None if matches!(setting, Setting::PluginValue(..)) => self.plugin_value_text(setting),
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
             None if setting == Setting::Proxy => self.config.network_proxy.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
@@ -55,12 +59,18 @@ impl App {
             None if setting.is_host_setting() => self.host_value(setting),
             None => self.font_setting(setting).clone(),
         };
-        // 输入密钥时同样以圆点代替明文。
+        // 输入密钥和机密设置时以圆点代替明文，输入框从空白开始。
         let mut field = match setting {
-            Setting::AiApiKey => TextField::masked(),
+            Setting::AiApiKey | Setting::GithubToken => TextField::masked(),
+            _ if self.plugin_value_secret(setting).is_some() => TextField::masked(),
+            _ if self.plugin_value_multiline(setting) => TextField::multiline(),
             _ => TextField::default(),
         };
-        field.set_text(current.as_deref().unwrap_or(""));
+        let initial = current.as_deref().unwrap_or(match setting {
+            Setting::WordSeparators => winc_core::movement::DEFAULT_WORD_SEPARATORS,
+            _ => "",
+        });
+        field.set_text(initial);
         field.select_all();
 
         self.settings.selected = setting;
@@ -136,6 +146,10 @@ impl App {
 
         match tool_setting(setting) {
             Some((task, id)) => self.settings_commit_command(task, id, value),
+            None if matches!(setting, Setting::PluginValue(..)) => {
+                self.commit_plugin_field(setting)
+            }
+            None if setting == Setting::GithubToken => self.commit_github_token(),
             None if let Setting::LspCommand(id, slot) = setting => {
                 self.settings_commit_lsp(id, slot, value)
             }
@@ -242,12 +256,24 @@ impl App {
                 {
                     self.config.ai_thinking = None;
                 }
+                let value = if setting == Setting::WordSeparators
+                    && value.as_deref() == Some(winc_core::movement::DEFAULT_WORD_SEPARATORS)
+                {
+                    None
+                } else {
+                    value
+                };
                 let field = plain_text(&mut self.config, setting);
                 if *field != value {
                     *field = value;
                     if setting.is_ai_text() {
                         self.refresh_ai_settings_rows();
                         self.refresh_agent_provider_usage();
+                    }
+                    if setting == Setting::WordSeparators {
+                        winc_core::movement::set_word_separators(
+                            self.config.word_separators.as_deref(),
+                        );
                     }
                     self.save_config();
                 }
@@ -304,6 +330,7 @@ fn plain_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
         Setting::MarkdownImageFolder => &mut config.markdown_image_folder,
         Setting::MarkdownImageName => &mut config.markdown_image_name,
         Setting::TerminalStartFolder => &mut config.terminal_start_folder,
+        Setting::WordSeparators => &mut config.word_separators,
         _ => &mut config.ai_api_key,
     }
 }

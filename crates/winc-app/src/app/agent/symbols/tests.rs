@@ -121,9 +121,10 @@ fn provider_navigates_unsaved_code_and_hierarchies_through_clangd() {
     app.open_folder_now(&root);
     app.open_path(&file);
     app.config.lsp_enabled = Some(true);
-    app.config
-        .lsp_commands
-        .insert("cpp".into(), vec!["clangd".into()]);
+    app.config.lsp_commands.insert(
+        "cpp".into(),
+        vec![winc_config::LspCommand::edited(None, "clangd".into())],
+    );
     let id = app.editor.active().unwrap().id;
     app.probe_lsp(id, false);
     let key = app.lsp_probed_server(id).expect("clangd on PATH").clone();

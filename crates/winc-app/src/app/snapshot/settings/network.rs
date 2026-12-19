@@ -101,6 +101,41 @@ fn request_headers_are_added_replaced_and_removed() {
 }
 
 #[test]
+fn the_api_key_is_masked_in_settings_and_bound_to_the_provider_url() {
+    let mut app = blank_app(false);
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("settings.json");
+    app.store.config_path = Some(config.clone());
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Ai);
+    app.settings_open_menu(Setting::AiProviderAdd);
+    app.edit_field(|f| f.insert("Fixture"));
+    app.settings_commit_field();
+    app.settings_open_menu(Setting::AiProviderCreate);
+    app.settings_start_editing(Setting::AiApiKey);
+    assert!(matches!(&app.settings.editing, Some((_, field)) if field.is_masked()));
+    let fixture = "in-memory-test-provider-key";
+    app.edit_field(|f| f.insert(fixture));
+    app.settings_commit_field();
+    assert!(app.ai_settings_service().key().is_none());
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("apiKeyRef") && !text.contains(fixture));
+    let (reloaded, issues) = Config::parse(&text);
+    assert!(issues.is_empty());
+    let service = reloaded.ai_named_service("Fixture").unwrap();
+    let reference = service.key_reference().unwrap();
+    let mut endpoint = winc_editor::ai::service_endpoint_for(service);
+    crate::credentials::unlock_ai_key(&mut endpoint, Some(reference)).unwrap();
+    assert_eq!(endpoint.api_key.as_deref(), Some(fixture));
+    endpoint.base_url = "https://other.example.invalid/v1".into();
+    assert!(crate::credentials::unlock_ai_key(&mut endpoint, Some(reference)).is_err());
+    app.settings_start_editing(Setting::AiApiKey);
+    app.settings_commit_field();
+    assert_eq!(app.ai_settings_service().key_reference(), Some(reference));
+    assert!(app.settings.editing.is_none());
+}
+
+#[test]
 fn a_provider_draft_owns_its_catalog_and_model_edits() {
     use winc_config::{AiProtocol, AiProvider, ThinkingLevel};
     use winc_i18n::t;
@@ -266,4 +301,74 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
             .is_some()
     );
     shoot_if_asked(&mut app, "ai-provider-overview");
+}
+
+#[test]
+fn standalone_settings_bind_the_opening_project_and_sync_its_model_capabilities() {
+    use crate::winc::{SettingsTarget, Winc};
+    use winc_config::{AiProtocol, AiProvider, ThinkingSource};
+
+    const MODEL: &str = "workbuddy/deepseek-v4.1-flash";
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("config.json");
+    let mut editor = app_with(tmp.path(), false);
+    let project = editor.session_path().unwrap().to_owned();
+    let other = tmp.path().join("other.wicode-project");
+    let mut default = AiProvider::new(
+        "Default".into(),
+        AiProtocol::ChatCompletions,
+        "https://default.example/v1".into(),
+    );
+    default.select_model(Some(MODEL.to_owned()));
+    let mut team = default.clone();
+    team.name = "Team".into();
+    team.base_url = "https://team.example/v1".into();
+    team.reported_windows.insert(MODEL.into(), 128_000);
+    team.reported_thinking
+        .insert(MODEL.into(), Default::default());
+    editor.config.ai_provider = Some("Default".into());
+    editor.config.ai_providers = vec![default, team];
+    let mut settings = blank_app(false);
+    settings.window.settings_only = true;
+    settings.config = editor.config.clone();
+    settings.store.config_path = Some(path.clone());
+    let mut windows = Winc::new(None, None);
+    let main = windows.add_detached(editor);
+    let dialog = windows.add_detached(settings);
+    let app = windows.app(dialog);
+    assert!(app.session_path().is_none());
+    app.set_ai_settings_project(Some(project.clone()));
+    app.open_settings_local(SettingsTarget::Page(SettingsPage::Ai));
+    app.select_project_ai_provider(2);
+    assert!(app.menu_checked(MenuCommand::AiProjectProvider(2)));
+    app.open_settings_local(SettingsTarget::Setting(Setting::AiFetchModels));
+    assert_eq!(app.ai_settings_service().provider.unwrap().name, "Team");
+    assert_eq!(
+        app.agent_service().unwrap().thinking_profile_info().1,
+        ThinkingSource::Provider
+    );
+    windows.settle_for_test();
+    let editor = windows.app(main);
+    assert_eq!(editor.agent_provider_name(), Some("Team"));
+    assert_eq!(editor.agent_context().limit, 128_000);
+    assert_eq!(
+        editor.agent_service().unwrap().thinking_profile_info().1,
+        ThinkingSource::Provider
+    );
+
+    let app = windows.app(dialog);
+    app.set_ai_settings_project(Some(other.clone()));
+    app.open_settings_local(SettingsTarget::Setting(Setting::AiProjectProvider));
+    assert!(app.menu_checked(MenuCommand::AiProjectProvider(0)));
+    assert_eq!(app.agent_provider_name(), Some("Default"));
+    assert_eq!(
+        app.agent_service().unwrap().thinking_profile_info().1,
+        ThinkingSource::Model
+    );
+    app.select_project_ai_provider(1);
+    let (saved, problems) = Config::load_from(&path);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(saved.ai_provider.as_deref(), Some("Default"));
+    assert_eq!(saved.ai_project_provider(Some(&project)), Some("Team"));
+    assert_eq!(saved.ai_project_provider(Some(&other)), Some("Default"));
 }

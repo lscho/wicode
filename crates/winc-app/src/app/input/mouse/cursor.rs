@@ -32,21 +32,61 @@ impl App {
             });
             return;
         }
-        // 新建工作树对话框打开时只判断对话框自身：
-        // 名称输入框上显示文本光标（I 形），其余位置显示箭头。
-        if self.overlays.form_dialog.is_some() {
-            let in_field = if self.picker_chooses_form_base() {
-                crate::app::workspace::picker::picker_parts(self, self.layout.picker)
-                    .bar
-                    .contains(x, y)
-            } else {
-                self.dialog_part_at(x, y) == Some(crate::layout::DialogPart::Branch)
-            };
-            let icon = if in_field {
+        if let Some(picker) = &self.overlays.color_picker
+            && picker
+                .parts(self.layout.window.w, self.layout.window.h)
+                .panel
+                .contains(x, y)
+        {
+            self.set_cursor_icon(CursorIcon::Pointer);
+            return;
+        }
+        if self.swatch_at(x, y).is_some() {
+            self.set_cursor_icon(CursorIcon::Pointer);
+            return;
+        }
+        if self.table_filter_open()
+            && let Some(popover) = &self.preview.table_layout.filter_popover
+            && popover.rect.contains(x, y)
+        {
+            let icon = if popover.search_rect.contains(x, y) {
                 CursorIcon::Text
+            } else if popover.sort_asc.contains(x, y)
+                || popover.sort_desc.contains(x, y)
+                || popover.toggle_all_rect.contains(x, y)
+                || popover.reset_rect.contains(x, y)
+                || popover.item_rects.iter().any(|(r, _)| r.contains(x, y))
+            {
+                CursorIcon::Pointer
             } else {
                 CursorIcon::Default
             };
+            self.set_cursor_icon(icon);
+            return;
+        }
+        if self.preview.table_layout.clear_filters_btn.contains(x, y)
+            || self
+                .preview
+                .table_layout
+                .header_filters
+                .iter()
+                .any(|(_, r)| r.contains(x, y))
+        {
+            self.set_cursor_icon(CursorIcon::Pointer);
+            return;
+        }
+        if let Some(popover) = &self.git.log.refs_popover
+            && popover.rect.contains(x, y)
+        {
+            let on_hit = popover.hits.iter().any(|(r, _)| r.contains(x, y));
+            self.set_cursor_icon(if on_hit {
+                CursorIcon::Pointer
+            } else {
+                CursorIcon::Default
+            });
+            return;
+        }
+        if let Some(icon) = self.dialog_cursor_icon(x, y) {
             self.set_cursor_icon(icon);
             return;
         }
@@ -54,7 +94,7 @@ impl App {
         if let Some(view) = &self.preview.markdown.diagram
             && (view.area.contains(x, y) || view.grab.is_some())
             && !self.settings.open
-            && self.overlays.form_dialog.is_none()
+            && !self.overlays.has_dialog()
         {
             let icon = if view.grab.is_some() {
                 CursorIcon::Grabbing
@@ -67,20 +107,7 @@ impl App {
             return;
         }
         if self.settings.open {
-            // 设置浮层打开时只判断浮层自身：字体名输入框、搜索框和正在编辑的输入框上显示文本光标，
-            // 链接上显示手形，其余位置显示箭头。
-            let editing = self.settings.editing.as_ref().map(|(s, _)| *s);
-            let icon = match self.settings_part_at(x, y) {
-                Some(SettingsPart::Field(s))
-                    if s.control() == SettingControl::Font || editing == Some(s) =>
-                {
-                    CursorIcon::Text
-                }
-                Some(SettingsPart::KeySearch | SettingsPart::SearchField) => CursorIcon::Text,
-                Some(SettingsPart::Link(_)) => CursorIcon::Pointer,
-                _ => CursorIcon::Default,
-            };
-            self.set_cursor_icon(icon);
+            self.update_settings_pointer(x, y);
             return;
         }
 
@@ -158,9 +185,19 @@ impl App {
             } else {
                 CursorIcon::Default
             }
-        } else if matches!(self.pointer.drag, Drag::OutlineDivider { .. })
-            || self.pointer.hover == Hover::OutlineDivider
-        {
+        } else if let Some(drag) = self.commit_dragging() {
+            if drag.target.is_none() && self.commit_parts().list.contains(x, y) {
+                CursorIcon::NotAllowed
+            } else {
+                CursorIcon::Default
+            }
+        } else if matches!(
+            self.pointer.drag,
+            Drag::OutlineDivider { .. } | Drag::CommitDrawerDivider { .. }
+        ) || matches!(
+            self.pointer.hover,
+            Hover::OutlineDivider | Hover::CommitDrawerDivider(_)
+        ) {
             CursorIcon::RowResize
         } else if let Some(axis) = self.pane_divider_axis() {
             match axis {
@@ -206,20 +243,29 @@ impl App {
                 | Drag::LogBranches { .. }
                 | Drag::DiffFiles { .. }
                 | Drag::LogColumn { .. }
+                | Drag::LogRefsColumn { .. }
         ) || matches!(
             self.pointer.hover,
             Hover::Splitter
                 | Hover::Log(crate::app::git::log::LogTarget::Divider)
                 | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
                 | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)
+                | Hover::Log(crate::app::git::log::LogTarget::RefsEdge)
                 | Hover::Diff(crate::app::DiffTarget::FilesEdge | crate::app::DiffTarget::Split)
         ) {
             CursorIcon::ColResize
         } else if matches!(
             self.pointer.hover,
-            Hover::Log(crate::app::git::log::LogTarget::Line(..))
-                | Hover::TerminalBlock(_)
-                | Hover::Diff(crate::app::DiffTarget::Sticky(..))
+            Hover::Log(
+                crate::app::git::log::LogTarget::Line(..)
+                    | crate::app::git::log::LogTarget::RefBadge(..)
+                    | crate::app::git::log::LogTarget::RefsMore(_)
+                    | crate::app::git::log::LogTarget::CopyRef(_)
+                    | crate::app::git::log::LogTarget::ToggleBranches
+            ) | Hover::TerminalBlock(_)
+                | Hover::Diff(
+                    crate::app::DiffTarget::Sticky(..) | crate::app::DiffTarget::ImageZoom
+                )
                 | Hover::MarkdownLink(_)
                 | Hover::AgentHistory(_)
                 | Hover::MarkdownInsert(..)
@@ -253,7 +299,7 @@ impl App {
         self.set_cursor_icon(icon);
     }
 
-    fn set_cursor_icon(&mut self, icon: CursorIcon) {
+    pub(super) fn set_cursor_icon(&mut self, icon: CursorIcon) {
         if icon != self.pointer.cursor_icon {
             self.pointer.cursor_icon = icon;
 
