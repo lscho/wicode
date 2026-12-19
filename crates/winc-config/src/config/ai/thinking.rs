@@ -89,6 +89,21 @@ impl ThinkingLevel {
     }
 }
 
+/// Origin of the available controls, independent of the user's selected level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingSource {
+    /// Explicit profile (including an explicit "none").
+    Manual,
+    /// This provider's catalog advertised the capability.
+    Provider,
+    /// Inferred from the model ID and protocol.
+    Model,
+    /// Compatibility options retained for a previous preference.
+    Legacy,
+    /// No reliable information about adjustable controls.
+    Unknown,
+}
+
 /// Encoding selected for a model by discovery or an explicit override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThinkingKind {

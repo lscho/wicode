@@ -56,6 +56,8 @@ pub(crate) struct FrameState {
     pub(in crate::app) dirty: bool,
     /// At least one visible chat drew an animated waiting indicator this frame.
     pub(crate) agent_waiting_pulse: bool,
+    /// Earliest visible chat status refresh, including with animations disabled.
+    pub(crate) agent_progress_wake: Option<Instant>,
 }
 
 /// 各字体的行高、基线等尺寸和字符格的宽度（逻辑像素），随字体设置和缩放比例更新。

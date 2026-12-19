@@ -26,7 +26,10 @@ a block exactly like this on its own lines:\n\
 <tool>{{\"name\":\"read_file\",\"path\":\"relative/path.rs\"}}</tool>\n\
 Tools available here: {names}.\n\
 Rules: paths are relative to the workspace root and must stay inside it; never claim a file was changed or \
-a command was run unless the matching tool succeeded.\n"
+a command was run unless the matching tool succeeded. Prefer built-in file tools for reading, listing and searching. \
+For environment checks prefer simple command -v or --version probes. Keep scripts separate from unrelated checks. \
+Use the private temporary directory for transient browser profiles and caches. Respect requests to skip tests. \
+If a tool fails, diagnose the cause before retrying. Do not repeat a failing action unchanged.\n"
     );
     if tools
         .iter()

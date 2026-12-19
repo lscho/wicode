@@ -191,6 +191,18 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     activate(&mut app, Setting::AiModelContext);
     assert_eq!(app.settings.editing.as_ref().unwrap().1.text(), "");
     app.settings_cancel_field();
+    for setting in [Setting::AiThinkingProfile, Setting::AiModelContext] {
+        assert!(
+            app.ai_model_details(setting)
+                .unwrap()
+                .contains(t!("agent-context-spec"))
+        );
+    }
+    assert!(
+        app.ai_model_details(Setting::AiThinkingProfile)
+            .unwrap()
+            .contains(crate::layout::thinking_label(ThinkingLevel::Max))
+    );
     shoot_if_asked(&mut app, "ai-thinking-auto");
     fill(&mut app, Setting::AiModelContext, "131072");
     fill(
@@ -208,6 +220,13 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     assert_eq!(app.ai_settings_service().model(), Some("small"));
     assert_eq!(app.agent_model(), Some("stable"));
     assert_eq!(app.config.ai_providers.len(), 1);
+    for setting in [Setting::AiThinkingProfile, Setting::AiModelContext] {
+        assert!(
+            app.ai_model_details(setting)
+                .unwrap()
+                .contains(t!("agent-context-manual"))
+        );
+    }
     shoot_if_asked(&mut app, "ai-provider-model-details");
 
     activate(&mut app, Setting::AiProviderCreate);

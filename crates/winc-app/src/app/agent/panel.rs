@@ -272,7 +272,10 @@ impl App {
             return;
         }
         let visible = self.agent.chat.owns_turn(id);
-        let approval = Approval {
+        if self.answer_by_permission(id, &request, ticket, visible) {
+            return;
+        }
+        let mut approval = Approval {
             call_id: request.call_id,
             ticket,
             tool: request.tool,
@@ -283,9 +286,6 @@ impl App {
             edit: request.edit,
             elicitation: request.elicitation,
         };
-        if self.answer_by_permission(id, &approval, visible) {
-            return;
-        }
         let needs_text = approval.needs_text();
         let form_draft = approval
             .elicitation
@@ -299,6 +299,11 @@ impl App {
                     .is_some_and(|(_, cancel)| cancel.is_cancelled())
                 {
                     return None;
+                }
+                if chat.turn_scope.auto_review()
+                    && let Some(review) = request.command_review
+                {
+                    approval.title = review.title().to_owned();
                 }
                 if let Some(previous) = chat.approval.replace(approval) {
                     settle_approval(previous.ticket, Decision::Deny);

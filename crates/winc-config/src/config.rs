@@ -20,7 +20,7 @@ use winc_i18n::{LocaleChoice, t};
 
 pub use ai::{
     AiProtocol, AiProvider, AiService, ContextWindowSource, ModelThinking, ThinkingKind,
-    ThinkingLevel, ThinkingRequest,
+    ThinkingLevel, ThinkingRequest, ThinkingSource,
 };
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use fields::set_settings_sections;

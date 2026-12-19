@@ -273,7 +273,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     };
     let approvals = saved.clone();
     let ask = move |request: ApprovalRequest| {
-        let automatic = approve && scope.approves(&request.tool, request.edit.as_deref());
+        let automatic = approve && scope.approves(&request);
         let decision = terminal_decision(&request, approve, automatic);
         if matches!(decision, Decision::Allow)
             && let Some(journal) = &approvals

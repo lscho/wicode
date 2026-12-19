@@ -1,5 +1,7 @@
 //! Permission presets belong to the primary project folder and live in Winc's user data.
+mod command;
 use super::*;
+pub(crate) use command::CommandReview;
 use std::fs::{self, File};
 use std::io::{self, Read};
 
@@ -135,7 +137,12 @@ impl Scope {
         !self.read_only_task && self.profile == Profile::FullAccess
     }
 
-    pub(super) fn approves(self, tool: &str, edit: Option<&Edit>) -> bool {
+    pub(super) fn approves(self, request: &ApprovalRequest) -> bool {
+        let tool = request.tool.as_str();
+        let edit = request.edit.as_deref();
+        if self.auto_review() && tool == "run_command" {
+            return request.command_review == Some(CommandReview::Probe);
+        }
         let file_edit = matches!(tool, "write_file" | "edit_file");
         if self.full_access() {
             return tool == "run_command" || file_edit && edit.is_some();
@@ -180,6 +187,9 @@ impl Scope {
             return Ok(self.command_policy());
         }
         let args = ToolArgs::parse(call);
+        if self.auto_review() && CommandReview::classify(&args) == CommandReview::Probe {
+            return Ok(AgentCommandPolicy::Probe);
+        }
         match args.0.get("sandbox_permissions") {
             None => Ok(self.command_policy()),
             Some(value) if value.as_str() == Some("use_default") => Ok(self.command_policy()),
@@ -214,15 +224,13 @@ impl App {
     pub(super) fn answer_by_permission(
         &mut self,
         id: u64,
-        approval: &Approval,
+        approval: &ApprovalRequest,
+        ticket: u64,
         visible: bool,
     ) -> bool {
         let authorized = self
             .with_agent_turn(id, |chat| {
-                if !chat
-                    .turn_scope
-                    .approves(&approval.tool, approval.edit.as_deref())
-                {
+                if !chat.turn_scope.approves(approval) {
                     return None;
                 }
                 if chat
@@ -260,7 +268,7 @@ impl App {
                 decision
             }
         };
-        settle_approval(approval.ticket, decision);
+        settle_approval(ticket, decision);
         self.request_redraw();
         true
     }
@@ -320,6 +328,7 @@ pub(super) fn approval_request(
 ) -> Option<ApprovalRequest> {
     if let Some(edit) = edit {
         return Some(ApprovalRequest {
+            command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),
             title: t!("agent-approve-write").to_owned(),
@@ -349,6 +358,7 @@ pub(super) fn approval_request(
         detail = format!("{}\n\n{detail}", t!("agent-permissions-command-expanded"));
     }
     Some(ApprovalRequest {
+        command_review: Some(CommandReview::classify(&args)),
         call_id: call.id.clone(),
         tool: call.name.clone(),
         title: t!("agent-approve-command").to_owned(),

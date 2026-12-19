@@ -860,7 +860,7 @@ impl App {
         self.track_modules();
         self.track_about_logo();
         self.track_lsp_settings();
-        self.track_context_window();
+        self.track_model_capabilities();
         self.track_commit_bars();
         self.track_search_rows();
         self.track_words();

@@ -63,6 +63,7 @@ fn mcp_approval_and_tool_output_remain_readable_in_a_narrow_sidebar() {
         turn,
         912,
         ApprovalRequest {
+            command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),
             title: winc_i18n::t!("agent-mcp-approve-call", tool = label.heading()),

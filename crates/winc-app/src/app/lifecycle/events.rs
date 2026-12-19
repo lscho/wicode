@@ -893,6 +893,11 @@ impl App {
         .flatten()
         .min();
 
+        if self.frame.agent_progress_wake.is_some_and(|due| now >= due) {
+            self.frame.agent_progress_wake = None;
+            self.request_redraw();
+        }
+        earliest(&mut wake, self.frame.agent_progress_wake);
         let resize = self.terminal_resize_tick(now);
         earliest(&mut wake, resize);
         let find = self.terminal_find_wake(now);

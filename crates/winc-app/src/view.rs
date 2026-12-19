@@ -168,6 +168,7 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     app.frame.agent_waiting_pulse = false;
+    app.frame.agent_progress_wake = None;
     app.begin_accessibility_frame(frame.scale());
     // 设置浮层出现、消失的动画期间，下方的窗口和卡片内容不变，用动画开始时保存的快照绘制。
     if settings::draw_cached(app, frame) || settings::draw_scrolling(app, frame) {

@@ -31,6 +31,10 @@ impl AgentEvent {
 impl AgentChat {
     pub(super) fn update(&mut self, event: AgentEvent) {
         let event = event.inline_command_result();
+        let tool_changed = matches!(
+            event,
+            AgentEvent::Started(_) | AgentEvent::McpStarted(..) | AgentEvent::Result { .. }
+        );
         let awaiting_children = matches!(&event, AgentEvent::AwaitingChildren(_));
         if self
             .running
@@ -55,6 +59,7 @@ impl AgentChat {
         if matches!(
             event,
             AgentEvent::Delta(_)
+                | AgentEvent::ModelActivity(_)
                 | AgentEvent::Answer(_)
                 | AgentEvent::FinalAnswer(_)
                 | AgentEvent::AwaitingChildren(_)
@@ -67,6 +72,7 @@ impl AgentChat {
             self.retry_reason = None;
         }
         match event {
+            AgentEvent::ModelActivity(phase) => self.progress.model = Some(phase),
             AgentEvent::ModelRetry(reason) => self.retry_reason = Some(reason),
             AgentEvent::FilesReady => self.read_file_events(),
             AgentEvent::Delta(text) => {
@@ -114,6 +120,8 @@ impl AgentChat {
             AgentEvent::Answer(message) | AgentEvent::AwaitingChildren(message) => {
                 // More output can follow a tool call, child result, or another model request.
                 self.output_pending = true;
+                self.progress.model = None;
+                self.progress.children = awaiting_children;
                 let text = if awaiting_children {
                     String::new()
                 } else {
@@ -170,6 +178,8 @@ impl AgentChat {
             AgentEvent::SymbolQuery(_) => {} // Routed by the window.
             AgentEvent::Sources(sources) => self.sources.extend(sources),
             AgentEvent::Estimate(tokens) => {
+                self.progress.model = None;
+                self.progress.children = false;
                 self.estimate = tokens;
                 self.usage = None;
             }
@@ -393,6 +403,9 @@ impl AgentChat {
                 self.running = None;
                 self.cancel();
             }
+        }
+        if tool_changed {
+            self.refresh_tool_progress();
         }
     }
 

@@ -383,6 +383,7 @@ pub(super) fn login(
     };
     let url = format!("{}{separator}{}", meta.authorization, form(params));
     let answer = ask(ApprovalRequest {
+        command_review: None,
         call_id: id.to_owned(),
         tool: "mcp_login".into(),
         title: t!("agent-mcp-login-title", name = server.name.as_str()),

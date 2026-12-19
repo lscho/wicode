@@ -29,7 +29,7 @@ pub(crate) fn output(text: &str, lang: &str) -> Block {
     }
 }
 
-pub(crate) fn error_line(text: &str) -> &str {
+pub(crate) fn error_line(text: &str) -> std::borrow::Cow<'_, str> {
     let mut last = "";
     let mut diagnostic = "";
     for line in text.lines().rev().map(str::trim) {
@@ -38,6 +38,24 @@ pub(crate) fn error_line(text: &str) -> &str {
         }
         if last.is_empty() {
             last = line;
+        }
+        // Browser automation often logs the exception as one long JSON line.
+        // Prefer its actual diagnostic over the envelope and call frames.
+        if line.len() <= 64 * 1024
+            && let Some((_, raw)) = line.split_once('{')
+            && raw.contains("\"exception\"")
+            && let Some(data) = winc_config::Json::parse(&line[line.len() - raw.len() - 1..])
+            && let Some(description) = data
+                .get("exceptionDetails")
+                .unwrap_or(&data)
+                .get("exception")
+                .and_then(|e| e.get("description")?.as_str())
+            && let Some(reason) = description
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+        {
+            return reason.to_owned().into();
         }
         let lower = line.to_ascii_lowercase();
         if lower.contains("error:")
@@ -59,14 +77,14 @@ pub(crate) fn error_line(text: &str) -> &str {
                 && !lower.contains("errors emitted")
                 && !lower.starts_with("error: aborting")
             {
-                return line;
+                return line.into();
             }
         }
     }
     if diagnostic.is_empty() {
-        last
+        last.into()
     } else {
-        diagnostic
+        diagnostic.into()
     }
 }
 
@@ -238,7 +256,7 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
             } else if let Some((end, _)) = line.char_indices().nth(140) {
                 vec![literal(&format!("{}…", &line[..end]))]
             } else {
-                vec![literal(line)]
+                vec![literal(&line)]
             }
         }
         Role::Tool(_) => Vec::new(),

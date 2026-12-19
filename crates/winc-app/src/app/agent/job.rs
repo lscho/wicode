@@ -2,6 +2,9 @@
 use super::*;
 use std::sync::mpsc::Receiver;
 
+mod limits;
+use limits::ToolBudget;
+
 pub(super) type Events = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 
 pub(super) struct Job {
@@ -158,7 +161,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         emit(AgentEvent::McpTools(names));
         tools.extend(external_defs);
     }
-    let mut used = 0;
+    let mut tool_budget = ToolBudget::default();
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
     let mut requests = 0;
@@ -241,15 +244,20 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     }));
                 }
             });
+            let activity_sink = emit.clone();
+            let activity = Arc::new(move |phase| activity_sink(AgentEvent::ModelActivity(phase)));
             let request_model = || {
-                ai::stream_tools(
+                ai::stream_tools_observed(
                     &endpoint,
                     &request,
                     &tools,
                     crate::web::curl(),
                     &cancel,
                     on_delta.clone(),
-                    Some(on_hosted.clone()),
+                    ai::ToolObservers {
+                        hosted: Some(on_hosted.clone()),
+                        activity: Some(activity.clone()),
+                    },
                 )
             };
             let result = request_model();
@@ -318,6 +326,15 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             if let Some(child) = &child {
                 child.account(reply.tokens, estimated, &forward);
             }
+            // Reserve the whole batch before executing its first side effect. A final
+            // reply with no calls is still accepted when the allowance is exhausted.
+            if !tool_budget.reserve(calls.len()) {
+                emit(AgentEvent::Failed(t!(
+                    "agent-tool-limit",
+                    count = MAX_TOOLS
+                )));
+                return;
+            }
             history.push(answer.clone());
             if !sources.is_empty() {
                 sources.sort();
@@ -360,7 +377,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 {
                     history.push(message.clone());
                     emit(AgentEvent::InternalPrompt(message));
-                    used = 0;
+                    tool_budget = ToolBudget::default();
                     continue;
                 }
                 return;
@@ -379,11 +396,10 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 {
                     return;
                 }
-                if used >= MAX_TOOLS {
-                    emit(AgentEvent::Notice(t!("agent-tool-limit").to_owned()));
+                if tool_budget.repeating_failure(&call) {
+                    emit(AgentEvent::Failed(t!("agent-tool-stalled").to_owned()));
                     return;
                 }
-                used += 1;
                 if let Some(label) = external.label(&call.name) {
                     emit(AgentEvent::McpStarted(call.clone(), label));
                 } else {
@@ -483,6 +499,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                         Err(e) => (ToolStatus::Failed, if command { e } else { truncate(&e) }),
                     }
                 };
+                tool_budget.record(&call, status);
                 let model_output = if command && receipt.is_none() && output.len() > FILE_LIMIT {
                     std::borrow::Cow::Owned(truncate(&output))
                 } else {

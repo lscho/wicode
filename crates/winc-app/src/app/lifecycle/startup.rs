@@ -254,6 +254,7 @@ impl App {
                 presented: 0,
                 dirty: true,
                 agent_waiting_pulse: false,
+                agent_progress_wake: None,
             },
             link: crate::app::lifecycle::AppLink {
                 proxy,

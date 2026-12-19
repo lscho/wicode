@@ -104,6 +104,7 @@ impl App {
             if let Some(provider) = self.ai_settings_provider_mut() {
                 provider.headers = headers;
                 provider.reported_windows.clear();
+                provider.reported_thinking.clear();
             } else {
                 self.config.ai_headers = headers;
             }

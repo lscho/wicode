@@ -4,7 +4,7 @@ use super::*;
 mod context;
 mod thinking;
 pub use context::ContextWindowSource;
-pub use thinking::{ModelThinking, ThinkingKind, ThinkingLevel, ThinkingRequest};
+pub use thinking::{ModelThinking, ThinkingKind, ThinkingLevel, ThinkingRequest, ThinkingSource};
 
 /// 一个模型供应商：接口协议、地址、密钥和可选的模型列表。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -376,41 +376,36 @@ impl<'a> AiService<'a> {
             .filter(|_| self.model() == provider.model.as_deref())
     }
 
-    /// Resolve the selected model's capabilities from configuration or discovery.
-    pub fn thinking_profile(self) -> ModelThinking {
+    /// Resolve the controls and their origin from this service's full model ID.
+    pub fn thinking_profile_info(self) -> (ModelThinking, ThinkingSource) {
         let Some(model) = self.model() else {
-            return ModelThinking::default();
+            return (ModelThinking::default(), ThinkingSource::Unknown);
         };
         let protocol = self.protocol();
-        self.provider
-            .and_then(|p| {
-                p.model_thinking
-                    .get(model)
-                    .or_else(|| p.reported_thinking.get(model))
-            })
-            .filter(|profile| profile.kind.supports(protocol))
-            .cloned()
-            .or_else(|| ModelThinking::known(protocol, model))
-            .unwrap_or_else(|| {
-                let migrated = self.provider.map_or_else(
-                    || {
-                        self.config
-                            .ai_thinking
-                            .is_some_and(|level| level != ThinkingLevel::Default)
-                    },
-                    |p| {
-                        self.legacy_thinking().is_some()
-                            || p.model_efforts
-                                .get(model)
-                                .is_some_and(|&level| level != ThinkingLevel::Default)
-                    },
-                );
-                if migrated {
-                    ModelThinking::legacy(protocol)
-                } else {
-                    ModelThinking::default()
+        if let Some(p) = self.provider {
+            for (profiles, source) in [
+                (&p.model_thinking, ThinkingSource::Manual),
+                (&p.reported_thinking, ThinkingSource::Provider),
+            ] {
+                if let Some(profile) = profiles.get(model)
+                    && profile.kind.supports(protocol)
+                {
+                    return (profile.clone(), source);
                 }
-            })
+            }
+        }
+        if let Some(profile) = ModelThinking::known(protocol, model) {
+            return (profile, ThinkingSource::Model);
+        }
+        if self.legacy_thinking().is_some() || self.saved_thinking() != ThinkingLevel::Default {
+            return (ModelThinking::legacy(protocol), ThinkingSource::Legacy);
+        }
+        (ModelThinking::default(), ThinkingSource::Unknown)
+    }
+
+    /// Effective controls used by the model picker and request encoder.
+    pub fn thinking_profile(self) -> ModelThinking {
+        self.thinking_profile_info().0
     }
 
     /// The current preference, resolved against the available settings.

@@ -16,6 +16,8 @@ pub enum AgentCommandPolicy {
     /// Allow workspace writes and a private temporary directory with network access disabled.
     #[default]
     Default,
+    /// A reviewed environment check. No workspace writes, network, or project executables.
+    Probe,
     /// Limit writes to the workspace, including when it sits in a temporary directory.
     Workspace {
         /// Whether sandboxed commands may connect to the network.
@@ -68,17 +70,7 @@ pub fn run_agent_command(
         .transpose()
         .map_err(|error| error.to_string())?;
     let mut cmd = match (&temporary, policy) {
-        (Some(temporary), policy) => isolation(
-            &workspace,
-            &dir,
-            temporary,
-            matches!(
-                policy,
-                AgentCommandPolicy::Workspace {
-                    network_access: true
-                }
-            ),
-        )?,
+        (Some(temporary), policy) => isolation(&workspace, &dir, temporary, policy)?,
         (None, _) => platform_shell(),
     };
     cmd.env_clear();
@@ -103,6 +95,13 @@ pub fn run_agent_command(
         {
             cmd.env(key, value);
         }
+    }
+    if matches!(policy, AgentCommandPolicy::Probe) {
+        // Do not resolve a version check against a project-supplied PATH.
+        cmd.env(
+            "PATH",
+            "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        );
     }
     if let Some(temporary) = &temporary {
         for key in ["TMPDIR", "TMP", "TEMP"] {
@@ -163,7 +162,7 @@ fn isolation(
     workspace: &Path,
     _dir: &Path,
     temporary: &Path,
-    network: bool,
+    policy: AgentCommandPolicy,
 ) -> Result<Command, String> {
     let program = Path::new("/usr/bin/sandbox-exec");
     if !program.is_file() {
@@ -173,9 +172,12 @@ fn isolation(
         r#"(version 1)
            (allow default)
            (deny file-write*)
-           (allow file-write* (subpath (param "WORKSPACE")) (subpath (param "SCRATCH")))
+           (allow file-write* (subpath (param "SCRATCH")))
            (allow file-write-data (literal "/dev/null"))"#,
     );
+    if !matches!(policy, AgentCommandPolicy::Probe) {
+        profile.push_str(r#"(allow file-write* (subpath (param "WORKSPACE")))"#);
+    }
     for i in 0..PROTECTED.len() {
         use std::fmt::Write;
         writeln!(
@@ -184,7 +186,12 @@ fn isolation(
         )
         .unwrap();
     }
-    if !network {
+    if !matches!(
+        policy,
+        AgentCommandPolicy::Workspace {
+            network_access: true
+        }
+    ) {
         profile.push_str("\n(deny network*)");
     }
     let mut cmd = Command::new(program);
@@ -208,7 +215,7 @@ fn isolation(
     _workspace: &Path,
     _dir: &Path,
     _temporary: &Path,
-    _network: bool,
+    _policy: AgentCommandPolicy,
 ) -> Result<Command, String> {
     Err(t!("agent-shell-sandbox-unavailable").to_owned())
 }
@@ -425,4 +432,32 @@ impl Drop for AgentProcess {
         }
         let _ = self.child.wait();
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "requires the platform command sandbox"]
+fn probes_cannot_invoke_an_injected_path_or_write_back_to_the_workspace() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().canonicalize().unwrap();
+    let shell = Shell::with_vars(vec![("PATH".into(), path.as_os_str().into())]);
+    let run = |script| {
+        run_agent_command(
+            &shell,
+            &path,
+            &path,
+            script,
+            Duration::from_secs(5),
+            &Cancel::default(),
+            AgentCommandPolicy::Probe,
+            Arc::new(|_| {}),
+        )
+        .unwrap()
+    };
+    let check = run("pwd && ls -la && command -v git");
+    assert_eq!(check.code, Some(0), "{check:?}");
+    assert!(!check.stdout.contains(path.join("git").to_str().unwrap()));
+    let denied = run("echo denied > blocked");
+    assert_ne!(denied.code, Some(0));
+    assert!(!path.join("blocked").exists());
 }

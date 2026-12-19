@@ -23,7 +23,7 @@ pub use service::{
 };
 #[cfg(test)]
 use stream::ReplyStream;
-pub use stream::stream_tools;
+pub use stream::{ModelActivity, ToolObservers, stream_tools, stream_tools_observed};
 
 /// 进程超时比 `curl` 自身时限多出的时间：`curl` 先按自身时限退出并给出原因。
 const TIMEOUT_GRACE: Duration = Duration::from_secs(5);

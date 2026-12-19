@@ -37,8 +37,10 @@ use model_prompt::{system_prompt, tool_defs};
 pub(crate) use models::AgentThinking;
 mod panel;
 mod permissions;
+mod progress;
 pub(crate) use permissions::Profile as AgentPermission;
 use permissions::approval_request;
+pub(crate) use progress::WaitingStatus;
 pub(crate) mod questions;
 mod recovery;
 mod review;
@@ -82,7 +84,7 @@ use crate::field::TextField;
 /// 一轮对话中最多允许的工具调用次数。
 ///
 /// 防止模型在工具之间反复循环而长时间占用后台线程。
-const MAX_TOOLS: usize = 32;
+const MAX_TOOLS: usize = 256;
 /// 工具结果中单个文件最多发送给模型的字节数。
 const FILE_LIMIT: usize = 64 << 10;
 /// 服务未公开模型窗口时，内置引擎采用的输入预算。
@@ -100,6 +102,7 @@ static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 /// 后台请求界面批准的一次调用。
 #[derive(Debug, Clone)]
 pub(crate) struct ApprovalRequest {
+    pub(crate) command_review: Option<permissions::CommandReview>,
     pub(crate) call_id: String,
     /// 工具名。
     pub(crate) tool: String,
@@ -240,6 +243,7 @@ pub(crate) fn visible_text(text: &str, streaming: bool) -> String {
 pub(crate) enum AgentEvent {
     SymbolQuery(symbols::Query),
     Delta(String),
+    ModelActivity(ai::ModelActivity),
     Answer(ChatMessage),
     FinalAnswer(ChatMessage),
     AwaitingChildren(ChatMessage),
@@ -396,6 +400,7 @@ pub(crate) struct AgentChat {
     final_reply: bool,
     /// The turn still has output to produce and has yet to show a streaming reply.
     output_pending: bool,
+    progress: progress::Progress,
     /// 当前流式回答的行。工具、计划和补充指令可以先于回答结束到达。
     pub(crate) streaming: Option<usize>,
     /// Most recent recoverable runtime error, visible while this turn retries.
@@ -503,6 +508,7 @@ impl Default for AgentChat {
             turn_start: 0,
             final_reply: false,
             output_pending: false,
+            progress: Default::default(),
             streaming: None,
             retry_reason: None,
             skills: Vec::new(),
@@ -521,20 +527,6 @@ impl AgentChat {
         self.running.is_some()
     }
 
-    pub(crate) fn waiting_for_output(&self) -> bool {
-        self.output_pending
-            && self
-                .running
-                .as_ref()
-                .is_some_and(|(_, cancel)| !cancel.is_cancelled())
-            && self.approval.is_none()
-            && self.retry_reason.is_none()
-            && !self.messages[self.turn_start.min(self.messages.len())..]
-                .iter()
-                .rev()
-                .any(|m| matches!(&m.role, Role::Tool(tool) if tool.status == ToolStatus::Running))
-    }
-
     /// 开始一次对话，返回本次编号和取消句柄。
     pub(crate) fn begin(&mut self) -> (u64, Cancel) {
         let id = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
@@ -544,6 +536,7 @@ impl AgentChat {
         self.turn_start = self.messages.len();
         self.final_reply = false;
         self.output_pending = true;
+        self.progress = Default::default();
         self.running = Some((id, cancel.clone()));
         (id, cancel)
     }

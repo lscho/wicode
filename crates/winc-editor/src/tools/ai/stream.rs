@@ -15,10 +15,60 @@ pub fn stream_tools(
     endpoint: &Endpoint,
     messages: &[ChatMessage],
     tools: &[ToolDef],
-    mut curl: Command,
+    curl: Command,
     cancel: &Cancel,
     on_delta: std::sync::Arc<dyn Fn(&str) + Send + Sync>,
     on_hosted: Option<HostedToolObserver>,
+) -> Result<Reply, AiError> {
+    stream_tools_observed(
+        endpoint,
+        messages,
+        tools,
+        curl,
+        cancel,
+        on_delta,
+        ToolObservers {
+            hosted: on_hosted,
+            ..Default::default()
+        },
+    )
+}
+
+/// Coarse streaming state. Neither reasoning text nor tool arguments leave the parser here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelActivity {
+    /// The provider has sent a reasoning event.
+    Reasoning,
+    /// File edit arguments are arriving, before execution.
+    PreparingEdit,
+    /// Command arguments are arriving, before execution.
+    PreparingCommand,
+    /// Another tool call is being constructed.
+    PreparingTool,
+}
+
+/// Optional UI observers for a streaming request.
+#[derive(Default)]
+pub struct ToolObservers {
+    /// Provider-hosted tools with their completion flag.
+    pub hosted: Option<HostedToolObserver>,
+    /// Only notified when the coarse state changes.
+    pub activity: Option<Arc<dyn Fn(ModelActivity) + Send + Sync>>,
+}
+
+/// Stream a reply while observing model and tool activity.
+///
+/// # Errors
+///
+/// Returns the same transport, protocol and empty-reply errors as [`stream_tools`].
+pub fn stream_tools_observed(
+    endpoint: &Endpoint,
+    messages: &[ChatMessage],
+    tools: &[ToolDef],
+    mut curl: Command,
+    cancel: &Cancel,
+    on_delta: Arc<dyn Fn(&str) + Send + Sync>,
+    observers: ToolObservers,
 ) -> Result<Reply, AiError> {
     let config = chat_config_with(endpoint, messages, tools, true);
     let total = endpoint
@@ -38,7 +88,7 @@ pub fn stream_tools(
 
     // 收到的字节可能把一行切开：攒在缓冲里，只在换行处解析完整的一行。
     let stream = std::sync::Arc::new(std::sync::Mutex::new(ReplyStream {
-        on_hosted,
+        observers,
         ..Default::default()
     }));
     let watch = {
@@ -146,11 +196,58 @@ pub(super) struct ReplyStream {
     pub(super) error: Option<String>,
     pub(super) interactions: interactions::Stream,
     pub(super) blocks: messages::Blocks,
-    on_hosted: Option<HostedToolObserver>,
+    observers: ToolObservers,
+    activity: Option<ModelActivity>,
     hosted: std::collections::BTreeSet<String>,
 }
 
 impl ReplyStream {
+    fn observe(&mut self, protocol: AiProtocol, event: Option<&str>, json: &Json) {
+        use ModelActivity::*;
+        let Some(notify) = &self.observers.activity else {
+            return;
+        };
+        let step = json.get("step").filter(|_| event == Some("step.start"));
+        let step_kind = step.and_then(|s| s.get("type")?.as_str());
+        let call = if protocol == AiProtocol::Interactions {
+            step.filter(|_| step_kind == Some("function_call"))
+                .map(|s| s.get("name").and_then(Json::as_str).unwrap_or_default())
+        } else {
+            self.calls.slots.last().map(|slot| slot.name.as_str())
+        };
+        let next = if let Some(name) = call {
+            match name {
+                "write_file" | "edit_file" | "apply_patch" => PreparingEdit,
+                "run_command" => PreparingCommand,
+                _ => PreparingTool,
+            }
+        } else if step_kind == Some("thought")
+            || matches!(
+                event,
+                Some("response.reasoning_summary_text.delta" | "response.reasoning_text.delta")
+            )
+            || json.get("delta").and_then(|d| d.get("type")?.as_str()) == Some("thinking_delta")
+            || json
+                .get("choices")
+                .and_then(|v| v.as_array()?.first()?.get("delta"))
+                .is_some_and(|d| {
+                    ["reasoning_content", "reasoning"].iter().any(|key| {
+                        d.get(key)
+                            .and_then(Json::as_str)
+                            .is_some_and(|text| !text.is_empty())
+                    })
+                })
+        {
+            Reasoning
+        } else {
+            return;
+        };
+        if self.activity != Some(next) {
+            self.activity = Some(next);
+            notify(next);
+        }
+    }
+
     /// Pipe reads can split at any byte, including in the middle of a UTF-8 code point.
     /// Only a model event advances the idle clock. Headers, SSE comments and
     /// ping events can continue arriving even when generation has stalled.
@@ -244,7 +341,7 @@ impl ReplyStream {
             ) && let Some(item) = json.get("item")
                 && item.get("type").and_then(Json::as_str) == Some("web_search_call")
                 && let Some(id) = item.get("id").and_then(Json::as_str)
-                && let Some(observer) = &self.on_hosted
+                && let Some(observer) = &self.observers.hosted
             {
                 if self.hosted.insert(id.to_owned()) {
                     observer(item, false);
@@ -254,6 +351,7 @@ impl ReplyStream {
                 }
             }
             if protocol == AiProtocol::Interactions {
+                self.observe(protocol, event, &json);
                 self.interactions.event(&json, emit);
                 continue;
             }
@@ -265,7 +363,51 @@ impl ReplyStream {
                 emit(&delta);
             }
             self.calls.absorb(protocol, &json);
+            self.observe(protocol, event, &json);
         }
         progress
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn progress_exposes_only_phase_changes_for_streamed_tools() {
+    use AiProtocol::*;
+    use ModelActivity::*;
+    for (protocol, data, expected) in [
+        (
+            ChatCompletions,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"write_file","arguments":"private"}}]}}]}"#,
+            PreparingEdit,
+        ),
+        (
+            Messages,
+            r#"{"type":"content_block_start","content_block":{"type":"tool_use","name":"run_command"}}"#,
+            PreparingCommand,
+        ),
+        (
+            Interactions,
+            r#"{"event_type":"step.start","step":{"type":"function_call","name":"edit_file"}}"#,
+            PreparingEdit,
+        ),
+        (
+            Responses,
+            r#"{"type":"response.output_item.added","item":{"type":"function_call","id":"1","name":"list_files"}}"#,
+            PreparingTool,
+        ),
+        (
+            ChatCompletions,
+            r#"{"choices":[{"delta":{"reasoning_content":"private"}}]}"#,
+            Reasoning,
+        ),
+    ] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut stream = ReplyStream::default();
+        stream.observers.activity = Some(Arc::new(move |activity| tx.send(activity).unwrap()));
+        let lines = format!("data: {{\"type\":\"ping\"}}\ndata: {data}\n\ndata: {data}\n");
+        for part in lines.as_bytes().chunks(3) {
+            stream.feed(protocol, part, &|_| panic!("no assistant text expected"));
+        }
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [expected]);
     }
 }

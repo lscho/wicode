@@ -6,16 +6,17 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 
 | 场景 | 入口与行为 |
 | --- | --- |
-| 配置模型 | 在「设置 → AI」打开或添加服务商。创建前可以读取模型目录或手动录入。展开所属模型可配置上下文窗口、思考能力与默认档位。思考能力支持强度、自适应、预算、级别和开关。自动识别优先使用目录声明的档位，也能识别常见的带前缀模型 ID。有效思考档位显示在模型详情中，默认选项沿用服务商设置。输入框只列出项目通道内的模型。[项目通道](../crates/winc-config/src/config/ai.rs) · [思考能力](../crates/winc-config/src/config/ai/thinking.rs) |
-| 查看上下文 | 点击输入框的百分比查看项目服务商、模型、窗口大小、来源和用量。按当前通道和完整模型 ID 查找手动值与服务商目录，上限缺失时桌面端自动查询目录。已知模型可先按规格推断，服务商返回后以该通道的限制为准。未知模型使用 48k 默认输入预算。`/context 32768` 设置手动值，`/context auto` 清除覆盖。[解析优先级](../crates/winc-config/src/config/ai/context.rs) · [通道查询](../crates/winc-app/src/app/settings/ai/context.rs) · [弹窗](../crates/winc-app/src/view/agent/context.rs) |
+| 配置模型 | 在「设置 → AI」打开或添加服务商。创建前可以读取模型目录或手动录入。展开所属模型可配置上下文窗口、思考能力与默认档位。思考能力支持强度、自适应、预算、级别和开关。窗口和档位分别按当前通道、完整模型 ID 和协议查询，显示手动设置、服务商返回、模型规格推断、旧版偏好或未识别。有效思考档位显示在模型详情中，默认选项沿用服务商设置。输入框只列出项目通道内的模型。[项目通道](../crates/winc-config/src/config/ai.rs) · [思考能力](../crates/winc-config/src/config/ai/thinking.rs) |
+| 查看上下文 | 点击输入框的百分比查看项目服务商、模型、窗口大小、来源和用量。按当前通道和完整模型 ID 查找手动值与服务商目录，上限缺失时桌面端自动查询目录。已知模型可先按规格推断，服务商返回后以该通道的限制为准。未知模型使用 48k 默认输入预算。`/context 32768` 设置手动值，`/context auto` 清除覆盖。[解析优先级](../crates/winc-config/src/config/ai/context.rs) · [通道查询](../crates/winc-app/src/app/settings/ai/discovery.rs) · [弹窗](../crates/winc-app/src/view/agent/context.rs) |
 | 管理对话 | 顶部的「+」可新建或打开历史。分栏可以并排查看代码和对话，或查看两个对话。各标签独立保留草稿和滚动位置，重开后恢复选中的标签。用 `/sessions 关键词` 搜索，用 `/fork` 分叉，也可点击旧提问的分支图标。[会话标签](../crates/winc-app/src/app/agent/tabs/tests.rs) · [分叉](../crates/winc-app/src/app/agent/branching/tests.rs) |
 | 计划、技能与澄清 | `/plan 任务` 以只读方式检查项目。输入框键入 `/` 查找技能。运行途中可以补充要求、回答澄清问题或停止。[命令](../crates/winc-app/src/app/agent/commands.rs) · [澄清](../crates/winc-app/src/app/agent/questions/tests.rs) |
 | 保存项目习惯 | `/memory add 内容` 记录约定，`/memory` 查看编号，`/memory forget 编号` 移除。记忆在项目内共享，桌面对话、CLI、子任务和审查均可读取。[项目记忆](../crates/winc-app/src/app/agent/memory.rs) |
 | 运行本地钩子 | `/hooks before 命令` 和 `/hooks after 命令` 配置轮次前后的命令，`/hooks` 查看，`/hooks clear before` 或 `/hooks clear after` 清除。命令沿用审批和隔离。前置命令成功后将输出摘录传给模型，后置命令在该轮成功后运行。只读轮次跳过，续跑沿用原命令和已记录的回执。[钩子](../crates/winc-app/src/app/agent/hooks.rs) |
-| 决定权限 | 输入框可选「请求批准」「帮我批准」「完全访问权限」。自动审批覆盖常规工作区编辑，敏感编辑和命令需要确认。额外权限在审批卡标明。`/permissions` 提供只读、工作区写入禁网和工作区写入联网预设。macOS 受限命令可写入工作区和本次命令的专用临时目录。[审批](../crates/winc-app/src/app/agent/permissions/tests.rs) · [命令隔离](../crates/winc-editor/src/tools/shell/agent.rs) |
+| 决定权限 | 输入框可选「请求批准」「帮我批准」「完全访问权限」。本地规则自动批准常规工作区编辑和简单只读检查。检查时禁网并禁止写入工作区。敏感编辑、脚本、无法确认只读的命令仍需批准。额外权限在审批卡标明。`/permissions` 提供只读、工作区写入禁网和工作区写入联网预设。macOS 受限命令可写入工作区和本次命令的专用临时目录。[审批](../crates/winc-app/src/app/agent/permissions/tests.rs) · [命令隔离](../crates/winc-editor/src/tools/shell/agent.rs) |
 | 查看改动与撤回 | 文件编辑可预览，打开的文件通过编辑器缓冲区接收改动。`/diff turn` 查看最近一轮，`/undo turn` 可选择文件撤回。撤回前核对已保存的版本，并保留二进制内容、符号链接及权限。[快照](../crates/winc-app/src/app/agent/checkpoint/tests.rs) |
 | 审查代码 | `/review` 可检查未提交修改、基准分支、提交或自定义范围。可按改动片段所处的版本读取其他受跟踪文件，引用关联行。重试复用已读取的片段。发现可以跳转源码或读保存的片段、标记已处理、备注、同范围复查和逐项复核。Git、单文件和整轮差异的行评论随下条消息发送。[审查结果](../crates/winc-app/src/app/agent/review/report.rs) · [差异评论](../crates/winc-app/src/app/agent/comments/tests.rs) |
 | 定位符号 | `inspect_symbol` 读取大纲、定义和引用，优先使用打开文档的语言服务器。连接支持层级的语言服务器后，还可查调用方、被调用方、父类型和子类型。调用处和声明均可跳转。大纲、定义和引用的语法结果标为候选。[符号检查](../crates/winc-app/src/app/agent/symbols.rs) |
+| 跟踪长任务 | 等待行按真实模型事件、工具状态和最近一次成功调用显示进度，每 10 秒更新本轮用时，不保存临时提示。单轮最多 256 次调用，同一操作连续失败三次后再重复时暂停，支持继续本轮。[进度](../crates/winc-app/src/app/agent/progress.rs) · [调用保护](../crates/winc-app/src/app/agent/job/limits.rs) |
 | 调整等待时间 | 在「设置 → AI → 流式回复超时」设置 `ai.streamTimeout`，可选 10 至 600 秒。默认从发起请求起等待 120 秒，每次收到模型事件重新计时。SSE 注释和心跳不延长等待。建立连接最多等待 30 秒，单个流式请求最长 30 分钟。普通请求默认限时 30 秒。旧配置如只显式填写了 `ai.timeout`，流式请求保留该总时限，直到单独设置流式超时。[请求处理](../crates/winc-editor/src/tools/ai/stream.rs) |
 | 恢复中断的一轮 | 无法建立模型连接时会自动再连一次。超时后由用户决定是否继续。重试遇到相同错误且中间没有其他输出时，沿用同一条中断提示。已中断的轮次可点「继续此轮」或用 `/retry`。重开后仍可复用已有工具结果。只有人工核对或明确确认未执行后，才处理缺少回执的操作。[续跑回归](../crates/winc-app/src/app/agent/recovery/tests.rs) |
 | 推进目标 | `/goal` 管理目标、预算、暂停和继续。目标随桌面对话保存。达到预算或模型确认完成、受阻后会停止。[目标](../crates/winc-app/src/app/agent/goals/tests.rs) |

@@ -485,6 +485,7 @@ impl<'a> Catalog<'a> {
             Err(error) => return (ToolStatus::Failed, error.to_string()),
         };
         let decision = ask(ApprovalRequest {
+            command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),
             title: t!("agent-mcp-approve-call", tool = tool.label.heading()),

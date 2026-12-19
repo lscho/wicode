@@ -331,6 +331,13 @@ fn collapsed_failures_show_the_cause_and_expanded_logs_include_the_exit_code() {
         error_line("Downloading\n[stderr]\naccess refused\nexit 7"),
         "access refused"
     );
+    assert_eq!(
+        error_line(
+            r#"Error: eval failed: {"exceptionId":1,"text":"Uncaught","exception":{"description":"TypeError: missing canvas\n    at render"}}
+exit 1"#
+        ),
+        "TypeError: missing canvas"
+    );
     let one = "字".repeat(5000);
     assert!(one[tail_preview(&one)].len() <= 8192);
 }
@@ -643,7 +650,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         return;
     }
     let base = app.fonts.ui;
-    let waiting = app.agent.chat.waiting_for_output() && !app.loading_agent_context();
+    let waiting = waiting::prepare(app);
     let root = app.agent_root().map(std::path::Path::to_owned);
     let media_dir = app.agent.chat.media_directory();
     let attachment_dir = app.agent.chat.attachment_directory();
@@ -651,7 +658,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         .images
         .bind(root.clone(), media_dir.clone(), attachment_dir.clone());
     app.agent.images.poll();
-    if app.agent.chat.messages.is_empty() && !waiting {
+    if app.agent.chat.messages.is_empty() && waiting.is_none() {
         app.request_agent_images(&BTreeSet::new());
         let font = Font::ui(base);
         let lines = super::wrap(
@@ -765,7 +772,11 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
     (app.agent.chat.scroll, app.agent.chat.scroll_max) = cache.prepare(
         messages,
         list.h,
-        if waiting { waiting::HEIGHT + GAP } else { 0.0 },
+        if waiting.is_some() {
+            waiting::HEIGHT + GAP
+        } else {
+            0.0
+        },
         app.agent.chat.scroll,
         app.agent.chat.scroll_max,
         &mut measure,
@@ -1257,8 +1268,8 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
         }
     }
     cache.keyboard.add(None, from, &app.hits.agent.history);
-    if waiting {
-        waiting::draw(app, frame, p, list);
+    if let Some(status) = waiting {
+        waiting::draw(app, frame, p, list, status);
     }
     app.request_agent_images(&visible_images);
     if let Some(text) = copied {

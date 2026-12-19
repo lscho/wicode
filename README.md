@@ -65,10 +65,12 @@ Use **+ → New chat** or **+ → Chat history** in the top editor tabs. Split t
 
 API keys entered in Settings are bound to the service URL and saved in macOS Keychain, Windows Credential Manager, or Linux Secret Service. The config stores a reference. Existing `apiKey` entries still work. Confirm an existing key in Settings to migrate it.
 
-Thinking preferences are saved per provider and model. **Default** follows the server’s behavior. WiCode reads available capability metadata and recognizes common model IDs. For compatible gateways, set the selected model’s **Thinking Capabilities** to a profile such as `effort: off,low,high,xhigh` for OpenAI, `adaptive: low,medium,high,max` for Claude adaptive thinking, `budget: off,low=2048,high=8192` for Claude manual budgets, `level: minimal,low,medium,high` for Gemini, or `toggle: off,on` for compatible endpoints with a boolean switch.
+Thinking preferences are saved per provider and model. **Default** follows the server’s behavior. Expand a model to see where its context window and thinking levels came from. Manual values take priority. WiCode checks the channel catalog for the full model ID and protocol, then uses known model specifications or previous preferences. Unknown models keep the provider default. For compatible gateways, set the selected model’s **Thinking Capabilities** to a profile such as `effort: off,low,high,xhigh` for OpenAI, `adaptive: low,medium,high,max` for Claude adaptive thinking, `budget: off,low=2048,high=8192` for Claude manual budgets, `level: minimal,low,medium,high` for Gemini, or `toggle: off,on` for compatible endpoints with a boolean switch.
 
 | Task | In the agent panel |
 | --- | --- |
+| Follow long turns | After 10 seconds, the status line reflects tool and model events and updates elapsed time every 10 seconds. It adds no messages or model requests |
+| Resume a paused turn | A turn allows up to 256 tool calls. Repeating the same failed operation after three consecutive failures pauses the turn. Check the results and use `/retry` to continue |
 | Explain code | Select code in the editor, or attach a workspace file or image with `@src/main.rs` or `@"screen shot.png"`. Sent local attachments keep the submitted image in chat. Click the thumbnail for a read-only preview, or choose **Open project file** for the current version. Markdown image links show the referenced project file |
 | Use a skill | Type `/` in the compose field to find installed skills. Use the arrows to choose and Enter or Tab to insert a skill in the draft. Esc dismisses the list. Add your task and send it to use the skill for that turn |
 | Save project guidance | Use `/memory add NOTE` to save a note for future chats and code reviews in this project. Use `/memory` to see notes and `/memory forget ID` to remove one |
@@ -109,7 +111,7 @@ Hooks use the project's command approval rules. A before hook must succeed for t
 
 Set `"agentRoles": {"review": "review-model"}` in an entry under `ai.providers` to assign a model to a child role. The model must be available on the project's channel. Each role model uses its own thinking and context settings.
 
-The project saves the approval mode for the next turn. **Ask for approval** prompts before edits and commands, and labels requests for broader access. **Approve for me** allows routine workspace file edits and prompts for sensitive edits and commands. **Full access** runs commands with the current user’s file and network permissions. The read-only and workspace write presets in `/permissions` block requests for broader access.
+The project saves the approval mode for the next turn. **Ask for approval** prompts before edits and commands, and labels requests for broader access. **Approve for me** uses local rules for routine workspace edits and simple read-only checks such as `pwd`, `ls -la` and `node --version`. On macOS these checks use system and common Homebrew paths with network and workspace writes disabled. Scripts, unrecognized commands, sensitive edits and requests for extra access still require confirmation. **Full access** runs commands with the current user’s file and network permissions. The read-only and workspace write presets in `/permissions` block requests for broader access.
 
 Run a read-only agent with `wicode --agent --cwd . --json "Explain the entry point"`. Add `--interactive` to review edits and commands allowed by the project preset.
 

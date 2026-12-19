@@ -172,20 +172,24 @@ impl Activity {
         {
             return None;
         }
+        Some(self.kind())
+    }
+
+    pub(super) fn kind(&self) -> StepKind {
         if self.call.name == web_search::TOOL {
-            return Some(StepKind::Web);
+            return StepKind::Web;
         }
         if self.history.mcp.is_some() {
-            return Some(StepKind::Mcp);
+            return StepKind::Mcp;
         }
         if let Some(read) = &self.history.command_read {
-            return Some(match read.kind {
+            return match read.kind {
                 ReadKind::File => StepKind::Read,
                 ReadKind::Directory => StepKind::List,
                 ReadKind::Search => StepKind::Search,
-            });
+            };
         }
-        Some(match self.call.name.as_str() {
+        match self.call.name.as_str() {
             "read_file" | super::review::READ_SOURCE => StepKind::Read,
             "list_files" => StepKind::List,
             "search_files" | "inspect_symbol" => StepKind::Search,
@@ -200,7 +204,7 @@ impl Activity {
             | "collabAgentToolCall"
             | "subAgentActivity" => StepKind::Child,
             _ => StepKind::Other,
-        })
+        }
     }
 }
 

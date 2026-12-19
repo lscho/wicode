@@ -1045,6 +1045,10 @@ fn row_height(
         }
         SettingControl::Preview => 104.0,
         SettingControl::Product => SETTINGS_PRODUCT_H,
+        _ if !editing && described && setting == Setting::AiThinkingProfile => {
+            SETTINGS_ROW_TALL + SETTINGS_DESC_LINE
+        }
+        _ if !editing && described && setting == Setting::AiModelContext => SETTINGS_ROW_TALL,
         _ => match setting.description().filter(|_| described) {
             Some(text) => {
                 let room = description_room(row, control_rect(setting, row, editing));

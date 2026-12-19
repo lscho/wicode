@@ -70,8 +70,29 @@ fn automatic_decisions_record_the_pending_effect_and_keep_sensitive_requests_int
         Profile::AutoReview,
         "run_command",
         r#"{"command":"printf hello"}"#,
-        false,
+        cfg!(target_os = "macos"),
     );
+    for (profile, arguments, automatic) in [
+        (
+            Profile::AutoReview,
+            r#"{"command":"node --version 2>/dev/null || true"}"#,
+            cfg!(target_os = "macos"),
+        ),
+        (Profile::Default, r#"{"command":"node --version"}"#, false),
+        (
+            Profile::AutoReview,
+            r#"{"command":"python3 - <<'PY'\nfrom PIL import Image\nPY\nnode --version"}"#,
+            false,
+        ),
+        (
+            Profile::AutoReview,
+            r#"{"command":"pwd","sandbox_permissions":"require_escalated"}"#,
+            false,
+        ),
+        (Profile::AutoReview, r#"{"command":"pwd; rm file"}"#, false),
+    ] {
+        attempt(&mut app, profile, "run_command", arguments, automatic);
+    }
     attempt(
         &mut app,
         Profile::FullAccess,
@@ -273,4 +294,76 @@ fn tool_reply(calls: &[(&str, &str)]) -> String {
         "data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":{}}}}}]}}\n\ndata: [DONE]\n\n",
         calls.compact()
     )
+}
+
+#[cfg(unix)]
+#[test]
+fn long_turn_can_finish_or_resume_after_a_guard_without_duplicate_effects() {
+    use crate::app::agent::test_server::serve_requests;
+    use std::io::Write;
+    use std::net::TcpListener;
+    for (count, path, expected) in [
+        (35, "file", 35),
+        (MAX_TOOLS + 1, "file", 0),
+        (4, "missing", 3),
+    ] {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("file"), "example").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (config, errors) = winc_config::Config::parse(&format!(
+            r#"{{"ai":{{"model":"fixture","baseUrl":"http://{}/v1","timeout":15}}}}"#,
+            listener.local_addr().unwrap()
+        ));
+        assert!(errors.is_empty());
+        let (alive, stop) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let mut n = 0;
+            serve_requests(listener, stop, |conn, _| {
+                let args = format!(r#"{{"path":"{path}"}}"#);
+                let reply = if n == 0 {
+                    tool_reply(&vec![("read_file", args.as_str()); count])
+                } else {
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"}}]}\n\ndata: [DONE]\n\n"
+                        .into()
+                };
+                n += 1;
+                write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+            });
+            n
+        });
+        let open = || {
+            let mut app = App::for_test(Default::default(), config.clone());
+            app.store.state_path = Some(base.path().join("state.json"));
+            app.open_folder_now(&root);
+            app
+        };
+        let mut app = open();
+        app.agent.chat.input.set_text("Inspect files");
+        app.submit_agent();
+        let calls = |app: &App| {
+            app.agent
+                .chat
+                .messages
+                .iter()
+                .filter(|m| matches!(m.role, Role::Tool(_)))
+                .count()
+        };
+        assert_eq!(calls(&app), expected);
+        if expected != count {
+            assert!(app.agent.chat.retry_row().is_some());
+            drop(app);
+            app = open();
+            assert!(app.agent_local_command("/retry"));
+        }
+        assert_eq!(calls(&app), expected);
+        assert_eq!(
+            app.agent.chat.messages.last().unwrap().text.preview(),
+            "Done."
+        );
+        assert!(app.agent.chat.retry_row().is_none());
+        drop(alive);
+        assert_eq!(server.join().unwrap(), 2);
+    }
 }

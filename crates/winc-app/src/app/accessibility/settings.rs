@@ -116,7 +116,15 @@ impl App {
             };
             let label = self.settings.listed.setting_label(setting);
             let mut node = frame.node(role, area, label);
-            if let Some(description) = setting.description() {
+            if !self
+                .settings
+                .editing
+                .as_ref()
+                .is_some_and(|(current, _)| *current == setting)
+                && let Some(details) = self.ai_model_details(setting)
+            {
+                node.set_description(details);
+            } else if let Some(description) = setting.description() {
                 node.set_description(description.into_owned());
             }
             if let Setting::AiModelItem(index) = setting {

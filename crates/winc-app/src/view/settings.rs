@@ -428,6 +428,14 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             draw_reset(app, frame, row.setting, (end, top), clip);
             let bottom = Rect::new(x, bottom.y, room, bottom.h);
             match row.setting {
+                setting if !editing && let Some(details) = app.ai_model_details(setting) => {
+                    for (i, line) in details.lines().enumerate() {
+                        let line = truncate_end(frame, line, app.fonts.ui_small, room);
+                        let at =
+                            Rect::new(x, bottom.y + i as f32 * SETTINGS_DESC_LINE, room, bottom.h);
+                        ui_text_small(frame, app, x, at, &line, p.text_muted, clip);
+                    }
+                }
                 // 编辑时用确认提示或错误原因代替设置说明。
                 Setting::FormatCommand(_)
                 | Setting::FixCommand(_)

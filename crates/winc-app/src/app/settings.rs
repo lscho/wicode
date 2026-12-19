@@ -47,7 +47,7 @@ pub struct SettingsState {
     ai_draft: Option<ai::ProviderDraft>,
     ai_model: Option<String>,
     model_reads: std::collections::BTreeMap<u64, ai::CatalogRead>,
-    context_misses: Vec<ai::ContextMiss>,
+    discovery_misses: Vec<ai::DiscoveryMiss>,
     key_writes: std::collections::BTreeMap<u64, ai::KeyWrite>,
     /// 上次打开导入菜单时找到的 VS Code 配色主题。
     pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,

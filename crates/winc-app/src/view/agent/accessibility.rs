@@ -324,8 +324,11 @@ fn transcript(
             control(frame, app, chat, id, Some(i), hit);
         }
     }
-    if let Some(area) = app.hits.agent.waiting {
-        let mut node = frame.node(Role::Status, area, t!("agent-waiting-for-reply"));
+    if let Some(area) = app.hits.agent.waiting
+        && let Some(status) = app.agent.chat.waiting_status()
+    {
+        // Announce new stages, not each timer tick.
+        let mut node = frame.node(Role::Status, area, status.message);
         node.set_live(accesskit::Live::Polite);
         frame.add(parent, node_id(parent, "waiting"), node, None);
     }

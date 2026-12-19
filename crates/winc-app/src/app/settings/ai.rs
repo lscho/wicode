@@ -1,7 +1,7 @@
 //! Edit provider credentials and catalogs independently of the current project's binding.
 
-mod context;
-pub(super) use context::ContextMiss;
+mod discovery;
+pub(super) use discovery::DiscoveryMiss;
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -66,8 +66,8 @@ pub(super) struct ProviderDraft {
 pub(super) struct CatalogRead {
     target: ServiceTarget,
     draft: Option<u64>,
-    /// Background reads update this model's window only, never the user's catalog.
-    context_model: Option<String>,
+    /// Automatic reads fill missing capabilities only for this exact model ID.
+    lookup_model: Option<String>,
 }
 
 fn read_catalog(mut endpoint: Endpoint, reference: Option<&str>) -> Result<Vec<ModelInfo>, String> {
@@ -156,6 +156,53 @@ impl App {
         ))
     }
 
+    /// Keep detected values separate from the editable, manual overrides.
+    pub(crate) fn ai_model_details(&self, setting: Setting) -> Option<String> {
+        use winc_config::{ContextWindowSource, ThinkingSource};
+        if !matches!(
+            setting,
+            Setting::AiThinkingProfile | Setting::AiModelContext
+        ) {
+            return None;
+        }
+        let service = self.ai_catalog_model()?;
+        let source_line = |source: &str| t!("settings-ai-detection-source", source = source);
+        if setting == Setting::AiModelContext {
+            return Some(source_line(
+                match service.context_window_info().map(|(_, source)| source) {
+                    Some(ContextWindowSource::Manual) => t!("agent-context-manual"),
+                    Some(ContextWindowSource::Provider) => t!("agent-context-catalog"),
+                    Some(ContextWindowSource::Model) => t!("agent-context-spec"),
+                    None => t!("agent-context-unknown"),
+                },
+            ));
+        }
+        let (profile, source) = service.thinking_profile_info();
+        let origin = source_line(match source {
+            ThinkingSource::Manual => t!("agent-context-manual"),
+            ThinkingSource::Provider => t!("agent-context-catalog"),
+            ThinkingSource::Model => t!("agent-context-spec"),
+            ThinkingSource::Legacy => t!("settings-ai-detection-legacy"),
+            ThinkingSource::Unknown => t!("settings-ai-detection-unknown"),
+        });
+        let levels = profile
+            .levels()
+            .skip(1)
+            .map(crate::layout::thinking_label)
+            .collect::<Vec<_>>();
+        let detail = if levels.is_empty() {
+            if source == ThinkingSource::Unknown {
+                t!("settings-ai-detection-hint").to_owned()
+            } else {
+                t!("settings-ai-thinking-service-default").to_owned()
+            }
+        } else {
+            let levels = levels.join(" · ");
+            t!("settings-ai-detection-levels", levels = levels.as_str())
+        };
+        Some(format!("{origin}\n{detail}"))
+    }
+
     pub(crate) fn ai_thinking_profile_value(&self) -> String {
         if let Some(value) = self.ai_catalog_model_value(Setting::AiThinkingProfile) {
             return value;
@@ -187,7 +234,7 @@ impl App {
         CatalogRead {
             target,
             draft,
-            context_model: None,
+            lookup_model: None,
         }
     }
 
@@ -207,6 +254,7 @@ impl App {
         if let Some(draft) = &mut self.settings.ai_draft {
             if draft.provider.api_key != value {
                 draft.provider.reported_windows.clear();
+                draft.provider.reported_thinking.clear();
             }
             draft.provider.api_key = value;
             self.request_redraw();
@@ -296,8 +344,9 @@ impl App {
             // A just-created provider was already queried using the draft key.
             if !from_draft && (provider.api_key.is_some() || provider.key_reference != reference) {
                 provider.reported_windows.clear();
+                provider.reported_thinking.clear();
                 self.settings
-                    .context_misses
+                    .discovery_misses
                     .retain(|miss| miss.provider != *name);
             }
             provider.api_key = None;
@@ -455,7 +504,7 @@ impl App {
         if self.settings.ai_draft.is_none() {
             if let Some(name) = &self.settings.ai_provider {
                 self.settings
-                    .context_misses
+                    .discovery_misses
                     .retain(|miss| &miss.provider != name);
             }
             self.refresh_agent_provider_usage();
@@ -519,7 +568,7 @@ impl App {
         };
         let removed = self.config.ai_providers.remove(index);
         self.settings
-            .context_misses
+            .discovery_misses
             .retain(|miss| miss.provider != current);
         if self.config.ai_provider.as_ref() == Some(&current) {
             self.config.ai_provider = self.config.ai_providers.first().map(|p| p.name.clone());
@@ -691,7 +740,7 @@ impl App {
         // Explicit refresh supersedes a background lookup on the same connection.
         self.settings
             .model_reads
-            .retain(|_, old| old.context_model.is_none() || old.target != read.target);
+            .retain(|_, old| old.lookup_model.is_none() || old.target != read.target);
         self.start_catalog_read(read, endpoint);
     }
 
@@ -713,7 +762,7 @@ impl App {
             Ok(_) => {
                 self.settings.model_reads.insert(ticket, read);
             }
-            Err(_) if read.context_model.is_some() => self.finish_context_read(read, Vec::new()),
+            Err(_) if read.lookup_model.is_some() => self.finish_model_lookup(read, Vec::new()),
             Err(error) => self.notify(NoticeKind::Warning, error.to_string()),
         }
         self.request_redraw();
@@ -727,10 +776,10 @@ impl App {
         let Some(read) = self.settings.model_reads.remove(&ticket) else {
             return;
         };
-        if read.context_model.is_some() {
+        if read.lookup_model.is_some() {
             // A model switch mid-request may have queued a lookup on the same provider.
             self.request_redraw();
-            self.finish_context_read(read, result.unwrap_or_default());
+            self.finish_model_lookup(read, result.unwrap_or_default());
             return;
         }
         let draft = read.draft.is_some();

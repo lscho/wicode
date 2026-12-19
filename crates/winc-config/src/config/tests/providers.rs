@@ -95,3 +95,52 @@ fn project_channel_saves_merge_and_keep_manual_model_capabilities() {
     assert!(edited.ai_project_service(Some(&b)).is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn reasoning_origin_is_local_to_the_qualified_model_and_protocol() {
+    use crate::{ModelThinking, ThinkingKind, ThinkingSource as Source};
+    const ID: &str = "workbuddy/deepseek-v4.1-flash";
+    let mut provider = AiProvider::new(
+        "A".into(),
+        AiProtocol::ChatCompletions,
+        "https://fixture.example".into(),
+    );
+    provider.models = vec![ID.into(), "unknown".into()];
+    provider.select_model(Some(ID.into()));
+    provider
+        .reported_thinking
+        .insert("deepseek-v4.1-flash".into(), ModelThinking::default());
+    let mut config = Config {
+        ai_providers: vec![provider],
+        ..Config::default()
+    };
+    let source = |config: &Config| config.ai_default_service().thinking_profile_info().1;
+    assert_eq!(source(&config), Source::Model);
+    config.ai_providers[0]
+        .reported_thinking
+        .insert(ID.into(), ModelThinking::manual_budget(true));
+    assert_eq!(source(&config), Source::Model);
+    config.ai_providers[0].reported_thinking.insert(
+        ID.into(),
+        ModelThinking::named(ThinkingKind::Effort, [ThinkingLevel::Low]),
+    );
+    assert_eq!(source(&config), Source::Provider);
+    config.ai_providers[0]
+        .model_thinking
+        .insert(ID.into(), ModelThinking::default());
+    assert_eq!(source(&config), Source::Manual);
+    assert_eq!(
+        config
+            .ai_default_service()
+            .thinking_profile()
+            .levels()
+            .count(),
+        1
+    );
+    config.ai_providers[0].model_thinking.remove(ID);
+    assert_eq!(source(&config), Source::Provider);
+    config.ai_providers[0].select_model(Some("unknown".into()));
+    assert_eq!(source(&config), Source::Unknown);
+    config.ai_providers[0].select_thinking(ThinkingLevel::High);
+    assert_eq!(source(&config), Source::Legacy);
+}

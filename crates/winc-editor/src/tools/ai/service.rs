@@ -321,34 +321,49 @@ fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinkin
                 .or_else(|| value.get("supported")?.as_bool())
         })
     };
-    fn options(value: &Json) -> impl Iterator<Item = ThinkingLevel> + '_ {
-        value
-            .as_array()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|level| {
-                let key = level
-                    .as_str()
-                    .or_else(|| level.get("reasoningEffort")?.as_str())?;
-                ThinkingLevel::from_key(key.trim())
-            })
-    }
-    let find_array = |fields: &[&str]| {
-        fields
-            .iter()
-            .find_map(|key| item.get(key).filter(|v| v.as_array().is_some()))
+    // Catalogs can place these fields directly on a model or under capabilities.
+    // A malformed list is inconclusive, not a declaration of no controls.
+    let field = |name: &str| {
+        item.get(name)
+            .or_else(|| item.get("capabilities")?.get(name))
+    };
+    let named = |kind, levels: &Json| {
+        let array = levels.as_array()?;
+        if array.is_empty() {
+            return Some(ModelThinking::default());
+        }
+        let options = array.iter().filter_map(|level| {
+            let key = level
+                .as_str()
+                .or_else(|| level.get("reasoningEffort")?.as_str())
+                .or_else(|| level.get("reasoning_effort")?.as_str())?;
+            ThinkingLevel::from_key(&key.trim().to_ascii_lowercase())
+        });
+        let profile = ModelThinking::named(kind, options);
+        let usable = profile.levels().nth(1).is_some();
+        usable.then_some(profile)
     };
     let deepseek = |kind| {
-        let levels = item.get("effort")?.get("supported_levels")?;
-        if levels.as_array()?.is_empty() {
-            return Some(ModelThinking::default());
+        let effort = field("effort")?;
+        let levels = effort
+            .get("supported_levels")
+            .or_else(|| effort.get("supportedLevels"))?;
+        let profile = named(kind, levels)?;
+        if profile.kind == ThinkingKind::None {
+            return Some(profile);
         }
         // This catalog lists enabled efforts. The API also accepts turning thinking off.
         Some(ModelThinking::named(
             kind,
-            options(levels).chain([ThinkingLevel::Off]),
+            profile.levels().chain([ThinkingLevel::Off]),
         ))
     };
+    if ["thinking", "reasoning"]
+        .into_iter()
+        .any(|key| supported(field(key)) == Some(false))
+    {
+        return Some(ModelThinking::default());
+    }
     match protocol {
         AiProtocol::Messages => {
             let Some(capabilities) = item.get("capabilities") else {
@@ -375,22 +390,34 @@ fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinkin
             if has("enabled") {
                 return Some(ModelThinking::manual_budget(has("disabled")));
             }
-            (supported(Some(thinking)) == Some(false))
-                .then(ModelThinking::default)
-                .or_else(|| deepseek(ThinkingKind::Adaptive))
+            deepseek(ThinkingKind::Adaptive)
         }
         AiProtocol::ChatCompletions | AiProtocol::Responses => {
-            find_array(&["supportedReasoningEfforts", "supported_reasoning_efforts"])
-                .map(|levels| ModelThinking::named(ThinkingKind::Effort, options(levels)))
+            ["supportedReasoningEfforts", "supported_reasoning_efforts"]
+                .into_iter()
+                .find_map(|key| named(ThinkingKind::Effort, field(key)?))
                 .or_else(|| deepseek(ThinkingKind::Effort))
+                .or_else(|| {
+                    // A bare "reasoning: true" doesn't identify a wire parameter.
+                    (protocol == AiProtocol::ChatCompletions
+                        && (field("enable_thinking").and_then(|v| v.get("supported")?.as_bool())
+                            == Some(true)
+                            || field("supported_parameters")
+                                .and_then(Json::as_array)
+                                .is_some_and(|params| {
+                                    params.iter().any(|p| p.as_str() == Some("enable_thinking"))
+                                })))
+                    .then(|| {
+                        ModelThinking::named(
+                            ThinkingKind::Toggle,
+                            [ThinkingLevel::Off, ThinkingLevel::On],
+                        )
+                    })
+                })
         }
-        AiProtocol::Interactions => Some(ModelThinking::named(
-            ThinkingKind::Level,
-            options(find_array(&[
-                "supportedThinkingLevels",
-                "supported_thinking_levels",
-            ])?),
-        )),
+        AiProtocol::Interactions => ["supportedThinkingLevels", "supported_thinking_levels"]
+            .into_iter()
+            .find_map(|key| named(ThinkingKind::Level, field(key)?)),
     }
 }
 
@@ -475,4 +502,45 @@ fn advertised_deepseek_effort_survives_reload_and_uses_the_selected_protocol() {
             assert_eq!(body.get(field).and_then(Json::as_str), Some("ultra"));
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn catalog_distinguishes_missing_disabled_and_protocol_specific_thinking() {
+    use AiProtocol::{ChatCompletions, Interactions, Responses};
+    let read = |protocol, json| advertised_thinking(protocol, &Json::parse(json).unwrap());
+    for body in [
+        r#"{"reasoning":true}"#,
+        r#"{"supportedReasoningEfforts":["future"]}"#,
+        r#"{"effort":{"supported_levels":["?"]}}"#,
+    ] {
+        assert!(read(ChatCompletions, body).is_none());
+    }
+    for body in [
+        r#"{"capabilities":{"thinking":{"supported":false}}}"#,
+        r#"{"supported_reasoning_efforts":[]}"#,
+    ] {
+        assert_eq!(read(Responses, body), Some(ModelThinking::default()));
+    }
+    let toggle = r#"{"supported_parameters":["temperature","enable_thinking"]}"#;
+    assert_eq!(
+        read(ChatCompletions, toggle).unwrap().kind,
+        ThinkingKind::Toggle
+    );
+    assert!(read(Responses, toggle).is_none());
+    let effort = r#"{"capabilities":{"supportedReasoningEfforts":[{"reasoning_effort":"HIGH"}]}}"#;
+    assert_eq!(
+        read(Responses, effort).unwrap().levels().nth(1),
+        Some(ThinkingLevel::High)
+    );
+    assert!(read(Interactions, effort).is_none());
+    assert_eq!(
+        read(
+            Interactions,
+            r#"{"capabilities":{"supported_thinking_levels":["LOW"]}}"#
+        )
+        .unwrap()
+        .kind,
+        ThinkingKind::Level
+    );
 }
