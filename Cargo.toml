@@ -9,7 +9,7 @@ rust-version = "1.89"
 publish = false
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lscho/wicode"
-homepage = "https://github.com/lscho/wicode/tree/wicode-agent"
+homepage = "https://github.com/lscho/wicode"
 
 [workspace.dependencies]
 winc-config = { path = "crates/winc-config" }

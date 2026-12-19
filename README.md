@@ -16,7 +16,7 @@
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Verified%20on-macOS-555" />
+  <img alt="macOS, Windows and Linux" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-555" />
 </p>
 
 ## Overview
@@ -167,11 +167,19 @@ Use `projects` with absolute project paths to restrict a service, or set `enable
 
 ## Installation
 
-[WiCode v0.0.1](https://github.com/lscho/wicode/releases/tag/v0.0.1) ships for macOS. Subsequent release tags also build Windows (EXE, MSI, portable ZIP) and Linux (AppImage, DEB, RPM, Arch) for both x64 and ARM64. See [the release workflow](.github/workflows/wicode-macos.yml).
+Download WiCode from [GitHub Releases](https://github.com/lscho/wicode/releases/latest). Starting with [v0.0.2](https://github.com/lscho/wicode/releases/tag/v0.0.2), x64 and ARM64 builds are available for all three platforms.
+
+| Platform | Which package to choose |
+| --- | --- |
+| macOS | Choose the `arm64` DMG for Apple Silicon or `x64` for Intel |
+| Windows | Choose EXE for the current user, MSI for all users, or ZIP for a portable copy |
+| Linux | AppImage supports in-app updates. DEB, RPM and Arch packages are also available |
+
+Windows may show an unknown publisher warning because v0.0.2 ships without an Authenticode signature. Use the release's `SHA256SUMS` to check your download.
 
 ### macOS
 
-Download [WiCode for macOS](https://github.com/lscho/wicode/releases/latest). Choose `arm64` for Apple Silicon or `x64` for Intel. The app checks the WiCode update feed for your architecture. Install the first standalone release manually if you used an earlier development build.
+If you have v0.0.1, check for updates from the WiCode menu. If you used an earlier development build, install a stable release manually first.
 
 To build locally from `main`, run
 

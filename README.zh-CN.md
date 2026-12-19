@@ -16,7 +16,7 @@
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Verified%20on-macOS-555" />
+  <img alt="macOS、Windows 和 Linux" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-555" />
 </p>
 
 ## 概述
@@ -174,11 +174,19 @@ wicode --agent --cwd . --resume SESSION_ID --interactive
 
 ## 安装
 
-[WiCode v0.0.1](https://github.com/lscho/wicode/releases/tag/v0.0.1) 提供 macOS 安装包。后续版本的[标签构建](.github/workflows/wicode-macos.yml)还会为 Windows 生成 EXE、MSI 和便携 ZIP，为 Linux 生成 AppImage、DEB、RPM 和 Arch 包，均覆盖 x64 和 ARM64。
+从 [GitHub Releases](https://github.com/lscho/wicode/releases/latest) 下载 WiCode。自 [v0.0.2](https://github.com/lscho/wicode/releases/tag/v0.0.2) 起，三个平台均提供 x64 和 ARM64 两种架构。
+
+| 系统 | 如何选择 |
+| --- | --- |
+| macOS | 选择 DMG。Apple Silicon 选 `arm64`，Intel 选 `x64` |
+| Windows | 当前用户安装选 EXE，所有用户安装选 MSI，便携版选 ZIP |
+| Linux | AppImage 支持应用内更新。也可按发行版选 DEB、RPM 或 Arch 包 |
+
+Windows 版 v0.0.2 没有 Authenticode 签名，安装时系统可能提示发布者未知。可用发布页的 `SHA256SUMS` 核对下载文件。
 
 ### macOS
 
-从 [GitHub Releases](https://github.com/lscho/wicode/releases/latest) 下载 WiCode。Apple Silicon 选 `arm64`，Intel 选 `x64`。使用过早期开发版时，请手动安装首个独立版本，之后可在应用内检查更新。
+已安装 v0.0.1 的用户可以从 WiCode 菜单检查更新。使用过早期开发版时，请先手动安装正式版。
 
 也可以在 `main` 分支本地构建。
 

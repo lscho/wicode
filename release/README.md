@@ -6,7 +6,9 @@ For a local macOS build, run `cargo xtask app` or `cargo xtask dmg`. The build u
 
 ## Upstream workflow reference
 
-The following section describes upstream Winc infrastructure. Its repository checks disable automatic main-branch releases here.
+WiCode keeps the upstream workflow files to simplify merges. In `lscho/wicode`, GitHub Actions disables the upstream release, issue, label and pull request workflows at the repository level. A job-level repository check alone would still add a skipped run to the history. The WiCode release workflow calls the Windows and Linux builds directly.
+
+The remaining sections describe the upstream Winc release process.
 
 Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
 dispatches the Release workflow on that tag, builds six native targets, and assembles one

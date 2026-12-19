@@ -8,6 +8,12 @@
 | Windows | ARM64、x64 | 当前用户 NSIS、全机 MSI、便携 ZIP | 安装版按原安装类型更新，便携版提示下载 |
 | Linux | ARM64、x64 | AppImage、DEB、RPM、Arch 包 | AppImage 可在应用内更新，发行版包使用包管理器安装新版 |
 
+## 构建记录
+
+`lscho/wicode` 在 GitHub Actions 的仓库设置中停用了上游的 `release-tag.yml`、`release.yml`、`release-arch-repo.yml`、`issue-triage.yml`、`labels.yml`、`pull-requests.yml` 和 `pull-request-checks.yml`。这样推送 `main`、定时任务和标签发布不会再留下这些工作流的跳过记录。源码保留以便合并上游。若合并引入新的工作流文件，检查它的触发条件和仓库启用状态。
+
+正式发布时，[Actions](https://github.com/lscho/wicode/actions) 中的一条 WiCode Release 记录包含六项平台构建和发布结果。可对照 [v0.0.2 构建记录](https://github.com/lscho/wicode/actions/runs/50483865391) 和 [发布附件](https://github.com/lscho/wicode/releases/tag/v0.0.2) 检查产物。手动演练与单独的签名预检各自生成一条记录。
+
 ## 发版
 
 先在 `main` 更新根目录 `VERSION`（例如 `0.0.2`，没有 `v`）和 [中文](../release/common/notes-zh-cn.md)、[英文](../release/common/notes-en.md) 更新日志。新版本的日志放在最前面，以 `## 0.0.2 · YYYY-MM-DD` 为标题。提交并推送后，从干净的 `main` 执行以下命令。
