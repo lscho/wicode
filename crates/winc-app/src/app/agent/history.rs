@@ -250,7 +250,10 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
             payload
         }
         Role::Tool(tool) if tool.shows_output_when_collapsed() => {
-            let line = error_line(&message.text);
+            let line = match tool.unread_after_listing(&message.text) {
+                Some(path) => winc_i18n::t!("agent-listed-unread", path = path).into(),
+                None => error_line(&message.text),
+            };
             if line.is_empty() {
                 Vec::new()
             } else if let Some((end, _)) = line.char_indices().nth(140) {
@@ -266,15 +269,6 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
         && let Some(media) = &tool.history.media
     {
         blocks.extend(media.blocks(tool.expanded || expand_tools));
-    }
-    if let Role::Tool(tool) = &message.role
-        && tool.history.approved_automatically
-    {
-        blocks.push(literal(if tool.history.model_approved {
-            winc_i18n::t!("agent-permissions-model-approved")
-        } else {
-            winc_i18n::t!("agent-permissions-auto-approved")
-        }));
     }
     blocks
 }

@@ -612,8 +612,6 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
         tool.status.hash(&mut hash);
         tool.history.media.hash(&mut hash);
         tool.history.log.hash(&mut hash);
-        tool.history.approved_automatically.hash(&mut hash);
-        tool.history.model_approved.hash(&mut hash);
         if let Some(child) = &tool.history.delegated {
             (
                 child.status,
@@ -624,10 +622,7 @@ fn key(message: &Message, style: u64, state: RowState<'_>) -> u64 {
             )
                 .hash(&mut hash);
         }
-        if !tool.expanded {
-            if tool.shows_output_when_collapsed() {
-                message.text.hash(&mut hash);
-            }
+        if !tool.expanded && !tool.shows_output_when_collapsed() {
             return hash.finish();
         }
         tool.call.name.hash(&mut hash);
@@ -846,9 +841,6 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                     .approval
                     .as_ref()
                     .is_some_and(|approval| approval.call_id == tool.call.id);
-                let exit = (tool.is_command() && tool.status == ToolStatus::Failed)
-                    .then(|| crate::app::agent::exit_code(&message.text))
-                    .flatten();
                 if !waiting
                     && !tool.expanded
                     && cache.groups.at(index).is_none()
@@ -864,7 +856,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                         mouse,
                     );
                 } else {
-                    tool_header(frame, p, (rect, clip), small, tool, waiting, exit);
+                    tool_header(frame, p, (rect, clip), small, tool, waiting, &message.text);
                 }
                 hits.push((
                     Rect::new(left, rect.y, width, HEADER).intersect(list),
@@ -1393,9 +1385,10 @@ fn tool_header(
     small: f32,
     tool: &Activity,
     waiting: bool,
-    exit: Option<&str>,
+    output: &str,
 ) {
     frame.rect_clipped(rect, 7.0, p.group_bg, clip);
+    let partial = tool.unread_after_listing(output).is_some();
     let (status, color) = if let Some(child) = &tool.history.delegated {
         let color = match child.status {
             delegation::Status::Running => p.accent,
@@ -1430,6 +1423,7 @@ fn tool_header(
             ToolStatus::Done => (t!("agent-tool-done"), p.git_added),
             ToolStatus::Verified => (t!("agent-tool-verified"), p.accent),
             ToolStatus::Uncertain => (t!("agent-tool-uncertain"), p.warning),
+            ToolStatus::Failed if partial => (t!("agent-tool-partial"), p.warning),
             ToolStatus::Failed => (t!("agent-tool-failed"), p.error),
             ToolStatus::Denied => (t!("agent-tool-declined"), p.warning),
             ToolStatus::Blocked => (t!("agent-tool-blocked"), p.warning),
@@ -1453,7 +1447,11 @@ fn tool_header(
     let verb = tool.verb();
     let font = Font::ui(small);
     let with_exit;
-    let status = if let Some(code) = exit {
+    let status = if tool.is_command()
+        && tool.status == ToolStatus::Failed
+        && (!partial || tool.expanded)
+        && let Some(code) = crate::app::agent::exit_code(output)
+    {
         with_exit = format!("{status} · {}", t!("agent-exit-code", code = code));
         &with_exit
     } else {

@@ -108,6 +108,7 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
         "printf invalid > invalid.txt",
         "rm result.txt",
         "printf denied > readonly.txt",
+        "ls -la && cat package.json 2>/dev/null",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (cfg, errors) = winc_config::Config::parse(&format!(
@@ -127,7 +128,7 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
                 }
                 i => {
                     let message = match i {
-                        1 | 5 => r#"{"risk":"low","effect":"read_only"}"#,
+                        1 | 5 | 6 => r#"{"risk":"low","effect":"read_only"}"#,
                         2 => r#"{"risk":"low","effect":"workspace"}"#,
                         3 => r#"{"risk":"high","effect":"destructive"}"#,
                         4 => "bad format",
@@ -193,10 +194,17 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
     for item in rx {
         match item {
             Ui::Event(e) => {
-                if let AgentEvent::ReviewingCommand(active) = &e {
-                    phases.push(*active);
+                let reviewing = matches!(e, AgentEvent::ReviewingCommand(true));
+                if let AgentEvent::ReviewingCommand(active) = e {
+                    phases.push(active);
                 }
                 app.agent_update(turn, e);
+                if reviewing {
+                    assert!(app.agent.chat.approval.is_none());
+                    app.agent.chat.advance_progress(10);
+                    let status = app.agent.chat.waiting_status().unwrap();
+                    assert_eq!(status.message, t!("agent-waiting-for-reply"));
+                }
             }
             Ui::Ask(request, reply) => {
                 let review = request.command_review.unwrap();
@@ -234,12 +242,13 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
             Destructive,
             Unavailable,
             Destructive,
+            ModelRead,
             ModelRead
         ]
     );
-    assert_eq!(phases, [true, false].repeat(5));
-    assert_eq!(bodies.len(), 7);
-    for (request, index) in bodies[1..6].iter().zip([1, 2, 3, 4, 6]) {
+    assert_eq!(phases, [true, false].repeat(6));
+    assert_eq!(bodies.len(), 8);
+    for (request, index) in bodies[1..7].iter().zip([1, 2, 3, 4, 6, 7]) {
         assert_eq!(request.get("model").unwrap().as_str(), Some("selected"));
         assert!(request.get("tools").is_none());
         assert!(!request.compact().contains("private conversation marker"));
@@ -249,6 +258,24 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
         assert_eq!(input.get("command").unwrap().as_str(), Some(scripts[index]));
     }
     assert!(!bodies.last().unwrap().compact().contains("read_only"));
+    let row = app
+        .agent
+        .chat
+        .messages
+        .iter()
+        .find(|m| matches!(&m.role, Role::Tool(t) if t.detail() == scripts[7]))
+        .unwrap();
+    let Role::Tool(activity) = &row.role else {
+        unreachable!()
+    };
+    assert!(activity.history.model_approved);
+    assert_eq!(
+        activity.unread_after_listing(&row.text).as_deref(),
+        Some("package.json")
+    );
+    assert!(row.text.contains("result.txt"));
+    assert_eq!(exit_code(&row.text), Some("1"));
+    assert_eq!(history::row_blocks(row, false, false).len(), 1);
     assert_eq!(fs::read_to_string(root.join("result.txt")).unwrap(), "safe");
     for name in ["invalid.txt", "danger.txt", "readonly.txt"] {
         assert!(!root.join(name).exists());

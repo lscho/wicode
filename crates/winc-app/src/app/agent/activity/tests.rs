@@ -10,12 +10,17 @@ fn message(role: Role, text: &str) -> Message {
 }
 
 fn tool(name: &str, path: &str, status: ToolStatus, output: &str) -> Message {
+    let key = if name == "run_command" {
+        "command"
+    } else {
+        "path"
+    };
     message(
         Role::Tool(Activity {
             call: ai::ToolCall {
                 id: path.to_owned(),
                 name: name.to_owned(),
-                arguments: Json::object([("path", Json::String(path.to_owned()))]).compact(),
+                arguments: Json::object([(key, Json::String(path.to_owned()))]).compact(),
             },
             status,
             expanded: false,
@@ -93,15 +98,6 @@ fn mixed_completed_steps_fold_without_hiding_failures_and_reopen_with_the_same_p
             "Working tree status",
         ),
     ];
-    for (i, command) in [
-        (3, "cargo fmt --check"),
-        (5, "cargo test"),
-        (7, "git status --short"),
-    ] {
-        if let Role::Tool(t) = &mut app.agent.chat.messages[i].role {
-            t.call.arguments = Json::object([("command", Json::String(command.into()))]).compact();
-        }
-    }
     paint(&mut app);
     let group = |app: &App| app.agent.chat.layout.groups.at(2).unwrap();
     assert_eq!(
@@ -163,6 +159,103 @@ fn mixed_completed_steps_fold_without_hiding_failures_and_reopen_with_the_same_p
     assert!(group(&app).open);
     assert!(app.agent.chat.layout.rows[&3].match_y.is_some());
     shoot_if_asked(&mut app, "agent-expanded-steps-dark");
+}
+
+#[test]
+fn partial_listing_requires_a_single_read_and_evidence_of_directory_output() {
+    let unread = |script, output| {
+        let Role::Tool(activity) = tool("run_command", script, ToolStatus::Failed, output).role
+        else {
+            unreachable!()
+        };
+        activity.unread_after_listing(output)
+    };
+    let listing = "total 8\n-rw-r--r--  1 user staff 6148 Dec 19 15:34 .DS_Store\n\nexit 1";
+    let script = "ls -la && cat package.json 2>/dev/null";
+    assert_eq!(unread(script, listing).as_deref(), Some("package.json"));
+    assert_eq!(
+        unread("ls -a -lh .&&cat 'docs/我的 文件' 2> /dev/null", listing).as_deref(),
+        Some("docs/我的 文件")
+    );
+    assert_eq!(
+        unread(
+            "ls && cat a",
+            "b\n[stderr]\ncat: a: Permission denied\nexit 1"
+        )
+        .as_deref(),
+        Some("a")
+    );
+    for script in [
+        "ls -la",
+        "ls -la && cat x",
+        "ls -la broken && cat x 2>/dev/null",
+        "ls -la && cat a b 2>/dev/null",
+        "ls && cat $(pwd) 2>/dev/null",
+        "ls && false && cat x 2>/dev/null",
+        "ls | cat x 2>/dev/null",
+        "ls && cat x 2>/dev/null; false",
+        "ls && cat x 2>/dev/null && false",
+    ] {
+        assert_eq!(unread(script, listing), None, "{script}");
+    }
+    for output in [
+        "\nexit 1",
+        "total 8\nexit ?",
+        "total 8\nexit 2",
+        "total 8\nexit 0",
+        "total 8\n[stderr]\nls: .: Permission denied\nexit 1",
+    ] {
+        assert_eq!(unread(script, output), None, "{output}");
+    }
+}
+
+#[test]
+fn automatic_approval_stays_silent_and_partial_listing_preserves_the_log() {
+    let mut app = blank_app(true);
+    app.new_agent_editor_chat();
+    let script = "ls -la && cat package.json 2>/dev/null";
+    let output = "total 8\n-rw-r--r--  1 user staff 6148 Dec 19 15:34 .DS_Store\n\nexit 1";
+    let mut row = tool("run_command", script, ToolStatus::Failed, output);
+    let Role::Tool(activity) = &mut row.role else {
+        unreachable!()
+    };
+    activity.history.approved_automatically = true;
+    activity.history.model_approved = true;
+    app.agent.chat.messages = vec![message(Role::User, "看看项目里有什么。"), row];
+    shoot_if_asked(&mut app, "agent-partial-listing");
+    let sections = &app.agent.chat.layout.rows[&1].sections;
+    assert_eq!(sections.len(), 1);
+    assert_eq!(
+        sections[0].text,
+        t!("agent-listed-unread", path = "package.json")
+    );
+    let rect = app
+        .hits
+        .agent
+        .history
+        .iter()
+        .find(|(_, a)| matches!(a, HistoryAction::Toggle(1)))
+        .unwrap()
+        .0;
+    click(&mut app, (rect.x + 12.0, rect.y + rect.h / 2.0));
+    shoot_if_asked(&mut app, "agent-partial-listing-expanded");
+    let row = &app.agent.chat.messages[1];
+    assert!(
+        matches!(&row.role, Role::Tool(t) if t.expanded && t.status == ToolStatus::Failed && t.history.model_approved)
+    );
+    let blocks = history::row_blocks(row, false, false);
+    assert_eq!(blocks.len(), 2);
+    assert!(matches!(&blocks[1], winc_preview::markdown::Block::Code {text, ..} if text == output));
+    for model in [false, true] {
+        let mut done = tool("run_command", "ls", ToolStatus::Done, "a\nexit 0");
+        let Role::Tool(t) = &mut done.role else {
+            unreachable!()
+        };
+        t.history.approved_automatically = true;
+        t.history.model_approved = model;
+        assert!(history::row_blocks(&done, false, false).is_empty());
+        assert_eq!(history::row_blocks(&done, false, true).len(), 2);
+    }
 }
 
 #[test]

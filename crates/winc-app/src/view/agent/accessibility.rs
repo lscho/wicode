@@ -505,8 +505,10 @@ fn control_label(
             (Some(groups::title(group)), Some(group.open))
         }),
         Toggle(i) => {
-            let Some(MessageRole::Tool(tool)) = chat.messages.get(*i).map(|message| &message.role)
-            else {
+            let Some(message) = chat.messages.get(*i) else {
+                return (None, None);
+            };
+            let MessageRole::Tool(tool) = &message.role else {
                 return (None, None);
             };
             let status = match tool.status {
@@ -514,6 +516,9 @@ fn control_label(
                 ToolStatus::Done => t!("agent-tool-done"),
                 ToolStatus::Verified => t!("agent-tool-verified"),
                 ToolStatus::Uncertain => t!("agent-tool-uncertain"),
+                ToolStatus::Failed if tool.unread_after_listing(&message.text).is_some() => {
+                    t!("agent-tool-partial")
+                }
                 ToolStatus::Failed => t!("agent-tool-failed"),
                 ToolStatus::Denied => t!("agent-tool-declined"),
                 ToolStatus::Blocked => t!("agent-tool-blocked"),

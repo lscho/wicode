@@ -30,7 +30,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 ## 对话历史
 
 - 编辑区和侧栏中的提问靠右，短消息气泡随内容收窄。回答和工具靠左。鼠标悬停或键盘聚焦时，在消息下方显示复制和分叉按钮。读屏仍可区分发言者。[消息布局回归](../crates/winc-app/src/app/snapshot/agent_panel/messages.rs)
-- 成功的调用折为一行，可同时摘要读取、编辑、命令、网页检索和 MCP。展开分组再查看单次调用的参数与结果。等待审批、运行中和失败的调用保留现场状态，失败命令显示诊断与退出码。[工具摘要](../crates/winc-app/src/app/agent/activity/tests.rs)
+- 成功的调用折为一行，可同时摘要读取、编辑、命令、网页检索和 MCP。展开分组再查看单次调用的参数与结果。自动批准时不额外显示评审提示。需要手动确认的调用保留审批卡。若 `ls` 已列出当前目录、随后用 `cat` 读取单个文件未成功，卡片显示「部分完成」和文件名。展开可查看原始输出和退出码。[工具摘要](../crates/winc-app/src/app/agent/activity/tests.rs)
 - Markdown 支持详情、列表、引用、脚注和横向滚动的宽表格。代码围栏支持语法高亮、折叠、复制与打开全文。查找能展开包含命中的父级并定位代码或表格。[Markdown 交互](../crates/winc-app/src/app/snapshot/agent_panel/markdown.rs)
 - 可跨消息拖选，macOS 可对选区查找释义及翻译。Tab、F6 和 Esc 可在输入框与历史之间移动。辅助功能可操作顶部标签、工具折叠、审批模式、模型和思考档位、技能菜单与 AI 设置，也可阅读编辑器和差异正文。[划词](../crates/winc-app/src/app/snapshot/agent_panel/selection.rs) · [辅助功能](../crates/winc-app/src/app/accessibility/tests.rs)
 - 长回复和成功工具结果按需读取并校验。剪贴板及只读编辑器使用保存的全文，查找覆盖归档内容。旧格式会话可读，保存时会归档长正文。图片可查看发送时的版本，也可打开当前项目文件。[长正文](../crates/winc-app/src/app/agent/history/text.rs) · [图片](../crates/winc-app/src/app/agent/images/sent/tests.rs)
@@ -66,13 +66,13 @@ Agent 开发分支为 `main`。WiCode 保留 Winc 的 Git 历史，通过合并 
 
 ## macOS 验收结果
 
-- 本次合并到 Winc `dev` 的 [`7c660e165`](https://github.com/DEEIX-AI/Winc/commit/7c660e165bdc1d4ed9f983a41e2d61369dea1816)，插件兼容版本为 `0.3.798`。WiCode 独立版本从 `0.0.1` 开始。[发布流程](macos-release.zh-CN.md)。macOS 全工作区测试含文档测试，共 **1,374 项通过、0 项失败、31 项默认忽略**。上一轮另单独运行了其中 6 项需要本机回环、命令沙盒或 clangd 的测试，全部通过。上游精简了测试集，数量与合并前不可直接比较。全工作区全目标 Clippy 和格式检查通过。
+- 本次合并到 Winc `dev` 的 [`7c660e165`](https://github.com/DEEIX-AI/Winc/commit/7c660e165bdc1d4ed9f983a41e2d61369dea1816)，插件兼容版本为 `0.3.798`。WiCode 独立版本从 `0.0.1` 开始。[发布流程](macos-release.zh-CN.md)。macOS 全工作区测试含文档测试，共 **1,377 项通过、0 项失败、31 项默认忽略**。上一轮另单独运行了其中 6 项需要本机回环、命令沙盒或 clangd 的测试，全部通过。上游精简了测试集，数量与合并前不可直接比较。全工作区全目标 Clippy 和格式检查通过。
 - macOS arm64 发布构建使用 `io.github.lscho.wicode`、`wicode://` 和独立的终端辅助进程。验证了应用和项目图标、访达服务、临时签名及 DMG 完整性。只读挂载镜像后，主程序和辅助进程与打包前逐字节一致。本地包未做 Apple 公证，未启用自动更新。[macOS 打包](../xtask/src/dmg.rs)
 - 在同一个临时用户目录交替启动 Winc 0.3.601 与 WiCode 0.2.719，分别校验两边的配置读取。WiCode 首次启动不导入原版设置、最近记录及项目记忆，CLI 写入记忆后原版文件逐字节不变。钥匙串回归使用进程内存储，验证旧 AI 密钥不会被读取，原版条目保持原样。[用户目录回归](../crates/winc/tests/macos_profile.rs) · [凭据隔离](../crates/winc-app/src/credentials/tests.rs)
 - 同一目录下的项目配置和运行命令使用 `.wicode/`。打开旧项目会保留会话归属，增删目录不会回写 `.winc-project`。[项目文件回归](../crates/winc-app/src/app/snapshot/workspace/project.rs) · [运行配置回归](../crates/winc-app/src/app/snapshot/terminal/run.rs)
 - 独立设置窗口使用打开它的项目路径。切换项目后，服务商和模型能力随绑定更新，修改项目通道不影响全局默认值。回归还覆盖服务商草稿、密钥遮盖、手动覆盖、过期目录响应和缺失能力的补查。鼠标和触控板可滚动覆盖 Agent 标签的设置弹窗。[服务商回归](../crates/winc-app/src/app/snapshot/settings/network.rs) · [能力识别](../crates/winc-app/src/app/settings/ai/discovery.rs) · [弹窗滚动](../crates/winc-app/src/app/snapshot/settings.rs)
 - 回环模型依次发出 16 次成功调用、1 次失败调用、15 次成功调用和 3 次成功调用。跨过原来的 32 次限制后仍可收到最终回答。另测了 257 次调用整批暂停、同一失败操作三次后拦住第四次尝试，以及两种情况下重开会话并继续。CLI 遇到 257 次调用时未执行任何操作，用新进程和同一会话 ID 成功接续。[调用保护回归](../crates/winc-app/src/app/agent/permissions/tests.rs)
-- 当前版本的审批测试覆盖本地检查、Python 多行依赖检查、项目内写入、人工拒绝、风险结果无效、评审超时和取消。评审使用本轮服务商和模型，不携带历史或工具。只读评审由系统沙盒拦截写入。
+- 当前版本的审批测试覆盖本地检查、Python 多行依赖检查、项目内写入、人工拒绝、风险结果无效、评审超时和取消。评审使用本轮服务商和模型，不携带历史或工具。只读评审由系统沙盒拦截写入。另用回环模型和交互式 CLI 执行了 `pwd` 与 `ls -la && cat package.json 2>/dev/null`。本地规则与模型批准均无额外提示。文件存在和缺失时，模型分别收到真实的退出码 0 和 1。
 - 上一版使用独立配置启动 CLI，两个服务商分别给同名模型配置不同档位。六次请求都使用项目指定的通道和 `high` 档位。35 次调用包括 33 次文件读取、1 次自动批准的只读环境检查、1 次需要用户确认的 Python 脚本。拒绝脚本后任务仍能继续。进度行另测了工具折叠、流式回复、减弱动态效果和滚动位置保持。[等待状态回归](../crates/winc-app/src/app/snapshot/agent_panel/waiting.rs)
 - 同名模型在两个项目通道的窗口分别按[模型规格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)推断为 1M 和由模拟服务商返回 128k。会话使用 29,100 token 时，顶部标签和 330 像素侧栏分别显示 3% 和 23%。读屏回归检查了服务商、来源、手动覆盖与未知窗口。回环测试还验证了异步结果不会覆盖其他模型或新凭据。使用打包后的 CLI 发送约 6 万 token 的输入，1M 和手动指定的 100k 通道允许发送，32,768 的通道和未知模型的 48k 输入预算在发送前拦截。[弹窗回归](../crates/winc-app/src/app/snapshot/agent_panel/messages.rs) · [读屏回归](../crates/winc-app/src/app/accessibility/tests.rs) · [请求预算](../crates/winc-app/src/app/agent/compaction/tests.rs)
 - 命令隔离测试检查了项目内写入、子目录运行、项目外写入拦截、`.git`、`.agents`、`.winc` 和 `.wicode` 目录写保护、联网开关、完全访问和取消。另实测了命令执行后的撤回、断线后重用既有结果，以及本地与工作树间的交接。[命令隔离测试](../crates/winc-editor/src/tools/shell/agent.rs) · [撤回](../crates/winc-app/src/app/agent/checkpoint/tests.rs) · [续跑](../crates/winc-app/src/app/agent/recovery/tests.rs)

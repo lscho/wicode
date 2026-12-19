@@ -146,6 +146,40 @@ impl Activity {
         )
     }
 
+    /// Presentation only. A listing followed by a single unsuccessful read still
+    /// has a non-zero shell status. Keep that status and the original log intact.
+    pub(crate) fn unread_after_listing(&self, output: &str) -> Option<String> {
+        if self.status != ToolStatus::Failed || self.call.name != "run_command" {
+            return None;
+        }
+        let body = output.trim_end().strip_suffix("\nexit 1")?;
+        let (listing, diagnostic) = body.split_once("\n[stderr]\n").unwrap_or((body, ""));
+        if listing.trim().is_empty() {
+            return None;
+        }
+        // Only accept a plain listing of the current directory. No other
+        // operators, expansions, multiple files or redirected ls diagnostics.
+        static LIST_READ: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(concat!(
+                r"\Als(?:[ \t]+-[aAlh1]+)*(?:[ \t]+\./?)?[ \t]*&&[ \t]*cat[ \t]+",
+                r#"(?:--[ \t]+)?(?<path>[\w./+-]+|'[\w./+ -]+'|"[\w./+ -]+")"#,
+                r"(?<quiet>[ \t]+2>[ \t]*/dev/null)?\z"
+            ))
+            .unwrap()
+        });
+        let command = ToolArgs::parse(&self.call).string("command")?;
+        let parts = LIST_READ.captures(command.trim())?;
+        let path = parts["path"].trim_matches(['\'', '"']);
+        if path.starts_with('-') || path.trim().is_empty() {
+            return None;
+        }
+        match parts.name("quiet") {
+            Some(_) if diagnostic.is_empty() => Some(path.to_owned()),
+            None if diagnostic.starts_with("cat: ") => Some(path.to_owned()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn shows_output_when_collapsed(&self) -> bool {
         matches!(self.status, ToolStatus::Failed | ToolStatus::Blocked)
             || matches!(

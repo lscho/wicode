@@ -65,9 +65,8 @@ impl AgentChat {
         let progress = &self.progress;
         let elapsed = progress.started.elapsed().as_secs() / INTERVAL * INTERVAL;
         Some(WaitingStatus {
-            message: if progress.reviewing {
-                t!("agent-progress-review-command")
-            } else if elapsed == 0 {
+            // A command under review hasn't started executing yet.
+            message: if elapsed == 0 || progress.reviewing {
                 t!("agent-waiting-for-reply")
             } else {
                 progress.message()
@@ -75,7 +74,7 @@ impl AgentChat {
             elapsed,
             next: progress.started + Duration::from_secs(elapsed + INTERVAL),
             // The tool card already signals activity for short operations.
-            visible: progress.reviewing || elapsed > 0 || progress.running.is_none(),
+            visible: elapsed > 0 || progress.running.is_none(),
         })
     }
 
