@@ -19,15 +19,16 @@ export function msiVersion(version) {
   return `${core}.${revision}`;
 }
 
-// The update channel served by winc.si. Packages and appcasts are deployed under its URL; a
-// prerelease version (with "-", such as 1.2.0-beta.1) goes to the beta channel.
+// Sparkle polls a stable URL. Each signed feed pins its installer to a specific tag.
+export const releases = "https://github.com/lscho/wicode/releases";
 export const channelOf = (version) => version.includes("-") ? "beta" : "stable";
-export const channelBase = (version) => `https://winc.si/releases${channelOf(version) === "beta" ? "/beta" : ""}`;
+export const channelBase = () => releases + "/latest/download";
+export const downloadBase = (version) => releases + "/download/v" + version;
 
 function releaseConfig({ version, thumbprint, key }) {
   if (thumbprint && !/^[0-9A-Fa-f]{40}$/.test(thumbprint)) throw new Error("--thumbprint must be a 40-digit SHA-1 certificate thumbprint");
   return {
-    version, channel: channelOf(version), productName: "winc", identifier: "com.deeix.winc",
+    version, channel: channelOf(version), productName: "WiCode", identifier: "io.github.lscho.wicode",
     msiVersion: msiVersion(version), certificateThumbprint: thumbprint?.toUpperCase() ?? "",
     updateChannels: `${channelOf(version)}=${channelBase(version)}`, updatePublicKey: publicKey(key),
   };

@@ -216,12 +216,12 @@ fn inspect(folder: &Path) -> Result<Report, String> {
         }
     };
     let builtin = |id: &str| crate::keymap::Action::from_id(id).is_some();
-    for problem in authoring::check_with(&text, winc_version::VERSION, &builtin) {
+    for problem in authoring::check_with(&text, winc_version::PLUGIN_API_VERSION, &builtin) {
         let at = (problem.start.line + 1, problem.start.column + 1);
         report.push(MANIFEST_FILE, Some(at), problem.error, problem.message);
     }
     // 整体无效的清单已由清单检查报告。
-    let Ok(mut plugin) = Plugin::parse(&text, winc_version::VERSION) else {
+    let Ok(mut plugin) = Plugin::parse(&text, winc_version::PLUGIN_API_VERSION) else {
         return Ok(report);
     };
     report.plugin = Some(plugin.clone());

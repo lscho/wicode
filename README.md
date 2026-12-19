@@ -167,7 +167,9 @@ Use `projects` with absolute project paths to restrict a service, or set `enable
 
 ## macOS Installation
 
-Build the app or disk image from the `wicode-agent` branch.
+Download [WiCode for macOS](https://github.com/lscho/wicode/releases/latest). Choose `arm64` for Apple Silicon or `x64` for Intel. The app checks the WiCode update feed for your architecture. Install the first standalone release manually if you used an earlier development build.
+
+To build locally from `main`, run
 
 ```bash
 cargo xtask app   # target/release/bundle/WiCode.app
@@ -210,7 +212,7 @@ For versioning, signing configuration and release workflows, see [Release toolin
 
 ### Sync with upstream Winc
 
-WiCode keeps Winc's Git history and develops the agent on `wicode-agent`. In a clone of `lscho/wicode`, register `upstream` once.
+WiCode keeps Winc's Git history and develops the agent on `main`. In a clone of `lscho/wicode`, register `upstream` once.
 
 ```bash
 git remote add upstream https://github.com/DEEIX-AI/Winc.git
@@ -219,12 +221,14 @@ git remote add upstream https://github.com/DEEIX-AI/Winc.git
 Merge updates from Winc's `dev` branch on a clean working tree.
 
 ```bash
-git switch wicode-agent
+git switch main
 git fetch upstream
 git merge upstream/dev
 cargo test --workspace --locked
-git push origin wicode-agent
+git push origin main
 ```
+
+Keep the WiCode release number in `VERSION` when merging. Review `PLUGIN_API_VERSION` in `crates/winc-version/src/lib.rs` against the upstream plugin API. A stable `vX.Y.Z` tag on a commit in `main` triggers the [macOS release workflow](.github/workflows/wicode-macos.yml). [Signing and updates](docs/macos-release.zh-CN.md)
 
 ### Build and test
 
@@ -264,54 +268,6 @@ The workspace is split into crates by responsibility:
 | `winc` | The `wicode` executable, which calls into `winc-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
-## Contributing
-
-Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
-
-## Sponsor upstream
-
-Winc is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Winc.
-
-- **Individuals:** monthly on Afdian, or once with WeChat Pay
-- **Companies:** open to sponsorship and partnerships; please say what you have in mind when you write
-- **Infrastructure:** CI runners, servers and other resources
-
-To sponsor as an individual, visit [winc.si/sponsor](https://winc.si/sponsor), or:
-
-<details>
-<summary>Afdian and WeChat Pay</summary>
-<br>
-
-Afdian: [afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://winc.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
-
-</details>
-
-For company or infrastructure sponsorship, write to [support@deeix.com](mailto:support@deeix.com) or [chenyme03@gmail.com](mailto:chenyme03@gmail.com).
-
-Windows code signing is provided by [SignPath.io](https://signpath.io), with a certificate by the [SignPath Foundation](https://signpath.org). See our [Code Signing Policy](.github/SECURITY.md#code-signing-policy).
-
-Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.com) your name, and a message if you like.
-
-## Upstream contact
-
-- Website: [winc.si](https://winc.si)
-- Email: [support@deeix.com](mailto:support@deeix.com)
-- Telegram: [t.me/deeix_chat](https://t.me/deeix_chat)
-- Discord: [discord.gg/6jd567tUkH](https://discord.gg/6jd567tUkH)
-- QQ group: 260867503
-- X: [@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
-
-## Links
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
-
 ## License
 
-WiCode is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+WiCode is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Upstream Winc versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).

@@ -11,7 +11,7 @@ fn manifest(id: &str, entries: &str) -> InstalledPlugin {
         folder: PathBuf::new(),
         raw_manifest: None,
         locales: Arc::default(),
-        manifest: Plugin::parse(&text, winc_version::VERSION),
+        manifest: Plugin::parse(&text, winc_version::PLUGIN_API_VERSION),
         assets: Arc::default(),
         development: false,
         overridden: false,

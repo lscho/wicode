@@ -174,7 +174,9 @@ wicode --agent --cwd . --resume SESSION_ID --interactive
 
 ## macOS 安装
 
-在 `wicode-agent` 分支构建应用包或安装映像。
+从 [GitHub Releases](https://github.com/lscho/wicode/releases/latest) 下载 WiCode。Apple Silicon 选 `arm64`，Intel 选 `x64`。使用过早期开发版时，请手动安装首个独立版本，之后可在应用内检查更新。
+
+也可以在 `main` 分支本地构建。
 
 ```bash
 cargo xtask app   # target/release/bundle/WiCode.app
@@ -217,7 +219,7 @@ cargo run --release -- <路径>        # 打开文件或目录
 
 ### 同步 Winc 上游
 
-WiCode 保留 Winc 的 Git 历史，在 `wicode-agent` 分支维护 Agent。从 `lscho/wicode` 新克隆后，先添加一次 `upstream`。
+WiCode 保留 Winc 的 Git 历史，在 `main` 分支维护 Agent。从 `lscho/wicode` 新克隆后，先添加一次 `upstream`。
 
 ```bash
 git remote add upstream https://github.com/DEEIX-AI/Winc.git
@@ -226,12 +228,14 @@ git remote add upstream https://github.com/DEEIX-AI/Winc.git
 在工作区干净时合并上游 `dev` 的更新。
 
 ```bash
-git switch wicode-agent
+git switch main
 git fetch upstream
 git merge upstream/dev
 cargo test --workspace --locked
-git push origin wicode-agent
+git push origin main
 ```
+
+合并时保留 WiCode 的 `VERSION`，按上游实际插件接口核对 `crates/winc-version/src/lib.rs` 里的 `PLUGIN_API_VERSION`。在 `main` 已包含的提交上推送 `vX.Y.Z` 标签，即可触发 [macOS 打包、签名、公证与发布](docs/macos-release.zh-CN.md)。
 
 ### 构建与测试
 
@@ -271,54 +275,6 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 | `winc` | `wicode` 可执行文件的入口，只调用 `winc-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
-## 参与贡献
-
-欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
-
-## 赞助上游
-
-Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 的开发与维护。
-
-- **个人**：爱发电按月支持，或微信扫码赞赏
-- **企业**：接受赞助与合作，来信请注明来意
-- **基础设施**：提供 CI 运行器、服务器等资源
-
-个人赞助请前往官方页面 [winc.si/sponsor](https://winc.si/sponsor)，或：
-
-<details>
-<summary>爱发电与微信赞赏码</summary>
-<br>
-
-爱发电：[afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://winc.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
-
-</details>
-
-企业与基础设施赞助请联系 [support@deeix.com](mailto:support@deeix.com) 或 [chenyme03@gmail.com](mailto:chenyme03@gmail.com)。
-
-Windows 版本的签名由 [SignPath.io](https://signpath.io) 提供，证书由 [SignPath Foundation](https://signpath.org) 签发，详见[代码签名政策](.github/SECURITY.md#code-signing-policy)。
-
-希望列入赞助者名单？请发邮件至 [support@deeix.com](mailto:support@deeix.com)，注明昵称，可附想说的话。
-
-## 上游联系方式
-
-- 网站：[winc.si](https://winc.si)
-- 邮箱：[support@deeix.com](mailto:support@deeix.com)
-- Telegram：[t.me/deeix_chat](https://t.me/deeix_chat)
-- Discord：[discord.gg/6jd567tUkH](https://discord.gg/6jd567tUkH)
-- QQ 群：260867503
-- X：[@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
-
-## 友情链接
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
-
 ## 许可证
 
-WiCode 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+WiCode 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权。上游 Winc 在 0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。

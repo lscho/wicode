@@ -1,0 +1,137 @@
+name: WiCode macOS
+
+on:
+  push:
+    tags: ['v*.*.*']
+  # A manual run on main rehearses the build with temporary signatures and no publication.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wicode-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'lscho/wicode' && !github.event.deleted
+    name: Package ${{ matrix.arch }}
+    runs-on: macos-26
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x64
+            target: x86_64-apple-darwin
+    env:
+      CARGO_INCREMENTAL: "0"
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      BUNDLE: target/${{ matrix.target }}/release/bundle
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check main ancestry and set the build version from the tag
+        run: |
+          node release/macos/wicode.mjs prepare
+          node --test release/macos/wicode.test.mjs
+      - name: Validate Apple signing settings
+        if: github.ref_type == 'tag'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+        run: bash release/macos/check-apple.sh
+      - name: Check the pinned Sparkle key
+        if: github.ref_type == 'tag'
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WICODE_UPDATE_PRIVATE_KEY }}
+        run: |
+          node --input-type=module -e '
+            import { signingKey, publicKey } from "./release/common/update-signing.mjs";
+            if (publicKey(signingKey()) !== process.env.WINC_UPDATE_PUBLIC_KEY) throw new Error("Incorrect WiCode Sparkle key");
+          '
+      - name: Compile using rust-toolchain.toml
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          bash release/macos/package.sh app "$TARGET"
+      - name: Sign and notarize WiCode.app
+        if: github.ref_type == 'tag'
+        env: &apple
+          SIGNING_MODE: apple
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+        run: bash release/macos/package.sh sign-apple-app "$TARGET"
+      - name: Create the installer
+        run: bash release/macos/package.sh dmg "$TARGET"
+      - name: Sign and notarize the disk image
+        if: github.ref_type == 'tag'
+        env: *apple
+        run: bash release/macos/package.sh sign-dmg "$TARGET"
+      - name: Verify the mounted installer
+        run: bash release/macos/package.sh verify "$TARGET"
+      - name: Sign the installer and update feed for Sparkle
+        if: github.ref_type == 'tag'
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WICODE_UPDATE_PRIVATE_KEY }}
+        run: bash release/macos/package.sh appcast "$TARGET"
+      - name: Rehearse Sparkle signing with an ephemeral test key
+        if: github.ref_type != 'tag'
+        run: |
+          WINC_UPDATE_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test-update-key")" \
+            bash release/macos/package.sh appcast "$TARGET"
+      - name: Collect verified installer and signed feed
+        run: |
+          node release/common/collect-assets.mjs --platform "macos-$ARCH" \
+            --bundle "$BUNDLE" --out "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: wicode-${{ matrix.arch }}
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: wicode-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wicode-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify both releases and publish atomically
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node release/macos/wicode.mjs publish release-assets

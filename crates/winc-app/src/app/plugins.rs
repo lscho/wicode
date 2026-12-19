@@ -247,7 +247,7 @@ fn manifest_text(path: &Path) -> Result<String, String> {
 
 fn read_manifest(folder: &Path) -> Result<Plugin, String> {
     let text = manifest_text(&folder.join("plugin.json"))?;
-    Plugin::parse(&text, winc_version::VERSION)
+    Plugin::parse(&text, winc_version::PLUGIN_API_VERSION)
 }
 
 fn read_localized_manifest(folder: &Path) -> Result<Plugin, String> {

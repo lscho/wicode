@@ -397,7 +397,7 @@ fn manifest(extension: &Extension, id: &str, result: &Output) -> String {
         format!("  \"id\": {}", quote(id.to_owned())),
         format!("  \"name\": {}", quote(name)),
         format!("  \"version\": {}", quote(version)),
-        format!("  \"winc\": \">={}\"", winc_version::VERSION),
+        format!("  \"winc\": \">={}\"", winc_version::PLUGIN_API_VERSION),
     ];
     if let Some(description) = field("description").filter(|text| !text.trim().is_empty()) {
         lines.push(format!("  \"description\": {}", quote(description)));

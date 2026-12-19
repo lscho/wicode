@@ -30,14 +30,30 @@ make_workdir() { workdir="$(mktemp -d "$bundle/.package-macos.XXXXXX")"; }
 
 import_certificate() {
   make_workdir
+  umask 077
   keychain="$workdir/signing.keychain-db"
   local password
   password="$(openssl rand -hex 24)"
   printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$workdir/certificate.p12"
   security create-keychain -p "$password" "$keychain"
   security unlock-keychain -p "$password" "$keychain"
+  security set-keychain-settings -lut 7200 "$keychain"
   security import "$workdir/certificate.p12" -k "$keychain" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+  security find-identity -v -p codesigning "$keychain" | grep -Fq -- "$APPLE_SIGNING_IDENTITY" \
+    || fail "APPLE_SIGNING_IDENTITY does not match the imported certificate"
+}
+
+notarize() {
+  if [[ -n "${APPLE_API_KEY_P8:-}" ]]; then
+    [[ "$APPLE_API_KEY" =~ ^[A-Z0-9]+$ ]] || fail "invalid App Store Connect key ID"
+    local path="$workdir/AuthKey_${APPLE_API_KEY}.p8"
+    printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$path"
+    xcrun notarytool submit "$1" --key "$path" --key-id "$APPLE_API_KEY" \
+      --issuer "${APPLE_API_ISSUER:?}" --wait --timeout 30m
+  else
+    xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+  fi
 }
 
 sign_external() (
@@ -62,11 +78,15 @@ sign_external() (
 )
 
 case "$phase" in
-  app)
-    cargo xtask app --target "$target" --no-build
-    mkdir -p "$bundle/macos"
-    rm -rf "$app"
-    mv "$bundle/WiCode.app" "$app"
+  app|sign-apple-app)
+    if [[ "$phase" == app ]]; then
+      cargo xtask app --target "$target" --no-build
+      mkdir -p "$bundle/macos"
+      rm -rf "$app"
+      mv "$bundle/WiCode.app" "$app"
+    else
+      [[ "$mode" == apple && -d "$app" ]] || fail "sign-apple-app requires a built app and Developer ID"
+    fi
     if [[ "$mode" == apple ]]; then
       import_certificate
       # Sign Mach-O leaves before their containing XPCs, frameworks and app.
@@ -80,7 +100,7 @@ case "$phase" in
       done < <(find "$app/Contents" -depth -type d \( -name '*.xpc' -o -name '*.app' -o -name '*.framework' \) -print0)
       codesign --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$app"
       ditto -c -k --keepParent "$app" "$workdir/app.zip"
-      xcrun notarytool submit "$workdir/app.zip" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+      notarize "$workdir/app.zip"
       xcrun stapler staple "$app"
     fi
     ;;
@@ -116,7 +136,7 @@ case "$phase" in
     elif [[ "$mode" == apple ]]; then
       import_certificate
       codesign --force --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$dmg"
-      xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+      notarize "$dmg"
       xcrun stapler staple "$dmg"
     else
       fail "sign-dmg requires an Apple signing provider"
@@ -124,12 +144,15 @@ case "$phase" in
     ;;
   appcast)
     [[ -s "$dmg" ]] || fail "missing $dmg"
+    umask 077
+    [[ -n "${WINC_UPDATE_PRIVATE_KEY:-}" ]] || fail "missing update signing key"
     node release/common/sign-updates.mjs --platform "macos-$arch" --bundle "$bundle"
     # Cross-check the portable signer with Sparkle's own verifier before upload.
     make_workdir
     printf '%s' "$WINC_UPDATE_PRIVATE_KEY" > "$workdir/update-key"
     chmod 600 "$workdir/update-key"
-    sparkle_tools="$(cargo xtask sparkle)"
+    unset WINC_UPDATE_PRIVATE_KEY
+    sparkle_tools="$(cargo xtask sparkle | tail -1)"
     feed="$bundle/updates/appcast-macos-$binary_arch.xml"
     signature="$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' "$feed" | head -1)"
     "$sparkle_tools/sign_update" --ed-key-file "$workdir/update-key" --verify "$dmg" "$signature"

@@ -6,6 +6,7 @@ docs/
 !/docs/
 /docs/*
 !/docs/agent-parity.zh-CN.md
+!/docs/macos-release.zh-CN.md
 .idea/
 .devin/
 .claude/

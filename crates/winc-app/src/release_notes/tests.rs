@@ -30,3 +30,19 @@ fn images_and_html_are_made_inert_outside_code() {
     let plain = "- **加粗**、[链接](https://winc.si)，完成！\n";
     assert_eq!(made(plain), plain);
 }
+
+#[test]
+fn release_links_belong_to_the_application() {
+    for (locale, file) in [
+        (Locale::EnUs, "notes-en.md"),
+        (Locale::ZhCn, "notes-zh-cn.md"),
+        (Locale::ZhHant, "notes-zh-cn.md"),
+    ] {
+        assert_eq!(page(locale), "https://github.com/lscho/wicode/releases");
+        assert_eq!(downloads(locale), format!("{}/latest", page(locale)));
+        assert_eq!(
+            url(locale),
+            format!("{}/download/{file}", downloads(locale))
+        );
+    }
+}

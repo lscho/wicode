@@ -294,7 +294,7 @@ fn inspect_zip(zip: &Archive<'_>, prefix: &str) -> Result<Plugin, String> {
         return Err(t!("settings-plugin-manifest-too-large").to_owned());
     }
     let manifest = std::str::from_utf8(&manifest).map_err(|_| invalid())?;
-    let mut plugin = Plugin::parse(manifest, winc_version::VERSION)?;
+    let mut plugin = Plugin::parse(manifest, winc_version::PLUGIN_API_VERSION)?;
     let locales = locales::load_locales_from_zip(zip, prefix);
     plugin.apply_locales(&locales, crate::current_locale());
     Ok(plugin)

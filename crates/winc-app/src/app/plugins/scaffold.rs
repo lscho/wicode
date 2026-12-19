@@ -234,7 +234,7 @@ fn readme(name: &str) -> String {
 
 /// 新插件的清单。`id` 已通过 [`winc_config::plugin::valid_id`]，无需转义。
 fn manifest(id: &str) -> String {
-    let version = winc_version::VERSION;
+    let version = winc_version::PLUGIN_API_VERSION;
     format!(
         r#"{{
   "$schema": "{SCHEMA_URL}",

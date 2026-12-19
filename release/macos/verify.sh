@@ -109,12 +109,26 @@ verify_app() {
     echo "  $(basename "$binary"): $archs, macOS $minos+"
   done
 
-  # The remote servers are not in the app: it records them (WINC_REMOTE_SERVERS) and downloads
-  # the one an SSH host needs.
+  # WiCode ships only the local editor and its terminal helper.
   ! compgen -G "$app/Contents/Resources/winc-server-*" >/dev/null \
     || fail "the app carries remote servers"
-  LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' "$app/Contents/MacOS/$executable" \
-    || fail "the app does not record the remote servers"
+  [[ "$executable" == wicode ]] || fail "unexpected app executable"
+  [[ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" == io.github.lscho.wicode ]] || fail "unexpected bundle ID"
+  local expected field
+  expected="$(node "$(dirname "$0")/../common/version.mjs")"
+  for field in CFBundleVersion CFBundleShortVersionString; do
+    [[ "$(plutil -extract "$field" raw -o - "$plist")" == "$expected" ]] || fail "$field does not match $expected"
+  done
+  if [[ -n "${WINC_UPDATE_PUBLIC_KEY:-}" ]] || $signed; then
+    [[ -d "$app/Contents/Frameworks/Sparkle.framework" ]] || fail "missing Sparkle"
+    [[ "$(plutil -extract SUPublicEDKey raw -o - "$plist")" == "${WINC_UPDATE_PUBLIC_KEY:?}" ]] || fail "unexpected update public key"
+    [[ "$(plutil -extract SURequireSignedFeed raw -o - "$plist")" == true ]] || fail "unsigned feeds allowed"
+    [[ "$(plutil -extract SUVerifyUpdateBeforeExtraction raw -o - "$plist")" == true ]] || fail "payload verification disabled"
+    local feed="https://github.com/lscho/wicode/releases/latest/download/appcast-macos-$arch.xml"
+    for field in SUFeedURL WincUpdateFeeds.0; do
+      [[ "$(plutil -extract "$field" raw -o - "$plist")" == "$feed" ]] || fail "unexpected feed in $field"
+    done
+  fi
 
   # The license and the copyright notices, which include those of CPUI.
   for notice in LICENSE NOTICE; do

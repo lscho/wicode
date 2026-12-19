@@ -11,7 +11,7 @@ use winc_i18n::Locale;
 mod tests;
 
 /// 更新日志所在的地址，其后接语言对应的文件名。
-const NOTES: &str = "https://winc.si/releases/notes/";
+const NOTES: &str = "https://github.com/lscho/wicode/releases/latest/download/";
 
 /// 请求更新日志的等待上限（秒），与请求 appcast 的上限相同：两者是同一站点上大小相近的文件。
 const TIMEOUT: u64 = 15;
@@ -36,27 +36,21 @@ pub enum Scope {
 pub(crate) fn url(locale: Locale) -> String {
     let file = match locale {
         // 站点暂无繁体中文的更新日志，沿用简体中文的。
-        Locale::ZhCn | Locale::ZhHant => "zh-cn.md",
-        Locale::EnUs => "en.md",
+        Locale::ZhCn | Locale::ZhHant => "notes-zh-cn.md",
+        Locale::EnUs => "notes-en.md",
     };
     format!("{NOTES}{file}")
 }
 
 /// 返回语言 `locale` 的下载页地址：不由应用自己更新的安装从这里取得新版本。
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn downloads(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn | Locale::ZhHant => "https://winc.si/zh-cn/downloads",
-        Locale::EnUs => "https://winc.si/downloads",
-    }
+pub(crate) fn downloads(_locale: Locale) -> &'static str {
+    "https://github.com/lscho/wicode/releases/latest"
 }
 
-/// 返回语言 `locale` 的、在浏览器中查看完整更新日志的页面地址。
-pub(crate) fn page(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn | Locale::ZhHant => "https://winc.si/zh-cn/downloads#changelog",
-        Locale::EnUs => "https://winc.si/downloads#changelog",
-    }
+/// 在浏览器中查看所有 `WiCode` 版本。
+pub(crate) fn page(_locale: Locale) -> &'static str {
+    "https://github.com/lscho/wicode/releases"
 }
 
 /// 取回语言 `locale` 的更新日志，返回其中 `scope` 范围内各版的 Markdown；`missing` 见
