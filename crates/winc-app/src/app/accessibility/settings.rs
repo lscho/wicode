@@ -121,8 +121,8 @@ impl App {
             }
             if let Setting::AiModelItem(index) = setting {
                 node.set_expanded(self.settings.listed.ai_model == Some(index));
-                if self.ai_settings_service().model() == Some(label) {
-                    node.set_description(t!("settings-ai-model-using"));
+                if let Some(status) = self.ai_model_status(label) {
+                    node.set_description(status);
                 }
             }
             if role != Role::Label {
@@ -202,7 +202,7 @@ impl App {
             Setting::AiReasoningEffort => self.config.ai_reasoning_effort.clone(),
             Setting::AiProviderName => service.provider.map(|p| p.name.clone()),
             Setting::AiThinkingProfile => Some(self.ai_thinking_profile_value()),
-            Setting::AiModelContext => self.ai_catalog_model_value(setting),
+            Setting::AiModelContext => self.ai_model_context_summary(),
             Setting::AiWebSearch => self.config.ai_web_search.clone(),
             _ => None,
         }

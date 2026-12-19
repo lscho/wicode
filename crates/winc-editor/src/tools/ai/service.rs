@@ -232,26 +232,85 @@ fn catalog(protocol: AiProtocol, reply: &Json) -> Vec<ModelInfo> {
             {
                 continue;
             }
-            let limit = [
-                "context_window",
-                "context_length",
-                "max_model_len",
-                "max_input_tokens",
-                "inputTokenLimit",
-            ]
-            .iter()
-            .find_map(|field| {
-                let n = item.get(field)?.as_number()?;
-                (n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&n)).then_some(n as u32)
-            });
             models.push(ModelInfo {
                 id: id.to_owned(),
-                context_window: limit,
+                context_window: advertised_window(item),
                 thinking: advertised_thinking(protocol, item),
             });
         }
     }
     models
+}
+
+fn advertised_window(item: &Json) -> Option<u32> {
+    fn tokens(value: &Json) -> Option<u32> {
+        if let Some(s) = value.as_str() {
+            return s.trim().parse::<u32>().ok().filter(|n| *n > 0);
+        }
+        let n = value.as_number()?;
+        (n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&n)).then_some(n as u32)
+    }
+
+    // Prefer the full window to an input-only limit. Never infer it from max_tokens
+    // or outputTokenLimit, which commonly describe the maximum reply size.
+    let fields = |keys: &[&str]| {
+        [
+            Some(item),
+            item.get("top_provider"),
+            item.get("capabilities"),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|node| keys.iter().find_map(|key| tokens(node.get(key)?)))
+    };
+    fields(&[
+        "context_window",
+        "contextWindow",
+        "context_length",
+        "contextLength",
+        "max_context_length",
+        "maxContextLength",
+        "max_model_len",
+        "maxModelLen",
+    ])
+    .or_else(|| tokens(item.get("limit")?.get("context")?))
+    .or_else(|| {
+        fields(&[
+            "max_input_tokens",
+            "maxInputTokens",
+            "inputTokenLimit",
+            "input_token_limit",
+        ])
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn context_window_accepts_catalog_formats_and_rejects_invalid_or_output_limits() {
+    let reply = Json::parse(r#"{"data":[
+        {"id":"a","contextWindow":"1000000","max_input_tokens":64},
+        {"id":"b","top_provider":{"context_length":65536}},
+        {"id":"c","capabilities":{"maxInputTokens":" 128000 "}},
+        {"id":"d","limit":{"context":8192,"output":2048}},
+        {"id":"e","context_length":0,"max_model_len":1.5,"maxInputTokens":"4294967296","max_tokens":100},
+        {"id":"f","context_length":-1,"input_token_limit":8192}
+    ],"models":[{"name":"models/g","inputTokenLimit":1048576,"outputTokenLimit":128},
+                  {"name":"models/h","outputTokenLimit":256}]}"#).unwrap();
+    let models = catalog(AiProtocol::ChatCompletions, &reply);
+    assert_eq!(models[6].id, "g");
+    assert_eq!(
+        models.iter().map(|m| m.context_window).collect::<Vec<_>>(),
+        [
+            Some(1_000_000),
+            Some(65536),
+            Some(128000),
+            Some(8192),
+            None,
+            Some(8192),
+            Some(1_048_576),
+            None
+        ]
+    );
 }
 
 fn advertised_thinking(protocol: AiProtocol, item: &Json) -> Option<ModelThinking> {

@@ -600,8 +600,14 @@ agent-thinking-ultra = 极限
 
 agent-context = 上下文
 agent-context-messages = 消息
-agent-context-used = 约计
-agent-context-limit = 上限
+agent-context-used = 预估用量
+agent-context-limit = 上下文窗口
+agent-context-provider = 服务商
+agent-context-origin = 窗口来源
+agent-context-manual = 手动设置
+agent-context-catalog = 服务商返回
+agent-context-spec = 根据模型规格推断
+agent-context-unknown = 未检测到窗口
 agent-allow = 允许
 agent-deny = 拒绝
 agent-approve-write = 写入文件

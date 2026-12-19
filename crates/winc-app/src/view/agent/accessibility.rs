@@ -108,6 +108,7 @@ fn composer_controls(frame: &mut Frame, app: &App, chat: &Chat, parent: NodeId) 
                 permission.map(AgentPermission::label),
             ),
             AgentMenuKind::Model => (Setting::AiModelPick.label(), app.agent_model()),
+            AgentMenuKind::Context => (t!("agent-context"), None),
             AgentMenuKind::Thinking => (
                 Setting::AiThinking.label(),
                 Some(app.agent_thinking().label()),
@@ -121,6 +122,19 @@ fn composer_controls(frame: &mut Frame, app: &App, chat: &Chat, parent: NodeId) 
         let mut node = frame.node(Role::Button, area, title);
         if let Some(value) = value {
             node.set_value(value);
+        }
+        if kind == AgentMenuKind::Context {
+            let usage = app.agent_context();
+            node.set_value(format!("{}%", context_percent(usage)));
+            if current == Some(kind) {
+                node.set_description(
+                    context::rows(app, usage)
+                        .into_iter()
+                        .map(|(label, value)| format!("{label} {value}"))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                );
+            }
         }
         node.set_expanded(current == Some(kind));
         node.add_action(Action::Click);

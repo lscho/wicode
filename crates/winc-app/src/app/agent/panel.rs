@@ -128,12 +128,12 @@ impl App {
         });
         let limit = self
             .agent_service()
-            .and_then(|service| service.context_window());
+            .and_then(|service| service.context_window_info());
         ContextUsage {
             messages: self.agent.chat.messages.len(),
             tokens: used + estimate_tokens(self.agent.chat.input.text()),
-            limit: limit.unwrap_or(HISTORY_TOKENS),
-            known_limit: limit.is_some(),
+            limit: limit.map_or(HISTORY_TOKENS, |(tokens, _)| tokens),
+            source: limit.map(|(_, source)| source),
         }
     }
 
@@ -1187,6 +1187,15 @@ impl App {
     pub(in crate::app) fn refresh_agent_provider_usage(&mut self) {
         self.agent.chat.usage = None;
         self.estimate_agent_history();
+    }
+
+    /// Changing only the window leaves the provider's measured usage valid.
+    pub(in crate::app) fn save_agent_window(&mut self) {
+        if self.agent.chat.usage.is_none() {
+            self.estimate_agent_history();
+        }
+        self.save_config();
+        self.request_redraw();
     }
 
     pub(super) fn estimate_agent_history(&mut self) {

@@ -165,7 +165,7 @@ pub(crate) struct ContextUsage {
     pub(crate) tokens: usize,
     /// 模型的上下文上限（token）。
     pub(crate) limit: usize,
-    pub(crate) known_limit: bool,
+    pub(crate) source: Option<winc_config::ContextWindowSource>,
 }
 
 /// 一条对话消息。

@@ -640,13 +640,10 @@ fn draw_ai_catalog_entry(
     }
     let name = app.settings.listed.setting_label(row.setting);
     let (status, expanded) = match row.setting {
-        Setting::AiModelItem(index) => {
-            let in_use = app.ai_settings_service().model() == Some(name);
-            (
-                in_use.then(|| t!("settings-ai-model-using")),
-                app.settings.listed.ai_model == Some(index),
-            )
-        }
+        Setting::AiModelItem(index) => (
+            app.ai_model_status(name),
+            app.settings.listed.ai_model == Some(index),
+        ),
         _ => (Some(t!("settings-ai-provider-edit")), false),
     };
     let arrow_x = row.row.right() - SETTINGS_INSET - 4.0;
@@ -996,7 +993,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             t!("settings-ai-thinking-profile-auto"),
         ),
         Setting::AiModelContext => (
-            app.ai_catalog_model_value(row.setting),
+            app.ai_model_context_summary(),
             t!("settings-ai-model-context-auto"),
         ),
         Setting::TerminalFont => (

@@ -418,8 +418,7 @@ impl App {
         } else {
             windows.remove(&model);
         }
-        self.refresh_agent_provider_usage();
-        self.save_config();
+        self.save_agent_window();
         self.agent.menu = Some(AgentMenu {
             kind: AgentMenuKind::Context,
         });

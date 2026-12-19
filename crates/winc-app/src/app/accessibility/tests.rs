@@ -569,3 +569,48 @@ fn reader_routes_controls_to_their_pane_and_ignores_a_closed_chat() {
     assert!(visible(&tree, "left_pane();"));
     assert!(!tree.nodes.iter().any(|(id, _)| *id == right_code));
 }
+
+#[test]
+fn context_window_reader_announces_the_active_provider_and_limit_source() {
+    use winc_config::{AiProtocol, AiProvider};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = open(dir.path());
+    let mut provider = AiProvider::new(
+        "Workspace gateway".into(),
+        AiProtocol::ChatCompletions,
+        "https://example.test/v1".into(),
+    );
+    provider.api_key = Some("private-fixture".into());
+    provider.models = vec!["workbuddy/deepseek-v4.1-flash".into(), "custom".into()];
+    provider.model = Some(provider.models[0].clone());
+    app.config.ai_providers = vec![provider];
+    app.agent.chat.usage = Some(29_100);
+    app.window
+        .accessibility
+        .state
+        .store(INITIAL, Ordering::Relaxed);
+    let tree = update(&mut app);
+    let (button, node) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Button && node.label() == Some(t!("agent-context")))
+        .unwrap();
+    assert_eq!(node.value(), Some("3%"));
+    request(&mut app, *button, Action::Expand, None);
+    let expanded = update(&mut app);
+    for label in ["Workspace gateway", "1M", t!("agent-context-spec"), "29k"] {
+        assert!(visible(&expanded, label), "{label}");
+    }
+    assert!(!visible(&expanded, "private-fixture"));
+    assert!(!visible(&expanded, "example.test"));
+    app.agent_local_command("/context 128000");
+    let manual = update(&mut app);
+    assert!(visible(&manual, t!("agent-context-manual")));
+    assert!(visible(&manual, "23%"));
+    app.set_agent_model("custom".into());
+    app.toggle_agent_menu(AgentMenuKind::Context);
+    let fallback = update(&mut app);
+    assert!(visible(&fallback, t!("agent-context-input-budget")));
+    assert!(visible(&fallback, t!("agent-context-unknown")));
+    assert!(visible(&fallback, "48k"));
+}

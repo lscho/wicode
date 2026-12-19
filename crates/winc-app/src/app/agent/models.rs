@@ -26,6 +26,11 @@ impl App {
         self.config.ai_providers.iter_mut().find(|p| p.name == name)
     }
 
+    /// The actual project selection, independent of which provider is open in Settings.
+    pub(crate) fn agent_provider_name(&self) -> Option<&str> {
+        self.agent_service()?.provider.map(|p| p.name.as_str())
+    }
+
     /// 当前使用的模型。
     pub(crate) fn agent_model(&self) -> Option<&str> {
         self.agent_service()?.model()

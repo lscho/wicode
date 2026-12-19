@@ -12,6 +12,15 @@ pub(crate) use selection::{SelectionCopy, TextPoint, TextSelection};
 mod tables;
 pub(crate) use tables::{TableBar, TableKey};
 
+/// Shorten round decimal windows without losing the exact value of binary limits.
+pub(crate) fn window_text(tokens: usize) -> String {
+    match tokens {
+        n if n >= 1_000_000 && n.is_multiple_of(1000) => format!("{}M", n as f64 / 1_000_000.0),
+        n if n >= 1000 && n.is_multiple_of(1000) => format!("{}k", n / 1000),
+        _ => tokens.to_string(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum HistoryAction {
     Latest,

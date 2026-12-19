@@ -11,6 +11,7 @@ use super::fields::{AREA_LINE, AreaWrap, draw_area_field, wrap_area_field};
 use super::*;
 use crate::app::agent::{AgentMenuKind, AgentPermission, AgentThinking, ContextUsage, DiffKind};
 mod accessibility;
+mod context;
 mod elicitation;
 mod history;
 mod permissions;
@@ -795,7 +796,7 @@ fn draw_menu(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, comp
         return;
     }
     if menu.kind == AgentMenuKind::Context {
-        draw_context_card(app, frame, p, body, button, composer);
+        context::draw(app, frame, p, body, button, composer);
         return;
     }
     if matches!(
@@ -973,101 +974,6 @@ fn draw_menu(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, comp
     }
 }
 
-/// 绘制上下文占用的说明卡片：消息条数、估算的 token 数和上限，下面一条占比。
-fn draw_context_card(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    p: &Palette,
-    body: Rect,
-    anchor: Rect,
-    composer: Rect,
-) {
-    let usage = app.agent_context();
-    let width = 208.0_f32.min(body.w);
-    let height = 112.0_f32.min(composer.y - 8.0 - body.y).max(64.0);
-    let x = anchor.x.min(body.right() - width).max(body.x);
-    let y = (composer.y - 6.0 - height).max(body.y);
-    let card = Rect::new(x, y, width, height);
-    app.hits.agent.popup = Some(card);
-    super::draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
-    let small = app.fonts.ui_small;
-    let row = card.inset(12.0, 8.0);
-
-    let title = Rect::new(row.x, row.y, row.w, 20.0);
-    super::label(
-        frame,
-        app,
-        app.fonts.ui,
-        (title.x, title),
-        t!("agent-context"),
-        p.text,
-        title,
-    );
-
-    let mut y = title.bottom() + 4.0;
-    for (name, value) in [
-        (t!("agent-context-messages"), usage.messages.to_string()),
-        (
-            if app.agent.chat.usage.is_some() && app.agent.chat.input.text().is_empty() {
-                t!("agent-context-reported")
-            } else {
-                t!("agent-context-used")
-            },
-            tokens_text(usage.tokens),
-        ),
-        (
-            if usage.known_limit || usage.limit == 0 {
-                t!("agent-context-limit")
-            } else {
-                t!("agent-context-input-budget")
-            },
-            if usage.limit == 0 {
-                "—".to_owned()
-            } else {
-                tokens_text(usage.limit)
-            },
-        ),
-    ] {
-        let line = Rect::new(row.x, y, row.w, 20.0);
-        super::label(frame, app, small, (line.x, line), name, p.text_muted, line);
-        let value_w = frame.measure(Font::ui(small), &value);
-        super::label(
-            frame,
-            app,
-            small,
-            (line.right() - value_w, line),
-            &value,
-            p.text,
-            line,
-        );
-        y += 20.0;
-    }
-
-    // 底部的占比条：与上面一行留一点距离，颜色与进度环一致。
-    let bar = Rect::new(row.x, card.bottom() - 14.0, row.w, 3.0);
-    frame.rounded(bar, 1.5, p.border);
-    let fraction = if usage.limit == 0 {
-        0.0
-    } else {
-        (usage.tokens as f32 / usage.limit as f32).clamp(0.0, 1.0)
-    };
-    if fraction > 0.0 {
-        let filled = Rect::new(bar.x, bar.y, bar.w * fraction, bar.h);
-        frame.rounded(filled, 1.5, p.accent);
-    }
-}
-
-/// 把 token 数写成便于阅读的样子：上万时以 `k` 为单位。
-fn tokens_text(tokens: usize) -> String {
-    match tokens {
-        0..1000 => tokens.to_string(),
-        1000..10_000 => format!("{:.1}k", tokens as f32 / 1000.0),
-        _ => format!("{:.0}k", tokens as f32 / 1000.0),
-    }
-}
-
-/// 去掉回答中的 `<tool>…</tool>` 块：工具请求由执行结果那一行表示，流式接收途中块可能还没有
-/// 结束，此时从 `<tool>` 起的内容都不显示。
 /// 把一段文字按宽度折行；按字符测量，保留原来的换行。
 fn wrap(text: &str, width: f32, frame: &mut Frame<'_>, font: Font) -> Vec<String> {
     let mut lines = Vec::new();

@@ -1,7 +1,9 @@
 //! Selected AI providers, wire protocols and their model settings.
 use super::*;
 
+mod context;
 mod thinking;
+pub use context::ContextWindowSource;
 pub use thinking::{ModelThinking, ThinkingKind, ThinkingLevel, ThinkingRequest};
 
 /// 一个模型供应商：接口协议、地址、密钥和可选的模型列表。
@@ -239,7 +241,7 @@ impl Config {
         self.ai_default_service().model()
     }
 
-    /// The selected model's configured or advertised maximum context.
+    /// The selected model's effective context window.
     pub fn ai_service_context_window(&self) -> Option<usize> {
         self.ai_default_service().context_window()
     }
@@ -356,22 +358,6 @@ impl<'a> AiService<'a> {
             .map_or(&self.config.ai_headers, |p| &p.headers)
     }
 
-    /// Configured or advertised input allowance for the selected model.
-    pub fn context_window(self) -> Option<usize> {
-        let model = self.model()?;
-        self.provider
-            .map_or_else(
-                || self.config.ai_context_windows.get(model),
-                |p| {
-                    p.context_windows
-                        .get(model)
-                        .or_else(|| p.reported_windows.get(model))
-                },
-            )
-            .copied()
-            .map(|n| n as usize)
-    }
-
     fn saved_thinking(self) -> ThinkingLevel {
         self.provider.map_or_else(
             || self.config.ai_thinking.unwrap_or_default(),
@@ -455,4 +441,35 @@ impl<'a> AiService<'a> {
         let value = value.trim();
         (!value.is_empty()).then_some(value)
     }
+}
+
+// Only the built-in specifications use this name. Keep wire IDs and provider keys intact.
+fn model_spec_id(model: &str) -> std::borrow::Cow<'_, str> {
+    let id = model.rsplit('/').next().unwrap_or(model).trim();
+    let date = id.len().saturating_sub(11);
+    let name = if is_date_suffix(&id.as_bytes()[date..]) {
+        &id[..date]
+    } else {
+        id.rsplit_once('-')
+            .filter(|(_, version)| {
+                id.get(..7)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("claude-"))
+                    && version.len() == 8
+                    && version.bytes().all(|byte| byte.is_ascii_digit())
+            })
+            .map_or(id, |(name, _)| name)
+    };
+    if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        name.to_ascii_lowercase().into()
+    } else {
+        name.into()
+    }
+}
+
+fn is_date_suffix(bytes: &[u8]) -> bool {
+    matches!(bytes, [b'-', _, _, _, _, b'-', _, _, b'-', _, _])
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| matches!(i, 0 | 5 | 8) || b.is_ascii_digit())
 }

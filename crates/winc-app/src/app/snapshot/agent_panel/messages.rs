@@ -117,3 +117,96 @@ fn prompts_align_right_and_responses_keep_the_full_column_in_both_chat_views() {
         assert_eq!(app.clipboard_text().as_deref(), Some(reply));
     }
 }
+
+#[test]
+fn context_window_popup_tracks_the_project_provider_in_both_chat_views() {
+    use winc_config::{AiProtocol, AiProvider, ContextWindowSource};
+    const MODEL: &str = "workbuddy/deepseek-v4.1-flash";
+    for tab in [true, false] {
+        let fixture = tempfile::tempdir().unwrap();
+        let project = fixture.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut app = blank_app(tab);
+        app.store.state_path = Some(fixture.path().join("state.json"));
+        app.open_folder_now(&project);
+        let mut first = AiProvider::new(
+            "WorkBuddy".into(),
+            AiProtocol::ChatCompletions,
+            "https://fixture.example/v1".into(),
+        );
+        first.select_model(Some(MODEL.to_owned()));
+        let mut second = first.clone();
+        second.name = "WorkBuddy · Team".into();
+        second.reported_windows.insert(MODEL.to_owned(), 128_000);
+        app.config.ai_providers = vec![first, second];
+        if tab {
+            app.new_agent_editor_chat();
+        } else {
+            app.toggle_agent();
+            app.terminal.width = 330.0;
+            app.select_project_ai_provider(2);
+            app.relayout();
+        }
+        for _ in 0..6 {
+            app.agent.chat.messages.extend([
+                Message {
+                    role: Role::User,
+                    text: "帮我检查当前会话的上下文。".into(),
+                },
+                Message {
+                    role: Role::Assistant,
+                    text: "可以点击输入框下方的百分比查看用量。".into(),
+                },
+            ]);
+        }
+        app.agent.chat.usage = Some(29_100);
+        paint(&mut app);
+        let button = app
+            .hits
+            .agent
+            .pickers
+            .iter()
+            .find(|(_, kind)| *kind == AgentMenuKind::Context)
+            .unwrap()
+            .0;
+        click(
+            &mut app,
+            (button.x + button.w / 2.0, button.y + button.h / 2.0),
+        );
+        let (name, source, tokens, shot) = if tab {
+            (
+                "WorkBuddy",
+                ContextWindowSource::Model,
+                1_000_000,
+                "agent-context-model",
+            )
+        } else {
+            (
+                "WorkBuddy · Team",
+                ContextWindowSource::Provider,
+                128_000,
+                "agent-context-provider",
+            )
+        };
+        shoot_if_asked(&mut app, shot);
+        assert_eq!(app.agent.menu.unwrap().kind, AgentMenuKind::Context);
+        let area = app.hits.agent.popup.unwrap();
+        assert!(area.w > 270.0 && area.bottom() < button.y);
+        assert!(app.hits.agent.menu.is_empty());
+        assert_eq!(app.agent_provider_name(), Some(name));
+        let usage = app.agent_context();
+        assert_eq!(usage.messages, 12);
+        assert_eq!(usage.tokens, 29_100);
+        assert_eq!(usage.limit, tokens);
+        assert_eq!(usage.source, Some(source));
+        app.agent_local_command("/context 32768");
+        paint(&mut app);
+        assert_eq!(
+            app.agent_context().source,
+            Some(ContextWindowSource::Manual)
+        );
+        app.agent_local_command("/context auto");
+        assert_eq!(app.agent_context().source, Some(source));
+        assert_eq!(app.agent_context().limit, tokens);
+    }
+}

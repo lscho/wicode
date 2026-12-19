@@ -187,6 +187,10 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     activate(&mut app, Setting::AiThinkingProfile);
     assert_eq!(app.settings.editing.as_ref().unwrap().1.text(), "");
     app.settings_cancel_field();
+    assert!(app.ai_model_context_summary().unwrap().contains("1M"));
+    activate(&mut app, Setting::AiModelContext);
+    assert_eq!(app.settings.editing.as_ref().unwrap().1.text(), "");
+    app.settings_cancel_field();
     shoot_if_asked(&mut app, "ai-thinking-auto");
     fill(&mut app, Setting::AiModelContext, "131072");
     fill(

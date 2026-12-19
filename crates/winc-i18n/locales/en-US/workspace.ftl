@@ -703,8 +703,14 @@ agent-thinking-ultra = Ultra
 
 agent-context = Context
 agent-context-messages = Messages
-agent-context-used = Estimated
-agent-context-limit = Limit
+agent-context-used = Estimated usage
+agent-context-limit = Context window
+agent-context-provider = Provider
+agent-context-origin = Window source
+agent-context-manual = Manual override
+agent-context-catalog = Provider catalog
+agent-context-spec = Model specification (inferred)
+agent-context-unknown = Window unknown
 agent-allow = Allow
 agent-deny = Deny
 agent-approve-write = Write file

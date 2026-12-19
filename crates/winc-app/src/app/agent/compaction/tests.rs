@@ -304,5 +304,28 @@ fn context_indicator_follows_the_selected_model_and_its_configured_window() {
     assert_eq!(app.agent_context().limit, 32768);
     app.agent_local_command("/context auto");
     assert_eq!(app.agent_context().limit, HISTORY_TOKENS);
-    assert!(!app.agent_context().known_limit);
+    assert_eq!(app.agent_context().source, None);
+}
+
+#[test]
+fn context_window_and_request_budget_follow_the_same_model_source() {
+    let (config, problems) = Config::parse(
+        r#"{"ai":{"providers":[
+      {"name":"First","model":"workbuddy/deepseek-v4.1-flash"},
+      {"name":"Second","model":"workbuddy/deepseek-v4.1-flash","reportedContextWindows":{"workbuddy/deepseek-v4.1-flash":32768}}
+    ]}}"#,
+    );
+    assert!(problems.is_empty());
+    let mut app = App::for_test(Default::default(), config);
+    let input = [ChatMessage::new("user", "甲".repeat(60_000))];
+    for (provider, expected, compact) in [(1, 1_000_000, false), (2, 32768, true)] {
+        app.select_project_ai_provider(provider);
+        let endpoint = Endpoint::from_service(app.agent_service().unwrap()).unwrap();
+        assert_eq!(app.agent_context().limit, expected);
+        assert_eq!(endpoint.context_window, Some(expected));
+        assert_eq!(
+            transcript::Budget::new(Some(&endpoint), &[]).needs_compaction(&input),
+            compact
+        );
+    }
 }

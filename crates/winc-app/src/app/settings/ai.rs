@@ -1,10 +1,13 @@
 //! Edit provider credentials and catalogs independently of the current project's binding.
 
+mod context;
+pub(super) use context::ContextMiss;
+
 use super::*;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};
 use winc_config::{AiProvider, AiService, ModelThinking, ThinkingLevel};
-use winc_editor::ai::{ModelInfo, fetch_endpoint_catalog, service_endpoint_for};
+use winc_editor::ai::{Endpoint, ModelInfo, fetch_endpoint_catalog, service_endpoint_for};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ServiceTarget {
@@ -49,6 +52,7 @@ impl ServiceTarget {
 pub(super) struct KeyWrite {
     target: ServiceTarget,
     superseded: bool,
+    from_draft: bool,
     saved: std::sync::mpsc::Receiver<Result<String, String>>,
 }
 
@@ -62,6 +66,22 @@ pub(super) struct ProviderDraft {
 pub(super) struct CatalogRead {
     target: ServiceTarget,
     draft: Option<u64>,
+    /// Background reads update this model's window only, never the user's catalog.
+    context_model: Option<String>,
+}
+
+fn read_catalog(mut endpoint: Endpoint, reference: Option<&str>) -> Result<Vec<ModelInfo>, String> {
+    let cancel = winc_editor::shell::Cancel::default();
+    crate::credentials::unlock_ai_key(&mut endpoint, reference)?;
+    fetch_endpoint_catalog(&endpoint, crate::web::isolated_curl(), &cancel).map_err(|error| {
+        match error {
+            winc_editor::ai::AiError::Status(code, _) => format!("HTTP {code}"),
+            winc_editor::ai::AiError::Empty => t!("settings-ai-fetch-empty").to_owned(),
+            winc_editor::ai::AiError::Send(_) | winc_editor::ai::AiError::Incomplete => {
+                t!("settings-ai-fetch-unavailable").to_owned()
+            }
+        }
+    })
 }
 
 impl App {
@@ -106,6 +126,36 @@ impl App {
         }
     }
 
+    pub(crate) fn ai_model_status(&self, model: &str) -> Option<&'static str> {
+        let service = self.ai_settings_service();
+        if service.model() != Some(model) {
+            return None;
+        }
+        Some(
+            if self.settings.ai_draft.is_none()
+                && service.provider.map(|p| p.name.as_str()) == self.agent_provider_name()
+                && self.agent_model() == Some(model)
+            {
+                t!("settings-ai-model-using")
+            } else {
+                t!("settings-ai-model-selected")
+            },
+        )
+    }
+
+    /// The display value includes discovery, but the edit field only holds explicit overrides.
+    pub(crate) fn ai_model_context_summary(&self) -> Option<String> {
+        let (tokens, source) = self.ai_catalog_model()?.context_window_info()?;
+        if source == winc_config::ContextWindowSource::Manual {
+            return Some(tokens.to_string());
+        }
+        let limit = crate::layout::agent::window_text(tokens);
+        Some(t!(
+            "settings-ai-model-context-detected",
+            limit = limit.as_str()
+        ))
+    }
+
     pub(crate) fn ai_thinking_profile_value(&self) -> String {
         if let Some(value) = self.ai_catalog_model_value(Setting::AiThinkingProfile) {
             return value;
@@ -134,7 +184,11 @@ impl App {
         if draft.is_some() {
             target.provider = None;
         }
-        CatalogRead { target, draft }
+        CatalogRead {
+            target,
+            draft,
+            context_model: None,
+        }
     }
 
     pub(crate) fn ai_settings_loading(&self) -> bool {
@@ -151,10 +205,17 @@ impl App {
     pub(super) fn save_ai_setting_key(&mut self, value: Option<String>) {
         self.settings_cancel_field();
         if let Some(draft) = &mut self.settings.ai_draft {
+            if draft.provider.api_key != value {
+                draft.provider.reported_windows.clear();
+            }
             draft.provider.api_key = value;
             self.request_redraw();
             return;
         }
+        self.write_ai_key(value, false);
+    }
+
+    fn write_ai_key(&mut self, value: Option<String>, from_draft: bool) {
         let target = ServiceTarget::new(self.ai_settings_service());
         if target.reference.is_some() && value.as_deref() == Some(crate::credentials::SAVED_AI_KEY)
         {
@@ -172,7 +233,7 @@ impl App {
             .model_reads
             .retain(|_, read| read.draft.is_some() || read.target.provider != target.provider);
         let Some(secret) = value else {
-            self.install_ai_key(target, None);
+            self.install_ai_key(target, None, false);
             return;
         };
         static NEXT_WRITE: AtomicU64 = AtomicU64::new(1);
@@ -184,6 +245,7 @@ impl App {
             KeyWrite {
                 target,
                 superseded: false,
+                from_draft,
                 saved,
             },
         );
@@ -210,13 +272,18 @@ impl App {
             return;
         }
         match result {
-            Ok(reference) => self.install_ai_key(job.target, Some(reference)),
+            Ok(reference) => self.install_ai_key(job.target, Some(reference), job.from_draft),
             Err(error) => self.notify(NoticeKind::Error, error),
         }
         self.request_redraw();
     }
 
-    fn install_ai_key(&mut self, target: ServiceTarget, reference: Option<String>) {
+    fn install_ai_key(
+        &mut self,
+        target: ServiceTarget,
+        reference: Option<String>,
+        from_draft: bool,
+    ) {
         if let Some(name) = &target.provider {
             let Some(provider) = self
                 .config
@@ -226,6 +293,13 @@ impl App {
             else {
                 return;
             };
+            // A just-created provider was already queried using the draft key.
+            if !from_draft && (provider.api_key.is_some() || provider.key_reference != reference) {
+                provider.reported_windows.clear();
+                self.settings
+                    .context_misses
+                    .retain(|miss| miss.provider != *name);
+            }
             provider.api_key = None;
             provider.key_reference = reference;
         } else {
@@ -372,13 +446,18 @@ impl App {
         self.open_ai_provider(&name);
         self.save_ai_editor();
         if secret.is_some() {
-            self.save_ai_setting_key(secret);
+            self.write_ai_key(secret, true);
         }
     }
 
     pub(super) fn save_ai_editor(&mut self) {
         self.refresh_ai_settings_rows();
         if self.settings.ai_draft.is_none() {
+            if let Some(name) = &self.settings.ai_provider {
+                self.settings
+                    .context_misses
+                    .retain(|miss| &miss.provider != name);
+            }
             self.refresh_agent_provider_usage();
             self.save_config();
         }
@@ -439,6 +518,9 @@ impl App {
             return;
         };
         let removed = self.config.ai_providers.remove(index);
+        self.settings
+            .context_misses
+            .retain(|miss| miss.provider != current);
         if self.config.ai_provider.as_ref() == Some(&current) {
             self.config.ai_provider = self.config.ai_providers.first().map(|p| p.name.clone());
         }
@@ -590,7 +672,11 @@ impl App {
         } else {
             provider.context_windows.remove(&model);
         }
-        self.save_ai_editor();
+        if self.settings.ai_draft.is_none() {
+            self.save_agent_window();
+        } else {
+            self.request_redraw();
+        }
         Ok(())
     }
 
@@ -600,31 +686,24 @@ impl App {
         if service.provider.is_none() || self.ai_settings_loading() {
             return;
         }
+        let read = self.ai_catalog_read();
+        let endpoint = service_endpoint_for(service);
+        // Explicit refresh supersedes a background lookup on the same connection.
+        self.settings
+            .model_reads
+            .retain(|_, old| old.context_model.is_none() || old.target != read.target);
+        self.start_catalog_read(read, endpoint);
+    }
+
+    fn start_catalog_read(&mut self, read: CatalogRead, endpoint: Endpoint) {
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
-        let read = self.ai_catalog_read();
-        let mut endpoint = service_endpoint_for(service);
         let reference = read.target.reference.clone();
         static NEXT_READ: AtomicU64 = AtomicU64::new(1);
         let ticket = NEXT_READ.fetch_add(1, Ordering::Relaxed);
         let job = move || {
-            let cancel = winc_editor::shell::Cancel::default();
-            let result = crate::credentials::unlock_ai_key(&mut endpoint, reference.as_deref())
-                .and_then(|()| {
-                    fetch_endpoint_catalog(&endpoint, crate::web::curl(), &cancel).map_err(
-                        |error| match error {
-                            winc_editor::ai::AiError::Status(code, _) => format!("HTTP {code}"),
-                            winc_editor::ai::AiError::Empty => {
-                                t!("settings-ai-fetch-empty").to_owned()
-                            }
-                            winc_editor::ai::AiError::Send(_)
-                            | winc_editor::ai::AiError::Incomplete => {
-                                t!("settings-ai-fetch-unavailable").to_owned()
-                            }
-                        },
-                    )
-                });
+            let result = read_catalog(endpoint, reference.as_deref());
             let _ = proxy.send_event(UserEvent::AiModels(ticket, result));
         };
         match std::thread::Builder::new()
@@ -634,6 +713,7 @@ impl App {
             Ok(_) => {
                 self.settings.model_reads.insert(ticket, read);
             }
+            Err(_) if read.context_model.is_some() => self.finish_context_read(read, Vec::new()),
             Err(error) => self.notify(NoticeKind::Warning, error.to_string()),
         }
         self.request_redraw();
@@ -647,6 +727,12 @@ impl App {
         let Some(read) = self.settings.model_reads.remove(&ticket) else {
             return;
         };
+        if read.context_model.is_some() {
+            // A model switch mid-request may have queued a lookup on the same provider.
+            self.request_redraw();
+            self.finish_context_read(read, result.unwrap_or_default());
+            return;
+        }
         let draft = read.draft.is_some();
         let provider = if draft && read == self.ai_catalog_read() {
             self.settings

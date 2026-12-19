@@ -285,24 +285,8 @@ impl ModelThinking {
     /// Defaults for recognizable IDs on compatible services whose catalog only lists IDs.
     pub fn known(protocol: AiProtocol, model: &str) -> Option<Self> {
         use ThinkingLevel::{BetweenTools, High, Low, Max, Medium, Minimal, Off, XHigh};
-        // Gateways may prefix the ID with a namespace. This lookup never changes the wire ID.
-        let model = model.rsplit_once('/').map_or(model, |(_, name)| name);
-        let model = model.trim().to_ascii_lowercase();
-        let model = model.as_str();
-        // Ignore dated snapshots without accidentally matching chat or audio variants.
-        let date = model.len().saturating_sub(11);
-        let model = if is_date_suffix(model.as_bytes().get(date..).unwrap_or_default()) {
-            &model[..date]
-        } else {
-            model
-                .rsplit_once('-')
-                .filter(|(_, version)| {
-                    model.starts_with("claude-")
-                        && version.len() == 8
-                        && version.bytes().all(|byte| byte.is_ascii_digit())
-                })
-                .map_or(model, |(name, _)| name)
-        };
+        let name = super::model_spec_id(model);
+        let model = name.as_ref();
         if matches!(
             model,
             "deepseek-flash"
@@ -310,6 +294,8 @@ impl ModelThinking {
                 | "deepseek-v4-flash-vision-exp"
                 | "deepseek-v4.1-flash"
                 | "deepseek-v4.1-flash-1017"
+                | "deepseek-v4.1-flash-1214"
+                | "deepseek-v4-pro-0813"
                 | "deepseek-v4-pro"
         ) {
             let kind = match protocol {
@@ -376,14 +362,6 @@ impl ModelThinking {
         };
         Some(Self::named(ThinkingKind::Effort, levels.iter().copied()))
     }
-}
-
-fn is_date_suffix(bytes: &[u8]) -> bool {
-    matches!(bytes, [b'-', _, _, _, _, b'-', _, _, b'-', _, _])
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 0 | 5 | 8) || b.is_ascii_digit())
 }
 
 impl fmt::Display for ModelThinking {
