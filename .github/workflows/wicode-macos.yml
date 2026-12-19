@@ -5,6 +5,11 @@ on:
     tags: ['v*.*.*']
   # A manual run on main rehearses the build with temporary signatures and no publication.
   workflow_dispatch:
+    inputs:
+      check_signing:
+        description: Check Developer ID signing and notarization access on main without building
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,8 +19,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  signing-check:
+    if: github.repository == 'lscho/wicode' && github.ref == 'refs/heads/main' && inputs.check_signing
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sign a temporary binary and test notarization access
+        env: &apple
+          SIGNING_MODE: apple
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+        run: |
+          bash release/macos/check-apple.sh
+          bash release/macos/package.sh check-apple aarch64-apple-darwin
+
   build:
-    if: github.repository == 'lscho/wicode' && !github.event.deleted
+    if: github.repository == 'lscho/wicode' && !github.event.deleted && !inputs.check_signing
     name: Package ${{ matrix.arch }}
     runs-on: macos-26
     timeout-minutes: 100
@@ -46,14 +72,10 @@ jobs:
           node --test release/macos/wicode.test.mjs
       - name: Validate Apple signing settings
         if: github.ref_type == 'tag'
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
-        run: bash release/macos/check-apple.sh
+        env: *apple
+        run: |
+          bash release/macos/check-apple.sh
+          bash release/macos/package.sh check-apple "$TARGET"
       - name: Check the pinned Sparkle key
         if: github.ref_type == 'tag'
         env:
@@ -70,14 +92,7 @@ jobs:
           bash release/macos/package.sh app "$TARGET"
       - name: Sign and notarize WiCode.app
         if: github.ref_type == 'tag'
-        env: &apple
-          SIGNING_MODE: apple
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+        env: *apple
         run: bash release/macos/package.sh sign-apple-app "$TARGET"
       - name: Create the installer
         run: bash release/macos/package.sh dmg "$TARGET"

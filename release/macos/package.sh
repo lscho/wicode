@@ -20,7 +20,12 @@ dmg="$bundle/dmg/$release_stem.dmg"
 mode="${SIGNING_MODE:-adhoc}"
 workdir=""
 keychain=""
+previous_keychain=""
+sign_id=""
 cleanup() {
+  if [[ -n "$previous_keychain" ]]; then
+    security default-keychain -d user -s "$previous_keychain" || true
+  fi
   [[ -z "$keychain" ]] || security delete-keychain "$keychain" || true
   [[ -z "$workdir" ]] || rm -rf "$workdir"
 }
@@ -29,28 +34,45 @@ fail() { echo "package-macos: $*" >&2; exit 1; }
 make_workdir() { workdir="$(mktemp -d "$bundle/.package-macos.XXXXXX")"; }
 
 import_certificate() {
-  make_workdir
   umask 077
+  workdir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/wicode-signing.XXXXXX")"
   keychain="$workdir/signing.keychain-db"
   local password
   password="$(openssl rand -hex 24)"
   printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$workdir/certificate.p12"
   security create-keychain -p "$password" "$keychain"
+  # codesign resolves identities through the runner's search list even when
+  # security find-identity can already see the imported certificate by path.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    previous_keychain="$(security default-keychain -d user | sed -E 's/^[[:space:]]*"//;s/"$//')"
+    local -a search
+    search=("$keychain")
+    local entry
+    while IFS= read -r entry; do
+      if [[ -n "$entry" && "$entry" != "$keychain" ]]; then search+=("$entry"); fi
+    done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//;s/"$//')
+    security list-keychains -d user -s "${search[@]}"
+    security default-keychain -d user -s "$keychain"
+  fi
   security unlock-keychain -p "$password" "$keychain"
   security set-keychain-settings -lut 7200 "$keychain"
   security import "$workdir/certificate.p12" -k "$keychain" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-  security find-identity -v -p codesigning "$keychain" | grep -Fq -- "$APPLE_SIGNING_IDENTITY" \
-    || fail "APPLE_SIGNING_IDENTITY does not match the imported certificate"
+  sign_id="$(security find-identity -v -p codesigning "$keychain" \
+    | awk -v name="\"$APPLE_SIGNING_IDENTITY\"" 'index($0, name) {print $2}')"
+  [[ "$sign_id" =~ ^[a-fA-F0-9]{40}$ ]] || fail "Expected exactly one matching Developer ID signing identity"
+}
+
+apple_api() {
+  [[ "$APPLE_API_KEY" =~ ^[A-Z0-9]+$ ]] || fail "invalid App Store Connect key ID"
+  local path="$workdir/AuthKey_${APPLE_API_KEY}.p8"
+  printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$path"
+  xcrun notarytool "$@" --key "$path" --key-id "$APPLE_API_KEY" --issuer "${APPLE_API_ISSUER:?}"
 }
 
 notarize() {
   if [[ -n "${APPLE_API_KEY_P8:-}" ]]; then
-    [[ "$APPLE_API_KEY" =~ ^[A-Z0-9]+$ ]] || fail "invalid App Store Connect key ID"
-    local path="$workdir/AuthKey_${APPLE_API_KEY}.p8"
-    printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$path"
-    xcrun notarytool submit "$1" --key "$path" --key-id "$APPLE_API_KEY" \
-      --issuer "${APPLE_API_ISSUER:?}" --wait --timeout 30m
+    apple_api submit "$1" --wait --timeout 30m
   else
     xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
   fi
@@ -78,6 +100,15 @@ sign_external() (
 )
 
 case "$phase" in
+  check-apple)
+    import_certificate
+    printf 'int main(void) {return 0;}\n' | xcrun clang -x c - -o "$workdir/signing-check"
+    codesign --force --options runtime --sign "$sign_id" --timestamp=none "$workdir/signing-check"
+    codesign --verify --strict "$workdir/signing-check"
+    echo "Developer ID signing succeeded"
+    apple_api history --output-format json >/dev/null
+    echo "App Store Connect notarization credentials accepted"
+    ;;
   app|sign-apple-app)
     if [[ "$phase" == app ]]; then
       cargo xtask app --target "$target" --no-build
@@ -92,13 +123,13 @@ case "$phase" in
       # Sign Mach-O leaves before their containing XPCs, frameworks and app.
       while IFS= read -r -d '' binary; do
         if file -b "$binary" | grep -q Mach-O; then
-          codesign --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$binary"
+          codesign --force --options runtime --sign "$sign_id" --timestamp "$binary"
         fi
       done < <(find "$app/Contents" -type f -print0)
       while IFS= read -r -d '' nested; do
-        codesign --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$nested"
+        codesign --force --options runtime --sign "$sign_id" --timestamp "$nested"
       done < <(find "$app/Contents" -depth -type d \( -name '*.xpc' -o -name '*.app' -o -name '*.framework' \) -print0)
-      codesign --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$app"
+      codesign --force --options runtime --sign "$sign_id" --timestamp "$app"
       ditto -c -k --keepParent "$app" "$workdir/app.zip"
       notarize "$workdir/app.zip"
       xcrun stapler staple "$app"
@@ -135,7 +166,7 @@ case "$phase" in
       mv -f "$workdir/signed.dmg" "$dmg"
     elif [[ "$mode" == apple ]]; then
       import_certificate
-      codesign --force --sign "$APPLE_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$dmg"
+      codesign --force --sign "$sign_id" --timestamp "$dmg"
       notarize "$dmg"
       xcrun stapler staple "$dmg"
     else
