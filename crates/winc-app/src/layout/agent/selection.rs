@@ -139,6 +139,7 @@ impl HistoryLayout {
             if laid.loading_body || !nearest && (y < top || y > top + laid.height) {
                 continue;
             }
+            let x = x - laid.inset;
             for (block, section) in laid.sections.iter().enumerate() {
                 for (item_index, item) in section.items.iter().enumerate() {
                     let Item::Text {

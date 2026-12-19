@@ -23,6 +23,8 @@ use crate::layout::agent::{
 };
 use crate::theme::{PROSE_FONT, Palette};
 pub(super) mod groups;
+mod messages;
+pub(super) use messages::icon as message_icon;
 mod search;
 mod waiting;
 
@@ -346,18 +348,17 @@ fn layout(
         return Row {
             key,
             height: GROUP_HEADER,
+            inset: 0.0,
             sections: Vec::new(),
             loading_body: false,
             images: Vec::new(),
             match_y: None,
         };
     }
-    let mut y = HEADER
-        + if state.group_head.is_some() {
-            GROUP_HEADER
-        } else {
-            0.0
-        };
+    let (limit, mut y) = messages::start(&message.role, width);
+    if state.group_head.is_some() {
+        y += GROUP_HEADER;
+    }
     let mut sections = Vec::new();
     let matcher = state.query.map(|(_, matcher)| matcher);
     let mut match_y = None;
@@ -514,7 +515,7 @@ fn layout(
                 &block,
                 0.0,
                 0.0,
-                (width - PAD * 2.0).max(18.0),
+                (limit - PAD * 2.0).max(18.0),
                 env,
                 &mut out,
             )
@@ -564,14 +565,10 @@ fn layout(
         });
         y += height + 6.0;
     }
-    let height = if sections.is_empty() && matches!(message.role, Role::Assistant | Role::Partial) {
-        0.0
-    } else {
-        y + 4.0
-    };
     Row {
         key,
-        height,
+        height: messages::height(&message.role, y, sections.is_empty()),
+        inset: messages::inset(width, limit, &sections),
         sections,
         loading_body: state.body == BodyState::Loading,
         images: paths
@@ -862,16 +859,24 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 ));
                 None
             }
-            Role::User | Role::UserWithImages(_) => {
-                frame.rect_clipped(
-                    rect,
-                    9.0,
-                    p.accent.alpha(if p.dark { 0.12 } else { 0.07 }),
-                    clip,
+            Role::User | Role::UserWithImages(_) | Role::Assistant => {
+                app.hits.agent.message_rows.push(clip);
+                let changed = message.is_user().then(|| {
+                    crate::app::agent::changed_file_count(&app.agent.chat.changes, index + 1)
+                });
+                rect = messages::draw(
+                    frame,
+                    p,
+                    (rect, clip),
+                    mouse,
+                    small,
+                    index,
+                    row.inset,
+                    changed,
+                    hits,
                 );
-                Some((t!("agent-role-user"), p.accent))
+                None
             }
-            Role::Assistant => Some(("WiCode Agent", p.text_muted)),
             Role::Review(_) => Some((t!("agent-review-label"), p.text_muted)),
             Role::Partial => Some((t!("agent-partial-reply"), p.text_muted)),
             Role::Notice if retry_row == Some(index) => {
@@ -904,56 +909,22 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                     hits.push((action, HistoryAction::Retry));
                 }
             }
-            if message.is_user() {
-                let edit = Rect::new(copy.x - 24.0, copy.y, 24.0, copy.h).intersect(clip);
-                icons::branch_small(
-                    frame,
-                    (edit.x + 12.0, copy.y + 11.0),
-                    if edit.contains(mouse.0, mouse.1) {
-                        p.accent
-                    } else {
-                        p.text_muted
-                    },
-                    edit,
-                );
-                hits.push((edit, HistoryAction::EditPrompt(index)));
-                let turn = index + 1;
-                let files = crate::app::agent::changed_file_count(&app.agent.chat.changes, turn);
-                if files != 0 {
-                    let label = t!("agent-checkpoint-files", count = files);
-                    let font = Font::ui(small);
-                    let w = frame.measure(font, &label) + 19.0;
-                    let x = edit.x - w;
-                    if x > left + PAD + frame.measure(font.bold(), title) + 5.0 {
-                        let action = Rect::new(x, rect.y + 1.0, w, 23.0).intersect(clip);
-                        frame.text(font, (x + 3.0, rect.y + 16.0), &label, p.accent, action);
-                        icons::chevron(
-                            frame,
-                            (x + w - 8.0, rect.y + 12.0),
-                            6.0,
-                            Direction::Right,
-                            p.accent,
-                            action,
-                        );
-                        hits.push((action, HistoryAction::TurnChanges(turn)));
-                    }
-                }
-            }
             if rect.contains(mouse.0, mouse.1) {
                 icons::copy(frame, (copy.x + 12.0, copy.y + 11.0), p.text_muted, clip);
             }
             hits.push((copy.intersect(clip), HistoryAction::CopyMessage(index)));
         }
+        let clip = rect.intersect(list);
         if search.as_ref().is_some_and(|(hit, ..)| hit.row == index) {
             frame.rect_clipped(
-                Rect::new(left, rect.y + 4.0, 2.0, HEADER - 8.0),
+                Rect::new(rect.x, rect.y + 4.0, 2.0, HEADER - 8.0),
                 1.0,
                 p.accent,
                 clip,
             );
         }
         for (i, section) in row.sections.iter().enumerate() {
-            let x = left + PAD;
+            let x = rect.x + PAD;
             let top = y + section.y;
             if top > clip.bottom() {
                 break;

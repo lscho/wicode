@@ -35,6 +35,17 @@ impl App {
             self.overlays.tooltip.lsp_dismissed = false;
         }
         let (old_x, old_y) = self.pointer.mouse;
+        // Moving between messages can reveal a different set of actions even
+        // when both pointer positions hit plain text.
+        if self
+            .hits
+            .agent
+            .message_rows
+            .iter()
+            .any(|area| area.contains(old_x, old_y) != area.contains(x, y))
+        {
+            self.request_redraw();
+        }
         // 追溯卡片中的「查看提交」同样如此。
         if let Some(card) = self.hits.blame_card
             && card.open.contains(old_x, old_y) != card.open.contains(x, y)

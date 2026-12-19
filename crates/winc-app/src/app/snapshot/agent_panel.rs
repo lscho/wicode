@@ -7,6 +7,7 @@ use crate::app::agent::{AgentMenuKind, AgentThinking, Message, Role};
 
 mod images;
 mod markdown;
+mod messages;
 mod selection;
 mod waiting;
 

@@ -24,12 +24,49 @@ fn at(app: &App, row: usize, block: usize, needle: &str, after: bool) -> (f32, f
         } = item
             && (span.start..=span.start + span.advances.len()).contains(&offset)
         {
-            let left =
-                column(list).0 + PAD + x + span.advances[..offset - span.start].iter().sum::<f32>();
+            let left = column(list).0
+                + chat.layout.rows[&row].inset
+                + PAD
+                + x
+                + span.advances[..offset - span.start].iter().sum::<f32>();
             return (left, origin + baseline - font.size * 0.35);
         }
     }
     panic!("Missing text hit for {needle}");
+}
+
+#[test]
+fn dragging_from_a_right_aligned_prompt_to_a_left_aligned_reply_preserves_the_selection() {
+    let mut app = blank_app(true);
+    app.toggle_agent();
+    app.terminal.width = 330.0;
+    app.relayout();
+    app.agent.chat.messages = vec![
+        Message {
+            role: Role::User,
+            text: "帮我看看入口".into(),
+        },
+        Message {
+            role: Role::Assistant,
+            text: "入口在 `main.rs` 文件中。".into(),
+        },
+    ];
+    for reverse in [false, true] {
+        paint(&mut app);
+        let start = at(&app, 0, 0, "看看", false);
+        let end = at(&app, 1, 0, "main.rs", true);
+        assert!(start.0 > end.0);
+        let (from, to) = if reverse { (end, start) } else { (start, end) };
+        app.on_mouse_move(from.0, from.1);
+        app.on_mouse_down(MouseButton::Left);
+        app.on_mouse_move(to.0, to.1);
+        app.on_mouse_up(MouseButton::Left);
+        assert!(app.run_action(Action::Copy));
+        assert_eq!(
+            app.clipboard_text().as_deref(),
+            Some("看看入口\n入口在 main.rs")
+        );
+    }
 }
 
 #[test]

@@ -330,14 +330,7 @@ fn draw_chat(app: &mut App, frame: &mut Frame<'_>, body: Rect, top_tab: bool) {
         && let Some(at) = keys.hit()
     {
         let (rect, action) = &app.hits.agent.history[at];
-        if matches!(action, HistoryAction::CopyMessage(_)) {
-            icons::copy(
-                frame,
-                (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
-                p.text_muted,
-                *rect,
-            );
-        }
+        history::message_icon(frame, action, *rect, p.text_muted, *rect);
         focus_outline(frame, *rect, body, p);
     }
     accessibility::capture(app, body, top_tab);

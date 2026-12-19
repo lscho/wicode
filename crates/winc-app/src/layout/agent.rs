@@ -81,6 +81,8 @@ pub(crate) struct Code {
 pub(crate) struct Row {
     pub(crate) key: u64,
     pub(crate) height: f32,
+    /// Horizontal offset from the history column to the message body.
+    pub(crate) inset: f32,
     pub(crate) sections: Vec<Section>,
     pub(crate) loading_body: bool,
     /// A failed image uses alternative text, a loading image has zero dimensions.

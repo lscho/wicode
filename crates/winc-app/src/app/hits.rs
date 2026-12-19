@@ -81,6 +81,7 @@ pub(crate) struct AgentHits {
     pub(crate) list: Rect,
     pub(crate) waiting: Option<Rect>,
     pub(crate) history: Vec<(Rect, crate::layout::agent::HistoryAction)>,
+    pub(crate) message_rows: Vec<Rect>,
     pub(crate) tables: Vec<crate::layout::agent::TableBar>,
     pub(crate) send: Rect,
     pub(crate) pickers: Vec<(Rect, crate::app::agent::AgentMenuKind)>,
@@ -100,6 +101,7 @@ impl AgentHits {
         self.list = Rect::default();
         self.waiting = None;
         self.history.clear();
+        self.message_rows.clear();
         self.tables.clear();
         self.menu_scroll_max = 0;
         self.send = Rect::default();

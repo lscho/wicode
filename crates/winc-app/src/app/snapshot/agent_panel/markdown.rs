@@ -456,6 +456,12 @@ fn markdown_wide_table_scrolls_by_wheel_and_drag_and_reveals_the_matching_cell()
     let focused = app.agent.chat.layout.keyboard.hit().unwrap();
     assert!(matches!(
         app.hits.agent.history[focused].1,
+        HistoryAction::CopyMessage(0)
+    ));
+    assert!(app.agent.chat.layout.keyboard.step(true));
+    let focused = app.agent.chat.layout.keyboard.hit().unwrap();
+    assert!(matches!(
+        app.hits.agent.history[focused].1,
         HistoryAction::TableScroll(_)
     ));
     app.on_key_agent_history(&Key::Named(NamedKey::ArrowRight));

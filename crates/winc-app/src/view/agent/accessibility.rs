@@ -282,6 +282,7 @@ fn transcript(
             ),
         );
         frame.add(parent, id, frame.node(Role::Group, area, role), None);
+        let content = Rect::new(x + row.inset, y, width - row.inset, row.height).intersect(list);
         let mut controls = hits
             .remove(&Some(i))
             .unwrap_or_default()
@@ -289,7 +290,7 @@ fn transcript(
             .peekable();
         for (block, section) in row.sections.iter().enumerate() {
             let section_top = y + section.y;
-            let Some((text, bounds)) = visible_text(section, section_top, area) else {
+            let Some((text, bounds)) = visible_text(section, section_top, content) else {
                 continue;
             };
             while controls
