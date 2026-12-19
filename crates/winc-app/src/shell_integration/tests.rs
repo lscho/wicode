@@ -74,7 +74,7 @@ impl Registry for Fake {
 fn menu() -> Menu<'static> {
     let (file, folder) = menu_labels(Locale::ZhCn);
     Menu {
-        exe: Path::new(r"C:\Program Files\Winc\winc.exe"),
+        exe: Path::new(r"C:\Program Files\WiCode\wicode.exe"),
         file,
         folder,
     }
@@ -110,6 +110,7 @@ fn listing_the_file_types_keeps_other_programs_entries() {
     registry.0.entry((false, CHOICES.to_owned())).or_default();
     let json = r"Software\Classes\.JSON\OpenWithProgids";
     registry.set_text(json, "other.json", "");
+    registry.set_text(json, "winc.JSON", "original");
     assert!(!types_on(&registry));
 
     set_types(&mut registry, true);
@@ -120,11 +121,12 @@ fn listing_the_file_types_keeps_other_programs_entries() {
     }
     assert_eq!(registry.value(CHOICES, "FileTypes"), Some("1"));
 
-    // 去掉：只删 Winc 的那一项，别的程序的留着；空了的项一并去掉。
+    // 去掉：只删 WiCode 的那一项，别的程序的留着；空了的项一并去掉。
     set_types(&mut registry, false);
     assert!(!types_on(&registry));
     assert_eq!(registry.value(json, "other.json"), Some(""));
-    assert_eq!(registry.value(json, "winc.JSON"), None);
+    assert_eq!(registry.value(json, "wicode.JSON"), None);
+    assert_eq!(registry.value(json, "winc.JSON"), Some("original"));
     assert!(!registry.has_key(false, r"Software\Classes\.MD\OpenWithProgids"));
     assert!(!registry.has_key(false, r"Software\Classes\.MD"));
     // 记为关：安装程序默认会列入，升级时据此保持关着。

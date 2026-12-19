@@ -1,0 +1,14 @@
+# Nemo action, installed to /usr/share/nemo/actions. Text files only, as in wicode-open-file.desktop.
+[Nemo Action]
+Name=Open with WiCode
+Name[zh_CN]=通过 WiCode 打开
+Name[zh_TW]=透過 WiCode 開啟
+Name[zh_HK]=透過 WiCode 開啟
+Comment=Open the selected files in WiCode
+Comment[zh_CN]=在 WiCode 中打开所选文件
+Comment[zh_TW]=在 WiCode 中開啟所選檔案
+Comment[zh_HK]=在 WiCode 中開啟所選檔案
+Exec=wicode %F
+Icon-Name=wicode
+Selection=notnone
+Mimetypes=text/plain;

@@ -14,24 +14,24 @@ workdir="$(mktemp -d)"
 trap 'rm -rf -- "$workdir"' EXIT
 files="$workdir/files"
 mkdir -p "$files"
-install -m755 "$release_dir/wicode" "$files/winc"
-install -m755 "$release_dir/winc-pty" -t "$files"
-install -m644 release/linux/winc.desktop release/linux/winc-url-handler.desktop release/linux/winc.xml \
-  crates/winc-app/assets/file-icons/project.svg "$release_dir/bundle/icons/winc.png" LICENSE NOTICE \
+install -m755 "$release_dir/wicode" "$files/wicode"
+install -m755 "$release_dir/wicode-pty" -t "$files"
+install -m644 release/linux/wicode.desktop release/linux/wicode-url-handler.desktop release/linux/wicode.xml \
+  crates/winc-app/assets/file-icons/project.svg "$release_dir/bundle/icons/wicode.png" LICENSE NOTICE \
   -t "$files"
 install -m644 release/linux/file-manager/* -t "$files"
-install -m644 release/linux/rpm/winc.spec -t "$workdir"
+install -m644 release/linux/rpm/wicode.spec -t "$workdir"
 
 # Fedora's base image has no rpmbuild; it is installed in a throwaway container that only packages
 # the files above. The build tree stays in the container; only the RPM is handed back, owned by the
 # runner's user.
 image=fedora:42
-package="Winc-$version-$platform.rpm"
+package="WiCode-$version-$platform.rpm"
 docker run --rm --volume "$workdir:/work" "$image" bash -euc '
   dnf -y -q install rpm-build >/dev/null
   rpmbuild -bb --define "_topdir /tmp/rpmbuild" --define "winc_version $1" \
-    --define "winc_files /work/files" /work/winc.spec
-  built=(/tmp/rpmbuild/RPMS/"$4"/winc-*.rpm)
+    --define "winc_files /work/files" /work/wicode.spec
+  built=(/tmp/rpmbuild/RPMS/"$4"/wicode-*.rpm)
   ((${#built[@]} == 1)) || { echo "expected one RPM, found ${#built[@]}" >&2; exit 1; }
   cp "${built[0]}" "/work/$3"
   chown "$2" "/work/$3"
@@ -40,15 +40,15 @@ docker run --rm --volume "$workdir:/work" "$image" bash -euc '
 for system in "$image" almalinux:8; do
   docker run --rm --volume "$workdir:/work:ro" "$system" bash -euc '
     dnf -y -q install "/work/$1" >/dev/null
-    test "$(rpm -q --qf "%{VERSION}" winc)" = "$2"
-    test "$(winc --version)" = "wicode $3"
-    test -x /usr/bin/winc-pty
-    test -f /usr/share/kio/servicemenus/winc-open-folder.desktop
-    grep -qx "MimeType=x-scheme-handler/winc;" /usr/share/applications/winc-url-handler.desktop
-    test -f /usr/share/mime/packages/winc.xml
-    test -f /usr/share/icons/hicolor/scalable/mimetypes/application-x-winc-project.svg
-    test -f /usr/share/nemo/actions/winc-open-current-folder.nemo_action
-    test -f /usr/share/licenses/winc/LICENSE
+    test "$(rpm -q --qf "%{VERSION}" wicode)" = "$2"
+    test "$(wicode --version)" = "wicode $3"
+    test -x /usr/bin/wicode-pty
+    test -f /usr/share/kio/servicemenus/wicode-open-folder.desktop
+    grep -qx "MimeType=x-scheme-handler/wicode;" /usr/share/applications/wicode-url-handler.desktop
+    test -f /usr/share/mime/packages/wicode.xml
+    test -f /usr/share/icons/hicolor/scalable/mimetypes/application-x-wicode-project.svg
+    test -f /usr/share/nemo/actions/wicode-open-current-folder.nemo_action
+    test -f /usr/share/licenses/wicode/LICENSE
   ' bash "$package" "$rpm_version" "$version"
 done
 

@@ -78,18 +78,16 @@ fn info_plist_declares_the_types_wicode_opens() {
             "{kind}"
         );
     }
-    // 通用扩展名与上游安装列表保持一致，项目文件只注册 WiCode 自己的扩展名。
+    // macOS 与 Windows 安装包使用相同的扩展名，项目文件只注册 WiCode 自己的扩展名。
     assert!(TEXT_EXTENSIONS.contains(&"wicode-project"));
     assert!(!TEXT_EXTENSIONS.contains(&"winc-project"));
-    let mut listed: Vec<String> = (TEXT_EXTENSIONS.iter())
-        .filter(|&&kind| kind != "wicode-project")
+    let mut listed: Vec<String> = TEXT_EXTENSIONS
+        .iter()
         .map(|kind| kind.to_uppercase())
         .collect();
     listed.extend(["EPUB".to_owned(), "PDF".to_owned()]);
     listed.sort();
-    let mut common = crate::file_types::nsis_types();
-    common.retain(|kind| kind != "WINC-PROJECT");
-    assert_eq!(listed, common);
+    assert_eq!(listed, crate::file_types::nsis_types());
     for kind in TEXT_EXTENSIONS {
         assert!(
             types.contains(&format!("\t<string>{kind}</string>")),

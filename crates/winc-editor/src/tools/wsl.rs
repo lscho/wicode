@@ -363,14 +363,14 @@ pub(crate) fn find_programs(
         .flatten()
 }
 
-/// 返回发行版内的监视程序 `winc-watch` 的路径（在主程序旁边）；不存在时返回 `None`。
+/// 返回发行版内的监视程序 `wicode-watch` 的路径（在主程序旁边）；不存在时返回 `None`。
 ///
-/// 环境变量 `WINC_WATCH` 可以指定其他路径，用于开发时运行。
+/// 环境变量 `WICODE_WATCH` 可以指定其他路径，用于开发时运行。
 pub(crate) fn watch_helper() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("WINC_WATCH") {
+    if let Some(path) = std::env::var_os("WICODE_WATCH") {
         return Some(path.into());
     }
-    let path = std::env::current_exe().ok()?.parent()?.join("winc-watch");
+    let path = std::env::current_exe().ok()?.parent()?.join("wicode-watch");
     path.exists().then_some(path)
 }
 

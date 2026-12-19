@@ -1,0 +1,14 @@
+# Nemo action, installed to /usr/share/nemo/actions. Applies to selected folders.
+[Nemo Action]
+Name=Open in WiCode
+Name[zh_CN]=在 WiCode 中打开
+Name[zh_TW]=在 WiCode 中開啟
+Name[zh_HK]=在 WiCode 中開啟
+Comment=Open the selected folders in WiCode
+Comment[zh_CN]=在 WiCode 中打开所选文件夹
+Comment[zh_TW]=在 WiCode 中開啟所選資料夾
+Comment[zh_HK]=在 WiCode 中開啟所選資料夾
+Exec=wicode %F
+Icon-Name=wicode
+Selection=notnone
+Extensions=dir;

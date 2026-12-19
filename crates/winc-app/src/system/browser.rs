@@ -19,7 +19,7 @@ pub(super) fn open(path: &Path) -> io::Result<()> {
     if let Some(id) = browser
         .as_deref()
         .filter(|id| id.ends_with(".desktop") && !id.contains(['/', '\n', '\r', '\0']))
-        .filter(|id| !is_winc(id))
+        .filter(|id| !is_wicode(id))
         && launch(id, &path)
     {
         return Ok(());
@@ -31,7 +31,7 @@ pub(super) fn open(path: &Path) -> io::Result<()> {
             .arg(&path),
     )
     .and_then(|mime| mime_default(&mime));
-    if fallback.as_deref().is_some_and(is_winc) {
+    if fallback.as_deref().is_some_and(is_wicode) {
         return Err(super::no_browser());
     }
     super::open_with_default_app(&path)
@@ -47,8 +47,8 @@ fn output(command: &mut Command) -> Option<String> {
     (output.status.success() && !text.is_empty()).then(|| text.to_owned())
 }
 
-fn is_winc(id: &str) -> bool {
-    matches!(id, "winc.desktop" | "winc-url-handler.desktop")
+fn is_wicode(id: &str) -> bool {
+    matches!(id, "wicode.desktop" | "wicode-url-handler.desktop")
 }
 
 fn launch(id: &str, path: &Path) -> bool {

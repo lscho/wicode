@@ -31,16 +31,15 @@ export const releasePlatforms = Object.keys(specifications);
 export function releaseAssets(platform, version) {
   msiVersion(version);
   if (!specifications[platform]) throw new Error(`unsupported release platform: ${platform}`);
-  const product = platform.startsWith("macos-") ? "WiCode" : "Winc";
   const assets = specifications[platform].map(([directory, suffix, role]) => ({
     directory, extension: suffix, update: role === "update", feed: role === "feed",
-    name: role === "feed" ? suffix : `${product}-${version}-${platform}${suffix}`,
+    name: role === "feed" ? suffix : `WiCode-${version}-${platform}${suffix}`,
   }));
   const archMachine = { "linux-x64": "x86_64", "linux-arm64": "aarch64" }[platform];
   if (archMachine && /^\d+\.\d+\.\d+$/.test(version)) {
     assets.push({
       directory: "arch", extension: ".pkg.tar.zst", update: false, feed: false,
-      name: `winc-${version}-1-${archMachine}.pkg.tar.zst`,
+      name: `wicode-${version}-1-${archMachine}.pkg.tar.zst`,
     });
   }
   return assets;
@@ -50,9 +49,10 @@ export function requireFile(file) {
   if (!existsSync(file) || !statSync(file).isFile() || !statSync(file).size) throw new Error(`missing or empty release asset: ${file}`);
 }
 
-function collectReleaseAssets({ platform, version, bundle, out }) {
+export function collectReleaseAssets({ platform, version, bundle, out, packagesOnly = false }) {
   const plan = [];
   for (const spec of releaseAssets(platform, version)) {
+    if (packagesOnly && spec.feed) continue;
     const directory = join(bundle, spec.directory);
     const matches = existsSync(directory) ? readdirSync(directory).filter((name) => spec.feed ? name === spec.name : name.endsWith(spec.extension)) : [];
     if (matches.length !== 1 || matches[0] !== spec.name) throw new Error(`expected one ${spec.name} in ${directory}`);

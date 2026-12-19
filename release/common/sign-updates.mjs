@@ -9,16 +9,17 @@ import { signingKey, signBytes, signFeed, verifyFeed, verificationKey, publicKey
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 // Pin the payload to the release that was signed.
-export function signUpdates({ platform, version, bundle, key }) {
+export function signUpdates({ platform, version, bundle, key, flat = false }) {
   if (process.env.WINC_UPDATE_PUBLIC_KEY && publicKey(key) !== process.env.WINC_UPDATE_PUBLIC_KEY) {
     throw new Error("The update signing key does not match the public key embedded in WiCode");
   }
   const specs = releaseAssets(platform, version);
+  const fileFor = spec => join(bundle, flat ? "" : spec.directory, spec.name);
   const packages = specs.filter((spec) => spec.update);
-  for (const spec of packages) requireFile(join(bundle, spec.directory, spec.name));
+  for (const spec of packages) requireFile(fileFor(spec));
   const items = [];
   for (const spec of packages) {
-    const file = join(bundle, spec.directory, spec.name);
+    const file = fileFor(spec);
     const signature = signBytes(readFileSync(file), key);
     const os = platform.startsWith("macos") ? "macos" : platform.split("-")[0];
     // The value the application compares with its own architecture: Sparkle's name on macOS,
@@ -32,8 +33,8 @@ export function signUpdates({ platform, version, bundle, key }) {
   const feed = signFeed(xml, key);
   if (!verifyFeed(feed, verificationKey(publicKey(key)))) throw new Error("Invalid appcast signature");
   const spec = specs.find((spec) => spec.feed);
-  mkdirSync(join(bundle, spec.directory), { recursive: true });
-  writeFileSync(join(bundle, spec.directory, spec.name), feed);
+  if (!flat) mkdirSync(join(bundle, spec.directory), { recursive: true });
+  writeFileSync(fileFor(spec), feed);
   return feed;
 }
 

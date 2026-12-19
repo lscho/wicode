@@ -1,6 +1,12 @@
-# Release tooling
+# WiCode releases
 
-For a local WiCode macOS build, run `cargo xtask app` or `cargo xtask dmg`. The build uses an ad-hoc signature. The CI release workflow below comes from upstream Winc.
+Push a stable `vX.Y.Z` tag for a commit on `main` to run [WiCode Release](../.github/workflows/wicode-macos.yml). The workflow builds macOS, Windows and Linux on x64 and ARM64. All six builds must pass before publication. Run it manually on `main` with the retry input empty for a rehearsal. See the [release guide](../docs/macos-release.zh-CN.md) for signing, verification and updates.
+
+For a local macOS build, run `cargo xtask app` or `cargo xtask dmg`. The build uses an ad-hoc signature.
+
+## Upstream workflow reference
+
+The following section describes upstream Winc infrastructure. Its repository checks disable automatic main-branch releases here.
 
 Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
 dispatches the Release workflow on that tag, builds six native targets, and assembles one

@@ -1,9 +1,9 @@
-pkgname=winc
-pkgver=${WINC_ARCH_VERSION:?WINC_ARCH_VERSION is required}
+pkgname=wicode
+pkgver=${WICODE_ARCH_VERSION:?WICODE_ARCH_VERSION is required}
 pkgrel=1
 pkgdesc='A lighter, faster desktop code editor'
 arch=('x86_64' 'aarch64')
-url='https://winc.si'
+url='https://github.com/lscho/wicode'
 license=('GPL-3.0-or-later')
 depends=('glibc>=2.28' 'libgcc' 'fontconfig' 'ttf-font' 'libxkbcommon'
          'libxkbcommon-x11' 'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxrandr' 'wayland')
@@ -11,19 +11,19 @@ optdepends=('poppler: PDF preview')
 options=('!strip' '!debug')
 
 package() {
-  install -Dm755 "$startdir/winc" "$pkgdir/usr/bin/winc"
-  install -Dm755 "$startdir/winc-pty" "$pkgdir/usr/bin/winc-pty"
-  install -Dm644 "$startdir/winc.desktop" "$pkgdir/usr/share/applications/winc.desktop"
-  # Opens winc:// links; hidden from application menus.
-  install -Dm644 "$startdir/winc-url-handler.desktop" "$pkgdir/usr/share/applications/winc-url-handler.desktop"
-  install -Dm644 "$startdir/winc.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/winc.png"
-  # The .winc-project type; the shared-mime-info hook updates the database.
-  install -Dm644 "$startdir/winc.xml" "$pkgdir/usr/share/mime/packages/winc.xml"
+  install -Dm755 "$startdir/wicode" "$pkgdir/usr/bin/wicode"
+  install -Dm755 "$startdir/wicode-pty" "$pkgdir/usr/bin/wicode-pty"
+  install -Dm644 "$startdir/wicode.desktop" "$pkgdir/usr/share/applications/wicode.desktop"
+  # Opens wicode:// links; hidden from application menus.
+  install -Dm644 "$startdir/wicode-url-handler.desktop" "$pkgdir/usr/share/applications/wicode-url-handler.desktop"
+  install -Dm644 "$startdir/wicode.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/wicode.png"
+  # The .wicode-project type; the shared-mime-info hook updates the database.
+  install -Dm644 "$startdir/wicode.xml" "$pkgdir/usr/share/mime/packages/wicode.xml"
   install -Dm644 "$startdir/project.svg" \
-    "$pkgdir/usr/share/icons/hicolor/scalable/mimetypes/application-x-winc-project.svg"
+    "$pkgdir/usr/share/icons/hicolor/scalable/mimetypes/application-x-wicode-project.svg"
   # Context menus of the Dolphin and Nemo file managers.
-  install -Dm644 "$startdir/winc-open-file.desktop" "$startdir/winc-open-folder.desktop" \
+  install -Dm644 "$startdir/wicode-open-file.desktop" "$startdir/wicode-open-folder.desktop" \
     -t "$pkgdir/usr/share/kio/servicemenus"
-  install -Dm644 "$startdir"/winc-open-*.nemo_action -t "$pkgdir/usr/share/nemo/actions"
-  install -Dm644 "$startdir/LICENSE" "$startdir/NOTICE" -t "$pkgdir/usr/share/licenses/winc"
+  install -Dm644 "$startdir"/wicode-open-*.nemo_action -t "$pkgdir/usr/share/nemo/actions"
+  install -Dm644 "$startdir/LICENSE" "$startdir/NOTICE" -t "$pkgdir/usr/share/licenses/wicode"
 }

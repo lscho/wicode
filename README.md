@@ -228,7 +228,7 @@ cargo test --workspace --locked
 git push origin main
 ```
 
-Keep the WiCode release number in `VERSION` when merging. Review `PLUGIN_API_VERSION` in `crates/winc-version/src/lib.rs` against the upstream plugin API. A stable `vX.Y.Z` tag on a commit in `main` triggers the [macOS release workflow](.github/workflows/wicode-macos.yml). [Signing and updates](docs/macos-release.zh-CN.md)
+Keep the WiCode release number in `VERSION` when merging. Review `PLUGIN_API_VERSION` in `crates/winc-version/src/lib.rs` against the upstream plugin API. A stable `vX.Y.Z` tag on a commit in `main` triggers the [macOS, Windows and Linux release workflow](.github/workflows/wicode-macos.yml). [Signing and updates](docs/macos-release.zh-CN.md)
 
 ### Build and test
 

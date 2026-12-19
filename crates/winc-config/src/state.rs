@@ -1242,8 +1242,8 @@ fn preferred_color(folder: &Path) -> usize {
 /// 各平台按自己的约定：
 ///
 /// - macOS：`~/Library/Application Support/wicode/state.json`
-/// - Linux：`$XDG_STATE_HOME/winc/state.json`，未设置时为 `~/.local/state/winc/state.json`
-/// - Windows：`%LOCALAPPDATA%\winc\state.json`（不随账户漫游：内容都是本机路径）
+/// - Linux：`$XDG_STATE_HOME/wicode/state.json`，未设置时为 `~/.local/state/wicode/state.json`
+/// - Windows：`%LOCALAPPDATA%\wicode\state.json`（不随账户漫游：内容都是本机路径）
 ///
 /// 便携版放在便携数据目录中（见 [`crate::files::portable_dir`]）。
 pub fn state_path() -> Option<PathBuf> {
@@ -1266,11 +1266,11 @@ pub(crate) fn user_state_dir() -> Option<PathBuf> {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(home)
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join("wicode"))
     } else {
         crate::files::xdg_dir("XDG_STATE_HOME")
             .or_else(|| home().map(|home| home.join(".local").join("state")))
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join("wicode"))
     }
 }
 

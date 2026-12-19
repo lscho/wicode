@@ -1,0 +1,157 @@
+name: WiCode Windows and Linux
+
+on:
+  workflow_call:
+    inputs:
+      retry_tag:
+        type: string
+        default: ""
+    secrets:
+      WINDOWS_CERTIFICATE:
+        required: false
+      WINDOWS_CERTIFICATE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  WICODE_RETRY_TAG: ${{ inputs.retry_tag }}
+  WICODE_PUBLISH: ${{ github.ref_type == 'tag' || inputs.retry_tag != '' }}
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    if: github.repository == 'lscho/wicode'
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: windows-x64, runner: windows-2022, target: x86_64-pc-windows-msvc, watcher: x86_64-unknown-linux-musl}
+          - {platform: windows-arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, watcher: aarch64-unknown-linux-musl}
+          - {platform: linux-x64, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu}
+          - {platform: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu}
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      RELEASE: target/${{ matrix.target }}/release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source and derive the version from the tag
+        run: |
+          node release/common/wicode.mjs prepare
+          rustup target add "$TARGET"
+          rustc --version
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev desktop-file-utils squashfs-tools patchelf
+      - name: Compile on the supported glibc baseline
+        if: runner.os == 'Linux'
+        run: |
+          bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          bash release/linux/baseline.sh cargo xtask icons "$RELEASE/bundle/icons"
+          mv "$RELEASE/winc-pty" "$RELEASE/wicode-pty"
+          mv "$RELEASE/bundle/icons/winc.png" "$RELEASE/bundle/icons/wicode.png"
+          bash release/linux/verify-baseline.sh "$RELEASE/wicode" "$RELEASE/wicode-pty"
+      - name: Fetch pinned AppImage tools
+        if: runner.os == 'Linux'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release/linux/download-tools.mjs
+      - name: Build and check Debian and AppImage packages
+        if: runner.os == 'Linux'
+        run: |
+          bash release/linux/package.sh "$TARGET"
+          bash release/linux/verify.sh "$TARGET"
+      - name: Build and install the RPM on Fedora and AlmaLinux
+        if: runner.os == 'Linux'
+        run: bash release/linux/rpm/package.sh "$TARGET"
+      - name: Build and install the Arch package
+        if: runner.os == 'Linux'
+        run: bash release/linux/arch/package.sh "$TARGET"
+
+      - name: Compile Windows binaries and WSL watcher
+        if: runner.os == 'Windows'
+        env:
+          WATCH_TARGET: ${{ matrix.watcher }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          cargo xtask icons "$RELEASE/bundle/icons"
+          mv "$RELEASE/winc-pty.exe" "$RELEASE/wicode-pty.exe"
+          mv "$RELEASE/bundle/icons/winc.ico" "$RELEASE/bundle/icons/wicode.ico"
+          rustup target add "$WATCH_TARGET"
+          cargo build --release --locked --target "$WATCH_TARGET" -p winc-watch
+      - name: Fetch the pinned console host and install NSIS and WiX
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./release/windows/conpty.ps1 -Destination $env:RELEASE -Target $env:TARGET
+          choco install nsis --version=3.11 --allow-downgrade --yes --no-progress
+          if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          choco install wixtoolset --version=3.14.1 --allow-downgrade --yes --no-progress
+          if ($LASTEXITCODE) { throw 'WiX installation failed' }
+      - name: Import optional Windows signing certificate
+        if: runner.os == 'Windows' && env.WICODE_PUBLISH == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (!$env:WINDOWS_CERTIFICATE -and !$env:WINDOWS_CERTIFICATE_PASSWORD) {
+            Write-Warning 'No Windows PFX configured. These packages will have no Authenticode signature.'
+            return
+          }
+          if (!$env:WINDOWS_CERTIFICATE -or !$env:WINDOWS_CERTIFICATE_PASSWORD) { throw 'Incomplete PFX settings' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $secure = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+            if (!$cert.HasPrivateKey -or $cert.Thumbprint -notmatch '^[0-9A-F]{40}$') { throw 'Invalid signing certificate' }
+            "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          } finally { Remove-Item -LiteralPath $pfx -ErrorAction SilentlyContinue }
+      - name: Build NSIS, MSI and portable ZIP and check signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./release/windows/sign.ps1 -Target $env:TARGET
+          ./release/windows/package.ps1 -Phase installers -Target $env:TARGET
+          ./release/windows/package.ps1 -Phase portable -Target $env:TARGET
+          if ($env:WINDOWS_CERTIFICATE_THUMBPRINT) {
+            $root = $env:RELEASE
+            foreach ($file in (Get-Item "$root/wicode.exe","$root/wicode-pty.exe","$root/bundle/nsis/*-setup.exe","$root/bundle/msi/*.msi")) {
+              $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+              if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) {
+                throw "Invalid signature on $($file.Name)"
+              }
+            }
+          }
+      - name: Test Windows installation, upgrade and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./release/windows/verify.ps1 -Target $env:TARGET
+
+      - name: Stage verified files and exercise update signing in rehearsals
+        run: node release/common/wicode.mjs stage-native "$PLATFORM" "$RELEASE/bundle" "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.WICODE_PUBLISH == 'true'
+        with:
+          name: wicode-${{ matrix.platform }}
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true

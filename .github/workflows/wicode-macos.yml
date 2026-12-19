@@ -1,4 +1,4 @@
-name: WiCode macOS
+name: WiCode Release
 
 on:
   push:
@@ -10,6 +10,10 @@ on:
         description: Retry an existing tag after a packaging-only fix on main (leave blank for rehearsal)
         type: string
         default: ""
+      native_only:
+        description: Rehearse Windows and Linux only, without publishing
+        type: boolean
+        default: false
       check_signing:
         description: Check Developer ID signing and notarization access on main without building
         type: boolean
@@ -23,7 +27,7 @@ env:
   WICODE_PUBLISH: ${{ github.ref_type == 'tag' || inputs.retry_tag != '' }}
 
 concurrency:
-  group: wicode-macos-${{ inputs.retry_tag || github.ref_name }}
+  group: wicode-release-${{ inputs.retry_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -48,9 +52,18 @@ jobs:
           bash release/macos/check-apple.sh
           bash release/macos/package.sh check-apple aarch64-apple-darwin
 
-  build:
+  native:
     if: github.repository == 'lscho/wicode' && !github.event.deleted && !inputs.check_signing
-    name: Package ${{ matrix.arch }}
+    uses: ./.github/workflows/wicode-native.yml
+    with:
+      retry_tag: ${{ inputs.retry_tag || '' }}
+    secrets:
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+
+  build:
+    if: github.repository == 'lscho/wicode' && !github.event.deleted && !inputs.check_signing && (!inputs.native_only || inputs.retry_tag != '')
+    name: macOS ${{ matrix.arch }}
     runs-on: macos-26
     timeout-minutes: 100
     strategy:
@@ -76,8 +89,8 @@ jobs:
           persist-credentials: false
       - name: Check main ancestry and set the build version from the tag
         run: |
-          node release/macos/wicode.mjs prepare
-          node --test release/macos/wicode.test.mjs
+          node release/common/wicode.mjs prepare
+          node --test release/common/wicode.test.mjs
       - name: Validate Apple signing settings
         if: env.WICODE_PUBLISH == 'true'
         env: *apple
@@ -127,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.WICODE_PUBLISH == 'true'
         with:
-          name: wicode-${{ matrix.arch }}
+          name: wicode-macos-${{ matrix.arch }}
           path: ${{ runner.temp }}/assets
           if-no-files-found: error
           compression-level: 0
@@ -135,7 +148,7 @@ jobs:
           overwrite: true
 
   publish:
-    needs: build
+    needs: [build, native]
     if: github.ref_type == 'tag' || inputs.retry_tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -154,7 +167,11 @@ jobs:
           pattern: wicode-*
           path: release-assets
           merge-multiple: true
-      - name: Verify both releases and publish atomically
+      - name: Sign Windows and Linux update feeds in the clean publishing job
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WICODE_UPDATE_PRIVATE_KEY }}
+        run: node release/common/wicode.mjs sign-native release-assets
+      - name: Verify all six builds and publish one release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node release/macos/wicode.mjs publish release-assets
+        run: node release/common/wicode.mjs publish release-assets

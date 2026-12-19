@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=WiCode
+Comment=Open wicode:// links in WiCode
+Exec=wicode %u
+Icon=wicode
+Type=Application
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/wicode;

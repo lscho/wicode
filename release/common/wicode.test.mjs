@@ -5,11 +5,12 @@ import { mkdirSync, mkdtempSync, copyFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { releaseAssets } from "../common/collect-assets.mjs";
-import { channelBase } from "../common/config.mjs";
-import { signUpdates } from "../common/sign-updates.mjs";
-import { publicKey, signingKey, verificationKey } from "../common/update-signing.mjs";
-import { newer, notes, retrySource, verifyAssets, versionForTag } from "./wicode.mjs";
+import { collectReleaseAssets, releaseAssets, releasePlatforms } from "./collect-assets.mjs";
+import { channelBase } from "./config.mjs";
+import { signUpdates } from "./sign-updates.mjs";
+import { publicKey, signingKey, verificationKey } from "./update-signing.mjs";
+import { nativePlatforms, signNative, verifyAssets } from "./verify-assets.mjs";
+import { newer, notes, retrySource, versionForTag } from "./wicode.mjs";
 
 test("stable tag decides the software and asset versions", () => {
   assert.equal(versionForTag("v0.0.1"), "0.0.1");
@@ -26,7 +27,7 @@ test("stable tag decides the software and asset versions", () => {
   }
 });
 
-test("each architecture needs its own signed feed and matching DMG", t => {
+test("all six builds require the correct signed feed, installers and other packages", t => {
   const dir = mkdtempSync(join(tmpdir(), "wicode-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const assets = join(dir, "assets");
@@ -48,7 +49,30 @@ test("each architecture needs its own signed feed and matching DMG", t => {
     assert.ok(!xml.includes("winc.si"));
     for (const file of [dmg, feed]) copyFileSync(join(dir, file.directory, file.name), join(assets, file.name));
   }
-  assert.equal(verifyAssets(assets, version, verifier).length, 4);
+  assert.throws(() => verifyAssets(assets, version, verifier)); // Missing Windows and Linux.
+  assert.equal(releasePlatforms.length, 6);
+  for (const platform of nativePlatforms) {
+    const bundle = join(dir, platform);
+    for (const spec of releaseAssets(platform, version)) {
+      if (spec.feed) continue;
+      assert.match(spec.name, /^(WiCode|wicode)-0[.]0[.]1-/);
+      mkdirSync(join(bundle, spec.directory), { recursive: true });
+      writeFileSync(join(bundle, spec.directory, spec.name), spec.name);
+    }
+    collectReleaseAssets({ platform, version, bundle, out: assets, packagesOnly: true });
+  }
+  signNative(assets, version, key);
+  assert.equal(verifyAssets(assets, version, verifier).length, 22);
+  for (const file of ["WiCode-0.0.1-windows-x64.msi", "WiCode-0.0.1-windows-arm64-setup.exe",
+                      "WiCode-0.0.1-linux-arm64.AppImage", "WiCode-0.0.1-linux-x64.AppImage"]) {
+    writeFileSync(join(assets, file), "other");
+    assert.throws(() => verifyAssets(assets, version, verifier), /Invalid update/);
+    writeFileSync(join(assets, file), file);
+  }
+  const unexpected = join(assets, "unexpected.zip");
+  writeFileSync(unexpected, "extra");
+  assert.throws(() => verifyAssets(assets, version, verifier), /Unexpected release/);
+  rmSync(unexpected);
   const other = signingKey({ WINC_UPDATE_PRIVATE_KEY: randomBytes(32).toString("base64") });
   assert.throws(() => verifyAssets(assets, version, verificationKey(publicKey(other))));
   assert.throws(() => signUpdates({ platform: "macos-arm64", version, bundle: dir, key: other }));
@@ -61,6 +85,7 @@ test("a packaging retry preserves the tag and rejects changes to code and trust 
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
   git("init", "-q", "-b", "main");
+  mkdirSync(join(cwd, "release/common"), { recursive: true });
   mkdirSync(join(cwd, "release/macos"), { recursive: true });
   const commit = (name, text) => {
     writeFileSync(join(cwd, name), text);
@@ -74,9 +99,9 @@ test("a packaging retry preserves the tag and rejects changes to code and trust 
   assert.equal(retrySource("v0.0.1", "HEAD", git), tagged);
   assert.throws(() => retrySource("v0.0.2", "HEAD", git));
   assert.throws(() => retrySource("v0.0.1^{}", "HEAD", git));
-  commit("release/macos/updates.pub", "different");
+  commit("release/common/updates.pub", "different");
   assert.throws(() => retrySource("v0.0.1", "HEAD", git));
-  git("rm", "release/macos/updates.pub");
+  git("rm", "release/common/updates.pub");
   commit("main.rs", "changed");
   assert.throws(() => retrySource("v0.0.1", "HEAD", git));
 });

@@ -3,13 +3,13 @@
 [Desktop Entry]
 Type=Service
 MimeType=inode/directory;
-Actions=openInWinc;
+Actions=openInWiCode;
 X-KDE-Priority=TopLevel
 
-[Desktop Action openInWinc]
-Name=Open in Winc
-Name[zh_CN]=在 Winc 中打开
-Name[zh_TW]=在 Winc 中開啟
-Name[zh_HK]=在 Winc 中開啟
-Icon=winc
-Exec=winc %F
+[Desktop Action openInWiCode]
+Name=Open in WiCode
+Name[zh_CN]=在 WiCode 中打开
+Name[zh_TW]=在 WiCode 中開啟
+Name[zh_HK]=在 WiCode 中開啟
+Icon=wicode
+Exec=wicode %F

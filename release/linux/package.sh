@@ -11,41 +11,41 @@ deb_version="${version//-/~}"
 release="$root/target/$target/release"
 bundle="$release/bundle"
 tools="$root/target/release-tools"
-stem="Winc-$version-$platform"
+stem="WiCode-$version-$platform"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
-appdir="$workdir/winc.AppDir"
+appdir="$workdir/wicode.AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
-install -m755 "$release/wicode" "$appdir/usr/bin/winc"
-install -m755 "$release/winc-pty" "$appdir/usr/bin/"
-install -m644 "$bundle/icons/winc.png" "$appdir/usr/share/icons/hicolor/256x256/apps/winc.png"
-install -m644 release/linux/winc.desktop "$appdir/usr/share/applications/winc.desktop"
-desktop-file-validate "$appdir/usr/share/applications/winc.desktop"
+install -m755 "$release/wicode" "$appdir/usr/bin/wicode"
+install -m755 "$release/wicode-pty" "$appdir/usr/bin/"
+install -m644 "$bundle/icons/wicode.png" "$appdir/usr/share/icons/hicolor/256x256/apps/wicode.png"
+install -m644 release/linux/wicode.desktop "$appdir/usr/share/applications/wicode.desktop"
+desktop-file-validate "$appdir/usr/share/applications/wicode.desktop"
 
 # Keep the deb independent of AppImage's patched RPATHs and bundled libraries.
 deb="$workdir/deb"
-mkdir -p "$deb/DEBIAN" "$deb/usr/share/doc/winc" "$bundle/deb" "$bundle/appimage"
+mkdir -p "$deb/DEBIAN" "$deb/usr/share/doc/wicode" "$bundle/deb" "$bundle/appimage"
 cp -a "$appdir/usr" "$deb/"
-# File manager context menus and the winc:// link handler belong to the installed package only: the
+# File manager context menus and the wicode:// link handler belong to the installed package only: the
 # AppImage installs nothing.
-install -m644 release/linux/winc-url-handler.desktop "$deb/usr/share/applications/"
-# The .winc-project type; the shared-mime-info trigger updates the database.
-install -Dm644 release/linux/winc.xml "$deb/usr/share/mime/packages/winc.xml"
+install -m644 release/linux/wicode-url-handler.desktop "$deb/usr/share/applications/"
+# The .wicode-project type; the shared-mime-info trigger updates the database.
+install -Dm644 release/linux/wicode.xml "$deb/usr/share/mime/packages/wicode.xml"
 install -Dm644 crates/winc-app/assets/file-icons/project.svg \
-  "$deb/usr/share/icons/hicolor/scalable/mimetypes/application-x-winc-project.svg"
-desktop-file-validate "$deb/usr/share/applications/winc-url-handler.desktop"
-install -Dm644 release/linux/file-manager/winc-open-file.desktop release/linux/file-manager/winc-open-folder.desktop \
+  "$deb/usr/share/icons/hicolor/scalable/mimetypes/application-x-wicode-project.svg"
+desktop-file-validate "$deb/usr/share/applications/wicode-url-handler.desktop"
+install -Dm644 release/linux/file-manager/wicode-open-file.desktop release/linux/file-manager/wicode-open-folder.desktop \
   -t "$deb/usr/share/kio/servicemenus"
 install -Dm644 release/linux/file-manager/*.nemo_action -t "$deb/usr/share/nemo/actions"
-install -m644 LICENSE NOTICE "$deb/usr/share/doc/winc/"
+install -m644 LICENSE NOTICE "$deb/usr/share/doc/wicode/"
 cat > "$deb/DEBIAN/control" <<EOF
-Package: winc
+Package: wicode
 Version: $deb_version
 Section: editors
 Priority: optional
 Architecture: $deb_arch
-Maintainer: DEEIX-AI <41963680+Noxiven@users.noreply.github.com>
-Homepage: https://winc.si
+Maintainer: lscho <lscho@users.noreply.github.com>
+Homepage: https://github.com/lscho/wicode
 Depends: libc6 (>= $GLIBC_FLOOR), libgcc-s1, fontconfig, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0
 Recommends: fonts-dejavu-core, poppler-utils
 Description: A lighter, faster desktop code editor
@@ -54,9 +54,9 @@ EOF
 dpkg-deb --root-owner-group --build "$deb" "$bundle/deb/$stem.deb"
 
 APPIMAGE_EXTRACT_AND_RUN=1 "$tools/linuxdeploy.AppImage" --appimage-extract-and-run \
-  --appdir "$appdir" --executable "$appdir/usr/bin/winc" --executable "$appdir/usr/bin/winc-pty" \
-  --desktop-file "$appdir/usr/share/applications/winc.desktop" \
-  --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/winc.png" \
+  --appdir "$appdir" --executable "$appdir/usr/bin/wicode" --executable "$appdir/usr/bin/wicode-pty" \
+  --desktop-file "$appdir/usr/share/applications/wicode.desktop" \
+  --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/wicode.png" \
   --exclude-library 'libwayland-*' 2>&1 | tee "${LINUXDEPLOY_DEBUG_LOG:-$workdir/linuxdeploy.log}"
 rm -f "$appdir/AppRun"
 install -m755 release/linux/AppRun "$appdir/AppRun"

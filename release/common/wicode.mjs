@@ -1,17 +1,18 @@
 // Tag preparation and final release checks. Only publishing needs write access.
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes, verify } from "node:crypto";
-import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { channelBase, downloadBase, releases } from "../common/config.mjs";
-import { releaseAssets } from "../common/collect-assets.mjs";
-import { currentReleaseSource } from "../common/source.mjs";
-import { publicKey, signingKey, verificationKey, verifyFeed } from "../common/update-signing.mjs";
-import { root, workspaceVersion } from "../common/version.mjs";
+import { channelBase, msiVersion, releases } from "./config.mjs";
+import { collectReleaseAssets, releaseAssets } from "./collect-assets.mjs";
+import { currentReleaseSource } from "./source.mjs";
+import { publicKey, signingKey, verificationKey } from "./update-signing.mjs";
+import { nativePlatforms, signNative, verifyAssets } from "./verify-assets.mjs";
+import { root, workspaceVersion } from "./version.mjs";
 
 const repository = "lscho/wicode";
-const keyFile = join(root, "release/macos/updates.pub");
+const keyFile = join(root, "release/common/updates.pub");
 const read = file => readFileSync(file, "utf8").trim();
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 
@@ -40,11 +41,17 @@ export function retrySource(tag, head, git = (...args) => run("git", ...args)) {
   git("merge-base", "--is-ancestor", commit, head);
   git("diff", "--quiet", commit, head, "--", ".",
     ":(exclude).github/workflows/wicode-macos.yml",
+    ":(exclude).github/workflows/wicode-native.yml",
+    ":(exclude)release/common/verify-assets.mjs",
+    ":(exclude)release/common/collect-assets.mjs",
+    ":(exclude)release/common/sign-updates.mjs",
+    ":(exclude)release/linux",
+    ":(exclude)release/windows",
     ":(exclude)docs/macos-release.zh-CN.md",
     ":(exclude)release/macos/package.sh",
     ":(exclude)release/macos/check-apple.sh",
-    ":(exclude)release/macos/wicode.mjs",
-    ":(exclude)release/macos/wicode.test.mjs");
+    ":(exclude)release/common/wicode.mjs",
+    ":(exclude)release/common/wicode.test.mjs");
   return commit;
 }
 
@@ -77,6 +84,10 @@ function prepare() {
     key = publicKey(signingKey({ WINC_UPDATE_PRIVATE_KEY: seed }));
   }
   verificationKey(key);
+  if (process.platform === "win32") {
+    writeFileSync(join(process.env.RUNNER_TEMP, "build-config.json"),
+      JSON.stringify({ version, msiVersion: msiVersion(version) }));
+  }
   appendFileSync(process.env.GITHUB_ENV, [
     "VERSION=" + version, "WINC_UPDATE_CHANNELS=stable=" + channelBase(),
     "WINC_UPDATE_PUBLIC_KEY=" + key, "",
@@ -84,29 +95,30 @@ function prepare() {
   console.log("WiCode " + version + (releaseTag ? " release" : " rehearsal"));
 }
 
-export function verifyAssets(directory, version, key) {
-  const files = [];
-  for (const platform of ["macos-arm64", "macos-x64"]) {
-    const [dmg, feed] = releaseAssets(platform, version);
-    const xml = readFileSync(join(directory, feed.name), "utf8");
-    const bytes = readFileSync(join(directory, dmg.name));
-    const signature = xml.match(/sparkle:edSignature="([^"]+)"/)?.[1];
-    const arch = platform === "macos-arm64" ? "arm64" : "x86_64";
-    if (!verifyFeed(xml, key) || !signature || !bytes.length ||
-        !verify(null, bytes, key, Buffer.from(signature, "base64")) ||
-        !xml.includes('url="' + downloadBase(version) + "/" + dmg.name + '"') ||
-        !xml.includes('arch="' + arch + '"') || !xml.includes('length="' + bytes.length + '"') ||
-        !xml.includes("<sparkle:version>" + version + "</sparkle:version>")) {
-      throw new Error("Invalid installer or appcast for " + platform);
-    }
-    files.push(dmg.name, feed.name);
+// Native builders never receive the production Ed25519 private key. Rehearsals
+// exercise the same feed generator and verifier with a per-runner temporary key.
+function stageNative(platform, bundle, out) {
+  if (!nativePlatforms.includes(platform)) throw new Error("Unexpected build target");
+  const { version, releaseTag } = source();
+  collectReleaseAssets({ platform, version, bundle, out, packagesOnly: true });
+  if (!releaseTag) {
+    const key = signingKey({ WINC_UPDATE_PRIVATE_KEY: read(join(process.env.RUNNER_TEMP, "test-update-key")) });
+    signNative(out, version, key, [platform]);
+    const names = verifyAssets(out, version, verificationKey(publicKey(key)), [platform]);
+    console.log("Verified " + names.join(", "));
   }
-  if (readdirSync(directory).some(name => !files.includes(name))) throw new Error("Unexpected release files");
-  return files;
+}
+
+function signNativeRelease(directory) {
+  const { version, releaseTag } = source();
+  if (!releaseTag) throw new Error("Signing requires a release tag");
+  const key = signingKey();
+  if (publicKey(key) !== read(keyFile)) throw new Error("Incorrect WiCode signing key");
+  signNative(directory, version, key);
 }
 
 export function notes(version, locale, date) {
-  const history = read(join(root, "release/macos/notes-" + locale + ".md"));
+  const history = read(join(root, "release/common/notes-" + locale + ".md"));
   if (history.startsWith("## " + version + " ")) return history + "\n";
   return "## " + version + " · " + date + "\n\n[WiCode " + version + "](" +
     releases + "/tag/v" + version + ")\n\n" + history + "\n";
@@ -136,7 +148,7 @@ function publish(directory) {
     throw new Error("Refusing to overwrite a published release or downgrade the update channel");
   }
   const title = "WiCode " + releaseTag;
-  const body = "macOS · Apple Silicon (arm64) / Intel (x64)\n\n" +
+  const body = "macOS · Windows · Linux | ARM64 / x64\n\n" +
     notes(version, "zh-cn", date).split("\n## ")[0] + "\n\n" + notes(version, "en", date).split("\n## ")[0];
   if (!existing) {
     gh("release", "create", releaseTag, "-R", repository, "--verify-tag", "--draft", "--title", title, "--notes", body);
@@ -156,6 +168,8 @@ function publish(directory) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === "prepare") prepare();
+  else if (process.argv[2] === "stage-native") stageNative(...process.argv.slice(3));
+  else if (process.argv[2] === "sign-native") signNativeRelease(process.argv[3]);
   else if (process.argv[2] === "publish") publish(process.argv[3]);
-  else throw new Error("Expected prepare or publish");
+  else throw new Error("Unknown release action");
 }

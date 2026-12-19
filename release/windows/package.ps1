@@ -17,39 +17,39 @@ if ($config.version -ne $version) { throw 'build configuration does not match th
 $release = "$root/target/$Target/release"
 $bundle = "$release/bundle"
 $stage = "$bundle/stage"
-$stem = "Winc-$version-$($targetInfo.Platform)"
+$stem = "WiCode-$version-$($targetInfo.Platform)"
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item "$release/wicode.exe" "$stage/winc.exe" -Force -ErrorAction Stop
-foreach ($name in @('winc-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
+Copy-Item "$release/wicode.exe" $stage -Force -ErrorAction Stop
+foreach ($name in @('wicode-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
     if (-not (Test-Path "$release/$name")) { throw "missing $name" }
     Copy-Item "$release/$name" "$stage/$name" -Force
 }
-Copy-Item "$root/LICENSE", "$root/NOTICE", "$bundle/icons/winc.ico" $stage -Force
-# WSL runs bin/winc with sh, which rejects CRLF line endings however the source was checked out.
+Copy-Item "$root/LICENSE", "$root/NOTICE", "$bundle/icons/wicode.ico" $stage -Force
+# WSL runs bin/wicode with sh, which rejects CRLF line endings however the source was checked out.
 New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
-$launcher = [IO.File]::ReadAllText("$PSScriptRoot/winc").Replace("`r`n", "`n")
-[IO.File]::WriteAllText("$stage/bin/winc", $launcher, (New-Object Text.UTF8Encoding $false))
-Copy-Item "$PSScriptRoot/winc.cmd" "$stage/bin/winc.cmd" -Force
+$launcher = [IO.File]::ReadAllText("$PSScriptRoot/wicode").Replace("`r`n", "`n")
+[IO.File]::WriteAllText("$stage/bin/wicode", $launcher, (New-Object Text.UTF8Encoding $false))
+Copy-Item "$PSScriptRoot/wicode.cmd" "$stage/bin/wicode.cmd" -Force
 Copy-Item "$PSScriptRoot/path.ps1" $stage -Force
 # Document icons for the file types, one per group of types (see installer.nsi).
 New-Item -ItemType Directory -Force "$stage/icons" | Out-Null
 Copy-Item "$PSScriptRoot/icons/*.ico" "$stage/icons" -Force
-Copy-Item "$root/target/$($targetInfo.WatchTarget)/release/winc-watch" $stage -Force
+Copy-Item "$root/target/$($targetInfo.WatchTarget)/release/winc-watch" "$stage/wicode-watch" -Force
 if ($Phase -eq 'portable') {
     $portable = "$bundle/portable"
     New-Item -ItemType Directory -Force $portable | Out-Null
-    # A data folder beside winc.exe keeps settings and state out of the user profile; the readme
+    # A data folder beside wicode.exe keeps settings and state out of the user profile; the readme
     # inside also keeps Compress-Archive from dropping the folder as empty.
     New-Item -ItemType Directory -Force "$stage/data" | Out-Null
     Copy-Item "$PSScriptRoot/portable-data-readme.txt" "$stage/data/README.txt" -Force
     # Enumerate the files: installer markers never enter a portable archive.
-    Compress-Archive -Path "$stage/winc.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/winc-watch", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/winc.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
+    Compress-Archive -Path "$stage/wicode.exe", "$stage/wicode-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/wicode-watch", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/wicode.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
     return
 }
 
 New-Item -ItemType Directory -Force "$stage/nsis", "$stage/msi", "$bundle/nsis", "$bundle/msi" | Out-Null
-[IO.File]::WriteAllText("$stage/nsis/winc-installation", "nsis`n")
-[IO.File]::WriteAllText("$stage/msi/winc-installation", "msi`n")
+[IO.File]::WriteAllText("$stage/nsis/wicode-installation", "nsis`n")
+[IO.File]::WriteAllText("$stage/msi/wicode-installation", "msi`n")
 $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
 $wix = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
 if (-not (Test-Path $makensis) -or -not (Test-Path "$wix/candle.exe")) { throw 'NSIS 3.11 and WiX 3.14.1 are required' }

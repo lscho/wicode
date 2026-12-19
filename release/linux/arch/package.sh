@@ -14,11 +14,11 @@ release_dir="target/$target/release"
 workdir=$(mktemp -d)
 rootfs=
 trap 'rm -rf -- "$workdir" ${rootfs:+"$rootfs"}' EXIT
-install -m755 "$release_dir/wicode" "$workdir/winc"
-install -m755 "$release_dir/winc-pty" -t "$workdir"
-install -m644 release/linux/arch/PKGBUILD release/linux/winc.desktop release/linux/winc-url-handler.desktop \
-  release/linux/winc.xml crates/winc-app/assets/file-icons/project.svg \
-  "$release_dir/bundle/icons/winc.png" LICENSE NOTICE -t "$workdir"
+install -m755 "$release_dir/wicode" "$workdir/wicode"
+install -m755 "$release_dir/wicode-pty" -t "$workdir"
+install -m644 release/linux/arch/PKGBUILD release/linux/wicode.desktop release/linux/wicode-url-handler.desktop \
+  release/linux/wicode.xml crates/winc-app/assets/file-icons/project.svg \
+  "$release_dir/bundle/icons/wicode.png" LICENSE NOTICE -t "$workdir"
 install -m644 release/linux/file-manager/* -t "$workdir"
 
 case "$machine" in
@@ -27,7 +27,7 @@ case "$machine" in
     # Arch Linux ARM 没有官方容器镜像：下载官方 rootfs，按构建系统的公钥指纹验证签名后导入。
     # 容器用不到内核，先移除它，避免升级时生成 initramfs；容器里没有 Landlock，pacman 关闭
     # 文件系统沙箱。
-    image=winc-archlinuxarm:base-devel
+    image=wicode-archlinuxarm:base-devel
     key=68B3537F39A313B3E574D06777193F152BDBE6A6
     url=http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
     rootfs=$(mktemp -d)
@@ -41,9 +41,9 @@ case "$machine" in
     "${gpg[@]}" --status-fd 1 --verify "$rootfs/rootfs.tar.gz.sig" "$rootfs/rootfs.tar.gz" |
       awk -v key="$key" '$2 == "VALIDSIG" && $NF == key {valid=1} END {exit !valid}' ||
       { echo "Arch Linux ARM rootfs 的签名无效" >&2; exit 1; }
-    docker import "$rootfs/rootfs.tar.gz" winc-archlinuxarm:rootfs
+    docker import "$rootfs/rootfs.tar.gz" wicode-archlinuxarm:rootfs
     docker build --tag "$image" - <<'EOF'
-FROM winc-archlinuxarm:rootfs
+FROM wicode-archlinuxarm:rootfs
 RUN pacman-key --init && pacman-key --populate archlinuxarm \
   && sed -i 's/^#DisableSandboxFilesystem$/DisableSandboxFilesystem/' /etc/pacman.conf \
   && grep -qx DisableSandboxFilesystem /etc/pacman.conf \
@@ -53,25 +53,25 @@ RUN pacman-key --init && pacman-key --populate archlinuxarm \
 EOF
     ;;
 esac
-package="winc-$version-1-$machine.pkg.tar.zst"
+package="wicode-$version-1-$machine.pkg.tar.zst"
 # 宿主机已经编译完毕。打包容器只封装文件，运行依赖由下方的安装验证检查。Arch Linux ARM 的
 # makepkg 默认生成 .pkg.tar.xz，这里统一为 .pkg.tar.zst。
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  --env HOME=/work --env "WINC_ARCH_VERSION=$version" --env PKGEXT=.pkg.tar.zst \
+  --env HOME=/work --env "WICODE_ARCH_VERSION=$version" --env PKGEXT=.pkg.tar.zst \
   --volume "$workdir:/work" --workdir /work "$image" \
   makepkg --nodeps --nosign
 
 docker run --rm --volume "$workdir:/work:ro" "$image" bash -euc '
   pacman -Syu --noconfirm
   pacman -U --noconfirm "/work/$1"
-  test "$(pacman -Q winc)" = "winc $2-1"
-  test "$(winc --version)" = "wicode $2"
-  test -x /usr/bin/winc-pty
-  test -f /usr/share/kio/servicemenus/winc-open-folder.desktop
-  grep -qx "MimeType=x-scheme-handler/winc;" /usr/share/applications/winc-url-handler.desktop
-  test -f /usr/share/mime/packages/winc.xml
-  test -f /usr/share/icons/hicolor/scalable/mimetypes/application-x-winc-project.svg
-  test -f /usr/share/nemo/actions/winc-open-current-folder.nemo_action
+  test "$(pacman -Q wicode)" = "wicode $2-1"
+  test "$(wicode --version)" = "wicode $2"
+  test -x /usr/bin/wicode-pty
+  test -f /usr/share/kio/servicemenus/wicode-open-folder.desktop
+  grep -qx "MimeType=x-scheme-handler/wicode;" /usr/share/applications/wicode-url-handler.desktop
+  test -f /usr/share/mime/packages/wicode.xml
+  test -f /usr/share/icons/hicolor/scalable/mimetypes/application-x-wicode-project.svg
+  test -f /usr/share/nemo/actions/wicode-open-current-folder.nemo_action
 ' bash "$package" "$version"
 
 install -Dm644 "$workdir/$package" "$release_dir/bundle/arch/$package"
