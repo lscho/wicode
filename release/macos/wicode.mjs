@@ -32,11 +32,32 @@ export function newer(version, previous) {
   return false;
 }
 
+// A retry can change the release workflow and scripts, while the product,
+// version, dependency lockfile, release notes and pinned update key must match.
+export function retrySource(tag, head, git = (...args) => run("git", ...args)) {
+  versionForTag(tag);
+  const commit = git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}");
+  git("merge-base", "--is-ancestor", commit, head);
+  git("diff", "--quiet", commit, head, "--", ".",
+    ":(exclude).github/workflows/wicode-macos.yml",
+    ":(exclude)docs/macos-release.zh-CN.md",
+    ":(exclude)release/macos/package.sh",
+    ":(exclude)release/macos/check-apple.sh",
+    ":(exclude)release/macos/wicode.mjs",
+    ":(exclude)release/macos/wicode.test.mjs");
+  return commit;
+}
+
 function source() {
   const { sha, releaseTag } = currentReleaseSource();
   if (process.env.GITHUB_REPOSITORY !== repository) throw new Error("Unexpected release repository");
   run("git", "merge-base", "--is-ancestor", sha, "refs/remotes/origin/main");
   if (!releaseTag && process.env.GITHUB_REF !== "refs/heads/main") throw new Error("Rehearsals require main");
+  const retry = process.env.WICODE_RETRY_TAG;
+  if (retry) {
+    if (releaseTag || process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") throw new Error("Retry requires a manual run on main");
+    return { version: versionForTag(retry), releaseTag: retry, sha: retrySource(retry, sha) };
+  }
   const version = versionForTag(releaseTag || "v" + workspaceVersion());
   if (releaseTag && run("git", "rev-parse", "refs/tags/" + releaseTag + "^{commit}") !== sha) {
     throw new Error("The tag no longer points to this commit");
