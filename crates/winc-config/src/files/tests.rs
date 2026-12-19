@@ -3,6 +3,27 @@
 
 use super::*;
 
+/// 两个应用并存时，首次启动、最近列表和缓存都不应落到上游的用户目录。
+#[test]
+fn desktop_profile_uses_its_own_directories() {
+    for dir in [user_config_dir(), crate::state::user_state_dir()]
+        .into_iter()
+        .flatten()
+    {
+        assert!(dir.ends_with("wicode"), "{dir:?}");
+    }
+    if portable_dir().is_none()
+        && let Some(dir) = cache_dir()
+    {
+        let suffix = if cfg!(windows) {
+            "wicode/cache"
+        } else {
+            "wicode"
+        };
+        assert!(dir.ends_with(suffix), "{dir:?}");
+    }
+}
+
 /// 测试用的空目录，每个测试一个。
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("winc-files-{name}-{}", std::process::id()));

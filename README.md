@@ -165,7 +165,11 @@ Expand an MCP tool or resource card to see image previews and audio attachments.
 
 Use `projects` with absolute project paths to restrict a service, or set `enabled` to `false` to disable it. A stdio service starts in the workspace with normal OS permissions. `envVars` adds named environment variables to its process. For Streamable HTTP, `bearerTokenEnvVar` and `envHttpHeaders` read credentials from named environment variables. OAuth uses the system credential store and supports dynamic registration or a configured public `oauthClientId`. Set `oauthScopes` when your service requires specific scopes. [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
-## macOS Installation
+## Installation
+
+[WiCode v0.0.1](https://github.com/lscho/wicode/releases/tag/v0.0.1) ships for macOS. Subsequent release tags also build Windows (EXE, MSI, portable ZIP) and Linux (AppImage, DEB, RPM, Arch) for both x64 and ARM64. See [the release workflow](.github/workflows/wicode-macos.yml).
+
+### macOS
 
 Download [WiCode for macOS](https://github.com/lscho/wicode/releases/latest). Choose `arm64` for Apple Silicon or `x64` for Intel. The app checks the WiCode update feed for your architecture. Install the first standalone release manually if you used an earlier development build.
 

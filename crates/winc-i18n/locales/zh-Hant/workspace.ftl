@@ -429,7 +429,6 @@ workspace-status-spaces = 空格：{ $size }
 workspace-status-update = 更新
 workspace-status-update-restart = 重新啟動
 workspace-status-update-retry = 重試
-workspace-status-update-pacman = 執行 sudo pacman -Syu 更新 WiCode
 workspace-status-update-scoop = 執行 scoop update wicode 更新 WiCode
 workspace-status-not-shown = 未顯示：{ $features }
 workspace-status-position-selected = { $position }（{ $count } 個字元）

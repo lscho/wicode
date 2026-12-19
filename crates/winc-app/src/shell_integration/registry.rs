@@ -4,7 +4,7 @@ use std::path::Path;
 
 use winc_i18n::Locale;
 
-/// 安装程序登记的、WiCode 能打开的文件类型（扩展名，写法同 `installer.nsi` 的
+/// 安装程序登记的、`WiCode` 能打开的文件类型（扩展名，写法同 `installer.nsi` 的
 /// `ForEachFileType`，测试核对两处一致）。
 pub(super) const FILE_TYPES: &[&str] = &[
     "ADA",
@@ -328,7 +328,7 @@ pub(super) fn menu_key(class: &str) -> String {
     format!(r"Software\Classes\{class}\shell\wicode")
 }
 
-/// 返回类型 `kind` 的候选程序列表所在的注册表项，以及 WiCode 在其中的名字。
+/// 返回类型 `kind` 的候选程序列表所在的注册表项，以及 `WiCode` 在其中的名字。
 pub(super) fn listing(kind: &str) -> (String, String) {
     let key = format!(r"Software\Classes\.{kind}\OpenWithProgids");
     (key, format!("wicode.{kind}"))
@@ -410,7 +410,7 @@ pub(super) fn set_menu(registry: &mut impl Registry, menu: Option<&Menu<'_>>, re
     }
 }
 
-/// WiCode 是否列在各文件类型的候选程序中。
+/// `WiCode` 是否列在各文件类型的候选程序中。
 pub(super) fn types_on(registry: &impl Registry) -> bool {
     FILE_TYPES.iter().any(|kind| {
         let (key, name) = listing(kind);
@@ -418,7 +418,7 @@ pub(super) fn types_on(registry: &impl Registry) -> bool {
     })
 }
 
-/// 把 WiCode 列入各文件类型的候选程序，或从中去掉，并记下这一选择。
+/// 把 `WiCode` 列入各文件类型的候选程序，或从中去掉，并记下这一选择。
 pub(super) fn set_types(registry: &mut impl Registry, on: bool) {
     for kind in FILE_TYPES {
         let (key, name) = listing(kind);

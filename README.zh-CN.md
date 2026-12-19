@@ -172,7 +172,11 @@ wicode --agent --cwd . --resume SESSION_ID --interactive
 
 `projects` 接受绝对目录，用于限定可用项目。`enabled` 设为 `false` 可停用服务。stdio 服务以当前用户的系统权限从工作目录启动，可用 `envVars` 指定额外继承的环境变量。Streamable HTTP 服务用 `bearerTokenEnvVar` 或 `envHttpHeaders` 引用环境变量中的凭据。OAuth 通过系统凭据库存取令牌，支持动态注册或用户提供的公共 `oauthClientId`。服务有特殊权限要求时可设置 `oauthScopes`。[MCP 授权规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
-## macOS 安装
+## 安装
+
+[WiCode v0.0.1](https://github.com/lscho/wicode/releases/tag/v0.0.1) 提供 macOS 安装包。后续版本的[标签构建](.github/workflows/wicode-macos.yml)还会为 Windows 生成 EXE、MSI 和便携 ZIP，为 Linux 生成 AppImage、DEB、RPM 和 Arch 包，均覆盖 x64 和 ARM64。
+
+### macOS
 
 从 [GitHub Releases](https://github.com/lscho/wicode/releases/latest) 下载 WiCode。Apple Silicon 选 `arm64`，Intel 选 `x64`。使用过早期开发版时，请手动安装首个独立版本，之后可在应用内检查更新。
 

@@ -79,11 +79,9 @@ struct Hooks {
 pub enum Delivery {
     /// 由应用下载、核对后安装：AppImage 和 Windows 的安装包。
     Install,
-    /// 由 pacman 从软件源更新：Arch 包。
-    Pacman,
     /// 由 Scoop 更新：Scoop 装的 Windows 便携版。
     Scoop,
-    /// 只提醒，从下载页取得：deb、rpm 和 Windows 便携版。
+    /// 只提醒，从下载页取得：deb、rpm、Arch 包和 Windows 便携版。
     Download,
 }
 
@@ -142,7 +140,6 @@ pub fn start(
     let target = platform::locate();
     let delivery = match &target {
         Some(_) => Delivery::Install,
-        None if from_pacman() => Delivery::Pacman,
         None if cfg!(windows) && std::env::current_exe().is_ok_and(|exe| from_scoop(&exe)) => {
             Delivery::Scoop
         }
@@ -184,21 +181,6 @@ pub fn start(
 /// 找到新版本以后怎样取得它；没有启用更新检查时返回 `None`。
 pub fn delivery() -> Option<Delivery> {
     UPDATER.get().map(|updater| updater.delivery)
-}
-
-/// 是否由 Arch 的 pacman 安装：程序是 `/usr/bin/wicode`，pacman 的本地数据库里有 wicode 包。
-#[allow(
-    clippy::disallowed_methods,
-    reason = "只访问本机：程序自身和 pacman 的数据库在本机"
-)]
-fn from_pacman() -> bool {
-    cfg!(unix)
-        && std::env::current_exe().is_ok_and(|exe| exe == Path::new("/usr/bin/wicode"))
-        && std::fs::read_dir("/var/lib/pacman/local").is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|entry| entry.file_name().to_string_lossy().starts_with("wicode-"))
-        })
 }
 
 /// 程序 `exe` 是否由 Scoop 安装：Scoop 在所装程序的目录里留下安装记录，新版叫

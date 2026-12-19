@@ -126,7 +126,7 @@ impl App {
     /// 「关于」页「软件更新」一行的按钮现在做什么，见 [`UpdateAction`]。
     ///
     /// 找到新版本以后，应用能自己更新时（AppImage、Windows 的安装包）按钮接着下载安装、重新
-    /// 启动，与状态栏上的更新按钮相同；由别处更新的安装（下载页、pacman、Scoop）仍是「检查
+    /// 启动，与状态栏上的更新按钮相同；由别处更新的安装（下载页、Scoop）仍是「检查
     /// 更新」，说明行写明从哪里更新。macOS 上更新在 Sparkle 的窗口里进行，按钮一直是检查更新。
     pub(crate) fn update_action(&self) -> UpdateAction {
         #[cfg(not(target_os = "macos"))]
@@ -154,7 +154,7 @@ impl App {
 
     /// 取得找到的新版本（macOS 以外的平台；状态栏的更新按钮和「关于」页共用）：已经准备好时
     /// 重新启动，正在下载时不处理，否则开始下载安装。不由应用自己更新的安装改为打开下载页，
-    /// Arch 包和 Scoop 装的提示用各自的命令更新。
+    /// 通过 Scoop 安装时提示使用它的命令更新。
     #[cfg(not(target_os = "macos"))]
     pub(in crate::app) fn update_now(&mut self) {
         use crate::updates::Delivery;
@@ -176,7 +176,6 @@ impl App {
                         );
                     }
                 }
-                Some(Delivery::Pacman) => self.flash(t!("workspace-status-update-pacman")),
                 Some(Delivery::Scoop) => self.flash(t!("workspace-status-update-scoop")),
                 _ => crate::updates::install(),
             },
