@@ -1,3 +1,10 @@
+## 0.0.5 · 2026-12-20
+
+- In Approve for me mode, the agent shares ordinary project images with the current model without prompting. Sensitive or linked files still require confirmation.
+- On Macs with Google Chrome, the agent can automatically preview local HTML and share screenshots. Automatic previews support JavaScript modules and load only local project assets.
+- On macOS, the current model reviews scripts and public dependency downloads in a separate request. Low-risk scripts run silently in an offline sandbox.
+- Approved npm, pnpm, pip and public asset downloads run in a separate network-enabled sandbox with install scripts disabled. Risky or uncertain actions still require confirmation.
+
 ## 0.0.4 · 2026-12-20
 
 - On macOS, Approve for me recognizes more read-only commands locally, including `cat src/main.rs | head -5`. These checks skip the full project snapshot.
