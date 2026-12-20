@@ -116,6 +116,7 @@ impl Workspace {
     ) -> Result<(), SpawnError> {
         let path = self.tree.cwd.display().to_string();
         match ask(ApprovalRequest {
+            project_visual: false,
             command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),

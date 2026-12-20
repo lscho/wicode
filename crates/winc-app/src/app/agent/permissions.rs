@@ -1,5 +1,8 @@
 //! Permission presets belong to the primary project folder and live in Winc's user data.
 mod command;
+mod download;
+mod evidence;
+pub(super) use evidence::Run;
 mod inspection;
 mod reviewer;
 use super::*;
@@ -109,6 +112,27 @@ pub(super) struct Scope {
     read_only_task: bool,
 }
 
+/// Automatic reads must be attributable to a regular file under this project.
+/// Exclude hidden configuration, secret-like names and aliases (including hard links).
+pub(super) fn project_asset(files: &Files, path: &Path) -> bool {
+    if !(inspection::normal(path) || inspection::preview(path))
+        || path.to_str().is_none_or(reviewer::sensitive)
+        || files.check_write_path(path).is_err()
+    {
+        return false;
+    }
+    fs::symlink_metadata(files.root.join(path)).is_ok_and(|meta| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 {
+                return false;
+            }
+        }
+        meta.is_file()
+    })
+}
+
 impl Scope {
     pub(super) fn new(profile: Profile, read_only_task: bool) -> Self {
         Self {
@@ -144,6 +168,9 @@ impl Scope {
     pub(super) fn approves(self, request: &ApprovalRequest) -> bool {
         let tool = request.tool.as_str();
         let edit = request.edit.as_deref();
+        if self.auto_review() && matches!(tool, visual::IMAGE | visual::PAGE) {
+            return request.project_visual;
+        }
         if self.auto_review() && tool == "run_command" {
             return request.command_review.is_some_and(|review| {
                 matches!(
@@ -342,6 +369,7 @@ pub(super) fn approval_request(
 ) -> Option<ApprovalRequest> {
     if let Some(edit) = edit {
         return Some(ApprovalRequest {
+            project_visual: false,
             command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),
@@ -372,6 +400,7 @@ pub(super) fn approval_request(
         detail = format!("{}\n\n{detail}", t!("agent-permissions-command-expanded"));
     }
     Some(ApprovalRequest {
+        project_visual: false,
         command_review: Some(CommandReview::classify(&args)),
         call_id: call.id.clone(),
         tool: call.name.clone(),

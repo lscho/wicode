@@ -58,6 +58,7 @@ pub(super) fn ask(
         }
     }
     let request = ApprovalRequest {
+        project_visual: false,
         command_review: None,
         call_id: id.to_owned(),
         tool: "request_input".into(),

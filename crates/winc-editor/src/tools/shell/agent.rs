@@ -20,6 +20,9 @@ pub enum AgentCommandPolicy {
     Probe,
     /// Literal workspace reads using system utilities only. No network or workspace writes.
     ProjectRead,
+    /// Only for a validated, reconstructed public dependency fetch. Allow network
+    /// with workspace writes and a disposable home, never a raw model command.
+    Dependency,
     /// Limit writes to the workspace, including when it sits in a temporary directory.
     Workspace {
         /// Whether sandboxed commands may connect to the network.
@@ -100,7 +103,10 @@ pub fn run_agent_command(
     }
     if matches!(policy, AgentCommandPolicy::ProjectRead) {
         cmd.env("PATH", "/usr/bin:/bin");
-    } else if matches!(policy, AgentCommandPolicy::Probe) {
+    } else if matches!(
+        policy,
+        AgentCommandPolicy::Probe | AgentCommandPolicy::Dependency
+    ) {
         // Do not resolve a version check against a project-supplied PATH.
         cmd.env(
             "PATH",
@@ -110,6 +116,26 @@ pub fn run_agent_command(
     if let Some(temporary) = &temporary {
         for key in ["TMPDIR", "TMP", "TEMP"] {
             cmd.env(key, temporary);
+        }
+        if matches!(policy, AgentCommandPolicy::Dependency) {
+            for key in [
+                "HOME",
+                "CURL_HOME",
+                "XDG_CACHE_HOME",
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+            ] {
+                cmd.env(key, temporary);
+            }
+            cmd.env("npm_config_userconfig", temporary.join("user.npmrc"))
+                .env("npm_config_globalconfig", temporary.join("global.npmrc"))
+                .env("npm_config_cache", temporary.join("cache"))
+                .env("npm_config_ignore_scripts", "true")
+                .env("PIP_CONFIG_FILE", "/dev/null")
+                // Prefer the installed CLT interpreter over the system xcrun
+                // shim, which tries to update a cache outside the sandbox.
+                .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/Library/Developer/CommandLineTools/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+                .env("CI", "true");
         }
     }
     cmd.current_dir(&dir).stderr(std::process::Stdio::piped());
@@ -164,10 +190,23 @@ fn platform_shell() -> Command {
 #[cfg(target_os = "macos")]
 fn isolation(
     workspace: &Path,
-    _dir: &Path,
+    dir: &Path,
     temporary: &Path,
     policy: AgentCommandPolicy,
 ) -> Result<Command, String> {
+    // run_agent_command has already verified the canonical directory against
+    // the actual project root. Only now narrow networked writes to that directory.
+    let workspace = if matches!(policy, AgentCommandPolicy::Dependency) {
+        if !dir.strip_prefix(workspace).is_ok_and(|rel| {
+            rel.iter()
+                .all(|part| !PROTECTED.iter().any(|name| part.eq_ignore_ascii_case(name)))
+        }) {
+            return Err(t!("agent-shell-outside-workspace").to_owned());
+        }
+        dir
+    } else {
+        workspace
+    };
     let program = Path::new("/usr/bin/sandbox-exec");
     if !program.is_file() {
         return Err(t!("agent-shell-sandbox-unavailable").to_owned());
@@ -194,9 +233,28 @@ fn isolation(
     } else if !matches!(policy, AgentCommandPolicy::Probe) {
         profile.push_str(r#"(allow file-write* (subpath (param "WORKSPACE")))"#);
     }
+    if matches!(policy, AgentCommandPolicy::Dependency) {
+        // Keep the package manager away from the user's home, other projects
+        // and configuration outside the selected workspace.
+        profile.push_str(
+            r#"
+            (deny file-read-data)
+            (allow file-read-data
+                (subpath (param "WORKSPACE")) (subpath (param "SCRATCH"))
+                (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/dev")
+                (subpath "/Library/Developer") (subpath "/Library/Frameworks")
+                (subpath "/opt/homebrew") (subpath "/private/etc/ssl")
+                (literal "/") (literal "/private/etc/localtime") (literal "/private/etc/hosts")
+                (literal "/private/etc/resolv.conf") (literal "/private/etc/protocols"))
+            (deny process-exec (subpath (param "WORKSPACE")) (subpath (param "SCRATCH")))"#,
+        );
+    }
     for i in 0..PROTECTED.len() {
         use std::fmt::Write;
-        if matches!(policy, AgentCommandPolicy::ProjectRead) {
+        if matches!(
+            policy,
+            AgentCommandPolicy::ProjectRead | AgentCommandPolicy::Dependency
+        ) {
             writeln!(
                 profile,
                 r#"(deny file-read-data (subpath (param "LOCK_{i}")))"#
@@ -213,7 +271,7 @@ fn isolation(
         policy,
         AgentCommandPolicy::Workspace {
             network_access: true
-        }
+        } | AgentCommandPolicy::Dependency
     ) {
         profile.push_str("\n(deny network*)");
     }
@@ -464,6 +522,51 @@ impl Drop for AgentProcess {
         }
         let _ = self.child.wait();
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "requires the platform command sandbox"]
+fn dependency_fetches_keep_a_disposable_home_and_cannot_touch_sibling_data() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let unrelated = tempfile::tempdir().unwrap();
+    let child = root.join("client");
+    std::fs::create_dir(&child).unwrap();
+    std::fs::write(unrelated.path().join("config"), "private").unwrap();
+    std::os::unix::fs::symlink(unrelated.path(), child.join("sibling")).unwrap();
+    std::fs::create_dir(child.join(".wicode")).unwrap();
+    let run = |script| {
+        run_agent_command(
+            &Shell::with_vars(vec![("HOME".into(), unrelated.path().as_os_str().into())]),
+            &root,
+            &child,
+            script,
+            Duration::from_secs(5),
+            &Cancel::default(),
+            AgentCommandPolicy::Dependency,
+            Arc::new(|_| {}),
+        )
+        .unwrap()
+    };
+    let result = run(
+        r#"test "$HOME" = "$TMPDIR" && test "$npm_config_ignore_scripts" = true && echo scratch > "$HOME/cache-file" && echo fetched > project-file"#,
+    );
+    assert_eq!(result.code, Some(0), "{result:?}");
+    assert!(child.join("project-file").exists());
+    assert!(!unrelated.path().join("cache-file").exists());
+    for script in [
+        "cat sibling/config",
+        "echo write > ../outside",
+        "echo write > sibling/config",
+        "echo write > .wicode/config",
+    ] {
+        assert_ne!(run(script).code, Some(0), "{script}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(unrelated.path().join("config")).unwrap(),
+        "private"
+    );
 }
 
 #[cfg(all(test, target_os = "macos"))]

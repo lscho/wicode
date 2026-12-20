@@ -4,7 +4,7 @@ use super::*;
 #[cfg(test)]
 mod tests;
 
-fn normal(path: &Path) -> bool {
+pub(super) fn normal(path: &Path) -> bool {
     path.components().all(|part| match part {
         Component::Normal(name) => name.to_str().is_some_and(|s| {
             !s.starts_with('.') && !s.contains('\\') && !s.chars().any(char::is_control)
@@ -14,7 +14,7 @@ fn normal(path: &Path) -> bool {
     })
 }
 
-fn preview(path: &Path) -> bool {
+pub(super) fn preview(path: &Path) -> bool {
     path.strip_prefix(".preview").is_ok_and(normal)
 }
 

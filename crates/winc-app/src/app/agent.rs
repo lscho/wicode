@@ -103,6 +103,8 @@ static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 /// 后台请求界面批准的一次调用。
 #[derive(Debug, Clone)]
 pub(crate) struct ApprovalRequest {
+    /// Set only by the visual tool after validating the project file and capture mode.
+    pub(crate) project_visual: bool,
     pub(crate) command_review: Option<permissions::CommandReview>,
     pub(crate) call_id: String,
     /// 工具名。
@@ -815,7 +817,7 @@ fn execute(
     shell: &Shell,
     call: &ai::ToolCall,
     cancel: &Cancel,
-    command_policy: AgentCommandPolicy,
+    command_policy: impl Into<permissions::Run>,
     ask: &impl Fn(ApprovalRequest) -> Decision,
     log: Arc<dyn Fn(String) + Send + Sync>,
     emit: &impl Fn(AgentEvent),
@@ -849,7 +851,10 @@ fn execute(
         "inspect_symbol" => symbols::inspect(files, &args, cancel, emit)?,
         "run_command" => {
             let command = args.string("command").ok_or("Missing command")?;
-            let cwd = safe_path(&files.root, &args.string("cwd").unwrap_or_default())?;
+            let run = command_policy.into();
+            let command_policy = run.policy;
+            let relative = args.string("cwd").unwrap_or_default();
+            let cwd = safe_path(&files.root, &relative)?;
             let timeout = Duration::from_secs(
                 args.number("timeout_seconds", COMMAND_TIMEOUT.as_secs() as usize, 3600)
                     .max(1) as u64,
@@ -861,6 +866,7 @@ fn execute(
                 _ => files.store.as_ref(),
             };
             let output = checkpoint::observe(&files.root, store, cancel, emit, || {
+                let command = run.checked_command(files, &command, &relative)?;
                 winc_editor::shell::run_agent_command(
                     shell,
                     &files.root,

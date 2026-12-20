@@ -485,6 +485,7 @@ impl<'a> Catalog<'a> {
             Err(error) => return (ToolStatus::Failed, error.to_string()),
         };
         let decision = ask(ApprovalRequest {
+            project_visual: false,
             command_review: None,
             call_id: call.id.clone(),
             tool: call.name.clone(),

@@ -1,4 +1,5 @@
 //! Screenshots are attached after all tool receipts, never serialized as log text.
+mod local;
 use super::*;
 use std::process::Command;
 use std::time::Instant;
@@ -25,7 +26,9 @@ pub(super) fn offer(tools: &mut Vec<ToolDef>, allowed: Option<&[String]>) {
     if listed(IMAGE) {
         tools.push(ToolDef {
             name: IMAGE.into(),
-            description: "Inspect a workspace PNG, JPEG, GIF or WebP after approval.".into(),
+            description:
+                "Inspect a workspace PNG, JPEG, GIF or WebP using the current permission policy."
+                    .into(),
             schema: Json::parse(
                 r#"{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"#,
             )
@@ -35,7 +38,7 @@ pub(super) fn offer(tools: &mut Vec<ToolDef>, allowed: Option<&[String]>) {
     if browser {
         tools.push(ToolDef {
             name: PAGE.into(),
-            description: "After approval render a saved workspace HTML file in a fresh browser and inspect its screenshot.".into(),
+            description: "Render a saved workspace HTML file in a fresh browser and inspect its screenshot. Use local assets for automatic previews.".into(),
             schema: Json::parse(r#"{"type":"object","properties":{"path":{"type":"string"},"width":{"type":"integer","minimum":320,"maximum":1920},"height":{"type":"integer","minimum":240,"maximum":1440}},"required":["path"]}"#).unwrap(),
         });
     }
@@ -43,11 +46,19 @@ pub(super) fn offer(tools: &mut Vec<ToolDef>, allowed: Option<&[String]>) {
 
 #[derive(Default)]
 pub(super) struct Attachments {
+    auto_review: bool,
     pending: Vec<(String, Arc<str>)>,
     browser_failed: bool,
 }
 
 impl Attachments {
+    pub(super) fn new(scope: permissions::Scope) -> Self {
+        Self {
+            auto_review: scope.auto_review(),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn collect(
         &mut self,
         call: &ai::ToolCall,
@@ -64,7 +75,14 @@ impl Attachments {
                 t!("agent-visual-browser-stopped").to_owned(),
             );
         }
-        match capture(call, files, cancel, ask, &mut self.browser_failed) {
+        match capture(
+            call,
+            files,
+            cancel,
+            ask,
+            self.auto_review,
+            &mut self.browser_failed,
+        ) {
             Ok(Some((path, image))) => {
                 let n = self.pending.len() + 1;
                 self.pending.push((path, image));
@@ -96,6 +114,7 @@ fn capture(
     files: Option<&Files>,
     cancel: &Cancel,
     ask: &impl Fn(ApprovalRequest) -> Decision,
+    auto_review: bool,
     browser_failed: &mut bool,
 ) -> Result<Option<(String, Arc<str>)>, String> {
     let files = files.ok_or_else(|| t!("agent-workspace-needed").to_owned())?;
@@ -136,7 +155,20 @@ fn capture(
     if cancel.is_cancelled() {
         return Ok(None);
     }
+    let project_visual = auto_review
+        && permissions::project_asset(files, &relative)
+        && (page
+            || matches!(
+                relative
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "png" | "jpeg" | "jpg" | "gif" | "webp"
+            ));
     let decision = ask(ApprovalRequest {
+        project_visual,
         call_id: call.id.clone(),
         tool: call.name.clone(),
         title: if page {
@@ -170,7 +202,12 @@ fn capture(
             }
             let width = args.number("width", 1280, 1920).max(320);
             let height = args.number("height", 800, 1440).max(240);
-            let screenshot = render(&path, width, height, cancel).and_then(|png| {
+            let screenshot = if project_visual {
+                local::screenshot(files, &relative, &bytes, width, height, cancel)
+            } else {
+                render(&path, width, height, cancel)
+            }
+            .and_then(|png| {
                 ai::image_data(&png).ok_or_else(|| "Browser returned no screenshot".to_owned())
             });
             screenshot.map_err(|error| {
@@ -182,12 +219,7 @@ fn capture(
     Ok(Some((rel, image)))
 }
 
-fn preview_command(
-    work: &Path,
-    path: &Path,
-    width: usize,
-    height: usize,
-) -> Result<Command, String> {
+fn preview_command(work: &Path, width: usize, height: usize) -> Command {
     let mut command = Command::new(CHROME);
     command
         .current_dir(work)
@@ -208,7 +240,6 @@ fn preview_command(
             "--disable-background-networking",
             "--disable-sync",
             "--disable-gpu",
-            "--host-resolver-rules=MAP * ~NOTFOUND",
             "--virtual-time-budget=1200",
         ])
         .arg(format!(
@@ -219,18 +250,40 @@ fn preview_command(
         .arg(format!(
             "--screenshot={}",
             work.join("capture.png").display()
-        ))
-        .arg(winc_lsp::file_uri(path).ok_or("Invalid preview path")?);
-    Ok(command)
+        ));
+    command
 }
 
 fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<Vec<u8>, String> {
+    let url = winc_lsp::file_uri(path).ok_or("Invalid preview path")?;
+    render_url(
+        &url,
+        width,
+        height,
+        cancel,
+        |cmd| {
+            cmd.arg("--host-resolver-rules=MAP * ~NOTFOUND");
+        },
+        || Ok(()),
+    )
+}
+
+fn render_url(
+    url: &str,
+    width: usize,
+    height: usize,
+    cancel: &Cancel,
+    configure: impl FnOnce(&mut Command),
+    mut poll: impl FnMut() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
     let private = tempfile::Builder::new()
         .prefix("wicode-preview-")
         .tempdir()
         .map_err(|e| e.to_string())?;
     let work = private.path().canonicalize().map_err(|e| e.to_string())?;
-    let mut command = preview_command(&work, path, width, height)?;
+    let mut command = preview_command(&work, width, height);
+    configure(&mut command);
+    command.arg(url);
     let mut process = winc_editor::shell::AgentProcess::spawn_quiet(&mut command, cancel)
         .map_err(|e| e.to_string())?;
     let start = Instant::now();
@@ -247,7 +300,8 @@ fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<V
             }
             break;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        poll()?;
+        std::thread::sleep(Duration::from_millis(10));
     }
     let directory = cap_std::fs::Dir::open_ambient_dir(&work, cap_std::ambient_authority())
         .map_err(|e| e.to_string())?;
@@ -288,7 +342,7 @@ mod tests {
     fn preview_uses_a_disposable_keychain_and_keeps_the_browser_sandbox() {
         let root = tempfile::tempdir().unwrap();
         let work = root.path().canonicalize().unwrap();
-        let command = preview_command(&work, &work.join("local.html"), 640, 400).unwrap();
+        let command = preview_command(&work, 640, 400);
         let args: Vec<_> = command.get_args().map(|s| s.to_string_lossy()).collect();
         assert!(args.iter().any(|s| s == "--use-mock-keychain"));
         assert!(!args.iter().any(|s| s == "--no-sandbox"));
@@ -296,6 +350,66 @@ mod tests {
             args.iter()
                 .any(|s| *s == format!("--user-data-dir={}", work.join("profile").display()))
         );
+    }
+
+    #[test]
+    fn only_project_images_are_silent_in_automatic_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = Files::open(tmp.path(), Default::default()).unwrap();
+        let png = winc_editor::paste::encode_png(4, 4, &[30, 40, 50, 255].repeat(16)).unwrap();
+        let auto = permissions::Scope::new(permissions::Profile::AutoReview, false);
+        let verify = |file: &str, scope: permissions::Scope, automatic| {
+            let call = ai::ToolCall {
+                id: "visual".into(),
+                name: IMAGE.into(),
+                arguments: Json::object([("path", Json::String(file.into()))]).compact(),
+            };
+            let mut batch = Attachments::new(scope);
+            let (status, output) =
+                batch.collect(&call, Some(&files), &Cancel::default(), &|request| {
+                    assert_eq!(scope.approves(&request), automatic);
+                    if scope.approves(&request) {
+                        Decision::Allow
+                    } else {
+                        Decision::Deny
+                    }
+                });
+            assert_eq!(
+                status,
+                if automatic {
+                    ToolStatus::Done
+                } else {
+                    ToolStatus::Denied
+                }
+            );
+            assert_eq!(batch.message().is_some(), automatic);
+            assert!(!output.contains("base64"));
+        };
+        for (name, automatic) in [
+            ("icon.PNG", true),
+            (".preview/page.png", true),
+            ("secret.png", false),
+            (".private.png", false),
+            ("private.dat", false),
+        ] {
+            let path = tmp.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &png).unwrap();
+            verify(name, auto, automatic);
+            verify(name, permissions::Scope::default(), false);
+            verify(name, auto.as_read_only(), false);
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(".private.png", tmp.path().join("public.png")).unwrap();
+            verify("public.png", auto, false);
+            std::fs::hard_link(
+                tmp.path().join(".private.png"),
+                tmp.path().join("alias.png"),
+            )
+            .unwrap();
+            verify("alias.png", auto, false);
+        }
     }
 
     #[test]

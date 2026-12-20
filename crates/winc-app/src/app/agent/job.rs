@@ -169,7 +169,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     }
     let mut tool_budget = ToolBudget::default();
     let mut refused = permissions::Refusals::default();
-    let mut visuals = visual::Attachments::default();
+    let mut visuals = visual::Attachments::new(scope);
     let mut checks = completion::Checks::default();
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
@@ -571,7 +571,8 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     let log = Arc::new(move |text: String| sink(AgentEvent::Log(id.clone(), text)));
                     // Review only fresh, permitted calls. The verdict is scoped to this
                     // immutable invocation and still goes through the normal effect journal.
-                    let mut policy = policy.expect("command policy was checked");
+                    let mut run =
+                        permissions::Run::from(policy.expect("command policy was checked"));
                     let mut review = None;
                     if let Some(candidate) = permissions::Candidate::for_call(scope, &call) {
                         let decision = if let Some(local) = candidate.local(files) {
@@ -583,7 +584,12 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                                 return;
                             }
                             emit(AgentEvent::ReviewingCommand(true));
-                            let result = candidate.assess(files, &endpoint, &cancel);
+                            let result = candidate.assess(
+                                files,
+                                tools.iter().any(|tool| tool.name == "read_file"),
+                                &endpoint,
+                                &cancel,
+                            );
                             emit(AgentEvent::ReviewingCommand(false));
                             if let Some(goal) = &mut goal {
                                 goal.account(result.tokens, result.estimate, emit.as_ref());
@@ -594,14 +600,19 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                             if cancel.is_cancelled() {
                                 return;
                             }
+                            run.evidence = result.evidence;
                             result.decision
                         };
-                        policy = match decision {
+                        run.policy = match decision {
                             permissions::CommandReview::ProjectRead => {
                                 AgentCommandPolicy::ProjectRead
                             }
                             permissions::CommandReview::ModelRead => AgentCommandPolicy::Probe,
-                            _ => policy,
+                            permissions::CommandReview::ModelWrite => AgentCommandPolicy::Default,
+                            permissions::CommandReview::ModelDownload => {
+                                AgentCommandPolicy::Dependency
+                            }
+                            _ => run.policy,
                         };
                         review = Some(decision);
                     }
@@ -620,7 +631,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                                     &shell,
                                     &call,
                                     &cancel,
-                                    policy,
+                                    run,
                                     &|mut request| {
                                         if scope.auto_review()
                                             && let Some(local) = request.command_review

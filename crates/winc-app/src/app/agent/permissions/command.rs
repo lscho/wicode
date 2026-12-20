@@ -11,6 +11,7 @@ pub(crate) enum CommandReview {
     Other,
     ModelRead,
     ModelWrite,
+    ModelDownload,
     Destructive,
     Sensitive,
     External,
@@ -53,12 +54,15 @@ impl CommandReview {
     }
 
     pub(in crate::app::agent) fn model_approved(self) -> bool {
-        matches!(self, Self::ModelRead | Self::ModelWrite)
+        matches!(
+            self,
+            Self::ModelRead | Self::ModelWrite | Self::ModelDownload
+        )
     }
 
     pub(in crate::app::agent) fn title(self) -> &'static str {
         match self {
-            Self::ModelRead | Self::ModelWrite => t!("agent-approve-command"),
+            Self::ModelRead | Self::ModelWrite | Self::ModelDownload => t!("agent-approve-command"),
             Self::Destructive => t!("agent-approve-command-destructive"),
             Self::Sensitive => t!("agent-approve-command-sensitive"),
             Self::External => t!("agent-approve-command-external"),

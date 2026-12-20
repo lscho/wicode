@@ -41,7 +41,7 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         text.push_str("For visual work inspect relevant screenshots with view_image. Compare with the user's reference at appropriate sizes. Never claim visual verification without seeing the pixels. Skip visual checks when the user skips tests.\n");
     }
     if has(super::visual::PAGE) {
-        text.push_str("For saved local HTML use preview_html directly. It provides a screenshot in a fresh browser. Do not install a browser, launch Chrome from a shell, create a preview server or automate the desktop for this check. Inspect the result and fix concrete defects. If preview is denied or the browser fails, continue without it and disclose the gap.\n");
+        text.push_str("For saved local HTML use preview_html directly. It provides a screenshot in a fresh browser. Use local scripts, styles and images because automatic previews load only project assets. Do not install a browser, launch Chrome from a shell, create a preview server or automate the desktop for this check. Inspect the result and fix concrete defects. If preview is denied or the browser fails, continue without it and disclose the gap.\n");
     }
     if has("inspect_symbol") {
         text.push_str("Use inspect_symbol for definitions and references. Confirm syntax candidates in source. After editing open files, use its diagnostics operation when helpful. Unavailable diagnostics do not prove a successful check.\n");
@@ -57,7 +57,7 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         text.push_str("For complex work keep a short plan with concrete acceptance checks. Mark steps complete only after observing results. Avoid planning overhead on simple requests.\n");
     }
     if has("run_command") {
-        text.push_str("Prefer command -v and --version probes. Use workspace-relative paths and the default sandbox for local work. Keep network or privileged operations separate from local checks. Do not scan the whole machine for dependencies. In sandboxed macOS commands, use $TMPDIR for intermediate files within one invocation. It is automatically removed, so omit cleanup commands. Request broader access only for a concrete need. Never retry a refusal by wrapping the same action in another tool. If automatic review is unavailable, prefer built-in file tools and avoid repeating the blocked command. Run the narrowest useful checks first unless the user opted out.\n");
+        text.push_str("Prefer command -v and --version probes. Use workspace-relative paths and the default sandbox for local work. Keep each dependency download separate from scripts and other checks. Prefer npm install or pnpm add with public packages and --ignore-scripts, pip download for wheels, or curl -fsSL https://cdn.jsdelivr.net/npm/package@version/file.js -o vendor/file.js for a new file. Use explicit versions when known. Avoid global installs, shell pipelines and execution of fetched code. Let the tool permission system handle approvals without asking in chat or announcing low-risk decisions. Do not scan the whole machine for dependencies. In sandboxed macOS commands, use $TMPDIR for intermediate files within one invocation. It is automatically removed, so omit cleanup commands. Request broader access only for a concrete need. Never retry a refusal by wrapping the same action in another tool. If automatic review is unavailable, prefer built-in file tools and avoid repeating the blocked command. Run the narrowest useful checks first unless the user opted out.\n");
     }
     if has("request_user_input") {
         text.push_str("Ask only for missing decisions that cannot be resolved by inspection. Continue independent work first.\n");
@@ -144,7 +144,7 @@ pub(super) fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run_command".into(),
-            description: "Run a shell command and return its output. If the command needs the network or write access outside the workspace, request expanded permissions explicitly.".into(),
+            description: "Run a shell command and return its output. Use a separate command for each public dependency download. Request expanded permissions only if broader access is needed.".into(),
             schema: schema(
                 r#"{"type":"object","properties":{"command":{"type":"string","description":"Command line, run with sh -c (cmd /C on Windows)"},"cwd":{"type":"string","description":"Directory to run in, relative to the workspace root"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":3600},"sandbox_permissions":{"type":"string","enum":["use_default","require_escalated"],"description":"Keep the default sandbox unless this command needs broader filesystem or network access and is eligible for approval."}},"required":["command"]}"#,
             ),

@@ -210,6 +210,7 @@ fn ask(
     let tool = if request.takes_text() { FORM } else { URL };
     let cancelled = request.peer_cancel.clone();
     let decision = ask(ApprovalRequest {
+        project_visual: false,
         command_review: None,
         call_id: id.into(),
         tool: tool.into(),

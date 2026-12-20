@@ -929,6 +929,7 @@ fn parallel_chats_keep_their_approvals_drafts_and_background_results_separate() 
         compile,
         ticket,
         ApprovalRequest {
+            project_visual: false,
             command_review: None,
             call_id: "sample".into(),
             tool: "write_file".into(),
