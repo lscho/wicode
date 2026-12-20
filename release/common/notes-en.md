@@ -1,3 +1,11 @@
+## 0.0.3 · 2026-12-20
+
+- Drop images into a chat or paste screenshots. Images stay with drafts and conversations so you can ask follow-up questions after reopening a chat.
+- Open your provider in Settings → AI → Providers. Under Subagent Models, choose different models from that provider for exploration, planning, implementation and review.
+- The agent can read files in parallel, search projects with regular expressions and check for conflicting changes before applying batches of edits.
+- With your approval, models that support images can inspect project images. On Macs with Google Chrome installed, they can also preview rendered local HTML pages.
+- Approve for me now runs low-risk actions quietly. When a directory listing succeeds but a subsequent read fails in the same command, WiCode reports the two outcomes separately.
+
 ## 0.0.2 · 2026-12-19
 
 - WiCode now ships for macOS, Windows and Linux, with ARM64 and x64 builds for each platform.
