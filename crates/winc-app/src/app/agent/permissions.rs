@@ -1,9 +1,11 @@
 //! Permission presets belong to the primary project folder and live in Winc's user data.
 mod command;
+mod inspection;
 mod reviewer;
 use super::*;
 pub(crate) use command::CommandReview;
-pub(super) use reviewer::Candidate;
+pub(super) use inspection::{apply_cleanup, preview_cleanup};
+pub(super) use reviewer::{Candidate, Refusals};
 use std::fs::{self, File};
 use std::io::{self, Read};
 
@@ -143,24 +145,20 @@ impl Scope {
         let tool = request.tool.as_str();
         let edit = request.edit.as_deref();
         if self.auto_review() && tool == "run_command" {
-            return request
-                .command_review
-                .is_some_and(|review| review == CommandReview::Probe || review.model_approved());
+            return request.command_review.is_some_and(|review| {
+                matches!(
+                    review,
+                    CommandReview::Probe
+                        | CommandReview::ProjectRead
+                        | CommandReview::PreviewCleanup
+                ) || review.model_approved()
+            });
         }
         let file_edit = matches!(tool, "write_file" | "edit_file");
         if self.full_access() {
             return tool == "run_command" || file_edit && edit.is_some();
         }
-        self.auto_review()
-            && file_edit
-            && edit.is_some_and(|edit| {
-                !edit.change.after.trim().is_empty()
-                    && edit
-                        .change
-                        .path
-                        .split(['/', '\\'])
-                        .all(|part| !part.starts_with('.'))
-            })
+        self.auto_review() && file_edit && edit.is_some_and(inspection::ordinary_edit)
     }
 
     pub(super) fn workspace_restricted(self) -> bool {

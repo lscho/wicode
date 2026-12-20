@@ -41,13 +41,13 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         text.push_str("For visual work inspect relevant screenshots with view_image. Compare with the user's reference at appropriate sizes. Never claim visual verification without seeing the pixels. Skip visual checks when the user skips tests.\n");
     }
     if has(super::visual::PAGE) {
-        text.push_str("For a saved local HTML page use preview_html to check the rendered layout. The tool runs the page in a fresh browser profile and supplies the screenshot. Check the visible result and fix concrete defects.\n");
+        text.push_str("For saved local HTML use preview_html directly. It provides a screenshot in a fresh browser. Do not install a browser, launch Chrome from a shell, create a preview server or automate the desktop for this check. Inspect the result and fix concrete defects. If preview is denied or the browser fails, continue without it and disclose the gap.\n");
     }
     if has("inspect_symbol") {
         text.push_str("Use inspect_symbol for definitions and references. Confirm syntax candidates in source. After editing open files, use its diagnostics operation when helpful. Unavailable diagnostics do not prove a successful check.\n");
     }
     if has("edit_file") || has("write_file") {
-        text.push_str("For implementation tasks, make focused changes. Preserve unrelated work. Wait for each mutation before dependent operations. Re-read stale content before revising an edit.\n");
+        text.push_str("For implementation tasks, make focused changes. Preserve unrelated work. Write and edit via the file tools when offered. They create missing parent directories. Wait for each mutation before dependent operations. Re-read stale content before revising an edit.\n");
     } else if !has("run_command") {
         text.push_str(
             "Work read-only. Give findings or the requested plan without making changes.\n",
@@ -57,7 +57,7 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         text.push_str("For complex work keep a short plan with concrete acceptance checks. Mark steps complete only after observing results. Avoid planning overhead on simple requests.\n");
     }
     if has("run_command") {
-        text.push_str("Prefer simple command -v or --version probes. Keep scripts separate from unrelated checks. Use private temporary directories for transient data. Run the narrowest useful checks first unless the user opted out.\n");
+        text.push_str("Prefer command -v and --version probes. Use workspace-relative paths and the default sandbox for local work. Keep network or privileged operations separate from local checks. Do not scan the whole machine for dependencies. In sandboxed macOS commands, use $TMPDIR for intermediate files within one invocation. It is automatically removed, so omit cleanup commands. Request broader access only for a concrete need. Never retry a refusal by wrapping the same action in another tool. If automatic review is unavailable, prefer built-in file tools and avoid repeating the blocked command. Run the narrowest useful checks first unless the user opted out.\n");
     }
     if has("request_user_input") {
         text.push_str("Ask only for missing decisions that cannot be resolved by inspection. Continue independent work first.\n");

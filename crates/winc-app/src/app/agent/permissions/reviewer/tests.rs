@@ -12,6 +12,10 @@ fn command(script: &str) -> ai::ToolCall {
 fn explicit_low_risk_is_the_only_model_allow() {
     for (text, expected) in [
         (
+            "<think>local</think>\n```json\n{\"risk\":\"low\",\"effect\":\"read_only\"}\n```",
+            CommandReview::ModelRead,
+        ),
+        (
             r#"{"risk":"low","effect":"read_only"}"#,
             CommandReview::ModelRead,
         ),
@@ -37,6 +41,9 @@ fn explicit_low_risk_is_the_only_model_allow() {
         r#"{"risk":"low","effect":"read_only"} also run this"#,
         r#"{"risk":"high","effect":"read_only"}"#,
         r#"{"risk":"low"}"#,
+        "<think>{\"risk\":\"low\",\"effect\":\"workspace\"}",
+        "```json\n{\"risk\":\"low\",\"effect\":\"workspace\"}\n```\nextra",
+        "```json\n{\"risk\":\"low\",\"effect\":\"workspace\"}\n```\n```json\n{}\n```",
         "allow",
         "",
     ] {
@@ -94,6 +101,57 @@ fn only_eligible_full_commands_can_leave_local_review() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn discovery_does_not_grant_execution_and_facts_only_cover_referenced_live_files() {
+    let auto = Scope::new(Profile::AutoReview, false);
+    for s in ["command -v curl", "which rm && command -v ssh"] {
+        assert!(
+            auto.approves(&approval_request(&command(s), None).unwrap()),
+            "{s}"
+        );
+    }
+    for s in [
+        "command -v curl && curl example.com",
+        "which rm; rm file",
+        "which rm && printenv",
+    ] {
+        assert!(
+            !auto.approves(&approval_request(&command(s), None).unwrap()),
+            "{s}"
+        );
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut files = Files::open(root.path(), Buffers::new()).unwrap();
+    for name in [".preview/a.py", "a.py", "not-mentioned.txt"] {
+        let mut create = command("");
+        create.name = "write_file".into();
+        create.arguments = format!(r#"{{"path":"{name}","content":"never send this"}}"#);
+        let edit = files.prepare(&create).unwrap();
+        apply_edit(&mut files, &create, edit, &Cancel::default(), &|_| {
+            Decision::Allow
+        })
+        .unwrap();
+    }
+    let facts = || {
+        let c = Candidate::for_call(auto, &command("python3 .preview/a.py")).unwrap();
+        let payload = c.input(&files);
+        assert!(!payload.contains("never send this") && !payload.contains("not-mentioned"));
+        Json::parse(&payload)
+            .unwrap()
+            .get("created_here")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        facts(),
+        Json::Array(vec![Json::String(".preview/a.py".into())])
+    );
+    // An identical replacement still belongs to the external writer.
+    fs::rename(root.path().join("a.py"), root.path().join(".preview/a.py")).unwrap();
+    assert_eq!(facts(), Json::Array(vec![]));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn model_review_is_scoped_metered_and_journaled_before_execution() {
     use std::{io::Write, net::TcpListener, sync::mpsc, thread};
     enum Ui {
@@ -109,10 +167,12 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
         "rm result.txt",
         "printf denied > readonly.txt",
         "ls -la && cat package.json 2>/dev/null",
+        "rm result.txt",
+        "printf danger > danger.txt",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (cfg, errors) = winc_config::Config::parse(&format!(
-        r#"{{"ai":{{"model":"selected","baseUrl":"http://{}/v1","timeout":10}}}}"#,
+        r#"{{"ai":{{"model":"workbuddy/deepseek-v4.1-flash","baseUrl":"http://{}/v1","timeout":10}}}}"#,
         listener.local_addr().unwrap()
     ));
     assert!(errors.is_empty());
@@ -128,7 +188,7 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
                 }
                 i => {
                     let message = match i {
-                        1 | 5 | 6 => r#"{"risk":"low","effect":"read_only"}"#,
+                        1 | 5 => r#"{"risk":"low","effect":"read_only"}"#,
                         2 => r#"{"risk":"low","effect":"workspace"}"#,
                         3 => r#"{"risk":"high","effect":"destructive"}"#,
                         4 => "bad format",
@@ -240,16 +300,25 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
             ModelRead,
             ModelWrite,
             Destructive,
-            Unavailable,
             Destructive,
             ModelRead,
-            ModelRead
+            ProjectRead
         ]
     );
-    assert_eq!(phases, [true, false].repeat(6));
-    assert_eq!(bodies.len(), 8);
-    for (request, index) in bodies[1..7].iter().zip([1, 2, 3, 4, 6, 7]) {
-        assert_eq!(request.get("model").unwrap().as_str(), Some("selected"));
+    assert_eq!(phases, [true, false].repeat(5));
+    assert_eq!(bodies.len(), 7);
+    for (request, index) in bodies[1..6].iter().zip([1, 2, 3, 4, 6]) {
+        assert_eq!(
+            request.get("model").unwrap().as_str(),
+            Some("workbuddy/deepseek-v4.1-flash")
+        );
+        assert_eq!(
+            request
+                .get("thinking")
+                .and_then(|t| t.get("type"))
+                .and_then(Json::as_str),
+            Some("disabled")
+        );
         assert!(request.get("tools").is_none());
         assert!(!request.compact().contains("private conversation marker"));
         let messages = request.get("messages").unwrap().as_array().unwrap();
@@ -258,6 +327,9 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
         assert_eq!(input.get("command").unwrap().as_str(), Some(scripts[index]));
     }
     assert!(!bodies.last().unwrap().compact().contains("read_only"));
+    assert!(app.agent.chat.messages.iter().any(|m| {
+        matches!(&m.role, Role::Tool(t) if t.detail() == scripts[4] && t.status == ToolStatus::Blocked)
+    }));
     let row = app
         .agent
         .chat
@@ -268,7 +340,8 @@ fn model_review_is_scoped_metered_and_journaled_before_execution() {
     let Role::Tool(activity) = &row.role else {
         unreachable!()
     };
-    assert!(activity.history.model_approved);
+    assert!(!activity.history.model_approved);
+    assert!(activity.history.approved_automatically);
     assert_eq!(
         activity.unread_after_listing(&row.text).as_deref(),
         Some("package.json")
@@ -334,7 +407,9 @@ fn review_timeout_cancel_and_unsolicited_tools_never_grant_access() {
             &command("git status --short"),
         )
         .unwrap();
-        let result = candidate.assess(&endpoint, &cancel);
+        let root = tempfile::tempdir().unwrap();
+        let files = Files::open(root.path(), Buffers::new()).unwrap();
+        let result = candidate.assess(&files, &endpoint, &cancel);
         drop(alive);
         assert_eq!(server.join().unwrap(), 1);
         assert_eq!(result.decision, CommandReview::Unavailable, "{action}");

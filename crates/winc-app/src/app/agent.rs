@@ -854,19 +854,24 @@ fn execute(
                 args.number("timeout_seconds", COMMAND_TIMEOUT.as_secs() as usize, 3600)
                     .max(1) as u64,
             );
-            let output =
-                checkpoint::observe(&files.root, files.store.as_ref(), cancel, emit, || {
-                    winc_editor::shell::run_agent_command(
-                        shell,
-                        &files.root,
-                        &cwd,
-                        &command,
-                        timeout,
-                        cancel,
-                        command_policy,
-                        log,
-                    )
-                })?;
+            // A kernel-enforced read-only check cannot change the workspace.
+            // Do not scan the tree or attribute concurrent edits to such a call.
+            let store = match command_policy {
+                AgentCommandPolicy::Probe | AgentCommandPolicy::ProjectRead => None,
+                _ => files.store.as_ref(),
+            };
+            let output = checkpoint::observe(&files.root, store, cancel, emit, || {
+                winc_editor::shell::run_agent_command(
+                    shell,
+                    &files.root,
+                    &cwd,
+                    &command,
+                    timeout,
+                    cancel,
+                    command_policy,
+                    log,
+                )
+            })?;
             let text = format!(
                 "{}{}{}\nexit {}",
                 output.stdout,
@@ -921,7 +926,7 @@ fn apply_edit(
         }
         "Saved to disk."
     };
-    files.observe(&files::relative(&edit.change.path)?, &edit.change.after);
+    files.record_edit(&edit, matches!(decision, Decision::Allow))?;
     let note = files::diagnostics(&edit.change);
     Ok(Some((format!("{text}{note}"), Some(change))))
 }

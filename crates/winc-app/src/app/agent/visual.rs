@@ -42,7 +42,10 @@ pub(super) fn offer(tools: &mut Vec<ToolDef>, allowed: Option<&[String]>) {
 }
 
 #[derive(Default)]
-pub(super) struct Attachments(Vec<(String, Arc<str>)>);
+pub(super) struct Attachments {
+    pending: Vec<(String, Arc<str>)>,
+    browser_failed: bool,
+}
 
 impl Attachments {
     pub(super) fn collect(
@@ -52,13 +55,19 @@ impl Attachments {
         cancel: &Cancel,
         ask: &impl Fn(ApprovalRequest) -> Decision,
     ) -> (ToolStatus, String) {
-        if self.0.len() >= images::MAX_PER_PROMPT {
+        if self.pending.len() >= images::MAX_PER_PROMPT {
             return (ToolStatus::Failed, t!("agent-image-limit").to_owned());
         }
-        match capture(call, files, cancel, ask) {
+        if call.name == PAGE && self.browser_failed {
+            return (
+                ToolStatus::Blocked,
+                t!("agent-visual-browser-stopped").to_owned(),
+            );
+        }
+        match capture(call, files, cancel, ask, &mut self.browser_failed) {
             Ok(Some((path, image))) => {
-                let n = self.0.len() + 1;
-                self.0.push((path, image));
+                let n = self.pending.len() + 1;
+                self.pending.push((path, image));
                 (
                     ToolStatus::Done,
                     format!("Image {n} attached for visual inspection."),
@@ -69,12 +78,12 @@ impl Attachments {
         }
     }
 
-    pub(super) fn message(self) -> Option<ChatMessage> {
-        if self.0.is_empty() {
+    pub(super) fn message(&mut self) -> Option<ChatMessage> {
+        if self.pending.is_empty() {
             return None;
         }
         let mut message = ChatMessage::new("user", MARKER);
-        for (i, (path, image)) in self.0.into_iter().enumerate() {
+        for (i, (path, image)) in self.pending.drain(..).enumerate() {
             message.content.push_str(&format!("{}: {path:?}\n", i + 1));
             message.images.push(image);
         }
@@ -87,6 +96,7 @@ fn capture(
     files: Option<&Files>,
     cancel: &Cancel,
     ask: &impl Fn(ApprovalRequest) -> Decision,
+    browser_failed: &mut bool,
 ) -> Result<Option<(String, Arc<str>)>, String> {
     let files = files.ok_or_else(|| t!("agent-workspace-needed").to_owned())?;
     let args = ToolArgs::parse(call);
@@ -160,31 +170,40 @@ fn capture(
             }
             let width = args.number("width", 1280, 1920).max(320);
             let height = args.number("height", 800, 1440).max(240);
-            let png = render(&path, width, height, cancel)?;
-            ai::image_data(&png).ok_or("Browser returned no screenshot")?
+            let screenshot = render(&path, width, height, cancel).and_then(|png| {
+                ai::image_data(&png).ok_or_else(|| "Browser returned no screenshot".to_owned())
+            });
+            screenshot.map_err(|error| {
+                *browser_failed = true;
+                format!("{error}\n{}", t!("agent-visual-browser-stopped"))
+            })?
         }
     };
     Ok(Some((rel, image)))
 }
 
-fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<Vec<u8>, String> {
-    let private = tempfile::Builder::new()
-        .prefix("wicode-preview-")
-        .tempdir()
-        .map_err(|e| e.to_string())?;
-    let work = private.path().canonicalize().map_err(|e| e.to_string())?;
-    let output = work.join("capture.png");
+fn preview_command(
+    work: &Path,
+    path: &Path,
+    width: usize,
+    height: usize,
+) -> Result<Command, String> {
     let mut command = Command::new(CHROME);
     command
-        .current_dir(&work)
+        .current_dir(work)
         .env_clear()
-        .env("HOME", &work)
-        .env("TMPDIR", &work)
+        .env("HOME", work)
+        .env("TMPDIR", work)
         .env("PATH", "/usr/bin:/bin")
         .args([
             "--headless",
+            // macOS Chrome can ask for Safe Storage even with a fresh profile.
+            // Use Chromium's test keychain only in this disposable process.
+            "--use-mock-keychain",
             "--no-first-run",
             "--no-default-browser-check",
+            "--disable-component-update",
+            "--disable-default-apps",
             "--disable-extensions",
             "--disable-background-networking",
             "--disable-sync",
@@ -197,8 +216,21 @@ fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<V
             work.join("profile").display()
         ))
         .arg(format!("--window-size={width},{height}"))
-        .arg(format!("--screenshot={}", output.display()))
+        .arg(format!(
+            "--screenshot={}",
+            work.join("capture.png").display()
+        ))
         .arg(winc_lsp::file_uri(path).ok_or("Invalid preview path")?);
+    Ok(command)
+}
+
+fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<Vec<u8>, String> {
+    let private = tempfile::Builder::new()
+        .prefix("wicode-preview-")
+        .tempdir()
+        .map_err(|e| e.to_string())?;
+    let work = private.path().canonicalize().map_err(|e| e.to_string())?;
+    let mut command = preview_command(&work, path, width, height)?;
     let mut process = winc_editor::shell::AgentProcess::spawn_quiet(&mut command, cancel)
         .map_err(|e| e.to_string())?;
     let start = Instant::now();
@@ -225,6 +257,46 @@ fn render(path: &Path, width: usize, height: usize, cancel: &Cancel) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_browser_stays_stopped_across_model_requests() {
+        let mut batch = Attachments {
+            browser_failed: true,
+            ..Default::default()
+        };
+        let call = ai::ToolCall {
+            id: "preview".into(),
+            name: PAGE.into(),
+            arguments: r#"{"path":"index.html"}"#.into(),
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                batch
+                    .collect(&call, None, &Cancel::default(), &|_| panic!(
+                        "no second prompt"
+                    ))
+                    .0,
+                ToolStatus::Blocked
+            );
+            assert!(batch.message().is_none());
+        }
+        assert!(!Attachments::default().browser_failed);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn preview_uses_a_disposable_keychain_and_keeps_the_browser_sandbox() {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().canonicalize().unwrap();
+        let command = preview_command(&work, &work.join("local.html"), 640, 400).unwrap();
+        let args: Vec<_> = command.get_args().map(|s| s.to_string_lossy()).collect();
+        assert!(args.iter().any(|s| s == "--use-mock-keychain"));
+        assert!(!args.iter().any(|s| s == "--no-sandbox"));
+        assert!(
+            args.iter()
+                .any(|s| *s == format!("--user-data-dir={}", work.join("profile").display()))
+        );
+    }
 
     #[test]
     fn workspace_visuals_require_consent_and_never_become_a_new_task() {
@@ -255,6 +327,7 @@ mod tests {
         assert_eq!(status, ToolStatus::Done);
         assert!(!text.contains("base64"));
         let message = batch.message().unwrap();
+        assert!(batch.message().is_none());
         assert!(!transcript::user_intent(&message));
         assert_eq!(message.images, [ai::image_data(&png).unwrap()]);
         assert!(!format!("{message:?}").contains("base64"));

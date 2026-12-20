@@ -168,6 +168,8 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         tools.extend(external_defs);
     }
     let mut tool_budget = ToolBudget::default();
+    let mut refused = permissions::Refusals::default();
+    let mut visuals = visual::Attachments::default();
     let mut checks = completion::Checks::default();
     let budget = transcript::Budget::new(Some(&endpoint), &tools);
     let mut summary_failed = false;
@@ -192,6 +194,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 return;
             }
             while let Some(text) = next_note() {
+                refused = permissions::Refusals::default();
                 history.push(ChatMessage::new("user", &text));
                 emit(AgentEvent::Steered(text));
             }
@@ -375,6 +378,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             }
             if calls.is_empty() {
                 if let Some(text) = steer {
+                    refused = permissions::Refusals::default();
                     history.push(ChatMessage::new("user", &text));
                     emit(AgentEvent::Steered(text));
                     continue;
@@ -401,7 +405,6 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
             let single_call = calls.len() == 1;
             let mut pending = std::collections::VecDeque::new();
             let mut edits = edits::Batch::default();
-            let mut visuals = visual::Attachments::default();
             for (index, call) in calls.iter().cloned().enumerate() {
                 if cancel.is_cancelled()
                     || goal
@@ -471,6 +474,8 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     (ToolStatus::Denied, t!("agent-tool-unavailable").to_owned())
                 } else if let Some(r) = receipt {
                     (r.status, r.output.clone())
+                } else if scope.auto_review() && refused.contains(&call) {
+                    (ToolStatus::Denied, t!("agent-review-refused").to_owned())
                 } else if let Some(result) = prefetched {
                     let Ok(Some(files)) = &mut files else {
                         unreachable!()
@@ -569,60 +574,89 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     let mut policy = policy.expect("command policy was checked");
                     let mut review = None;
                     if let Some(candidate) = permissions::Candidate::for_call(scope, &call) {
-                        if let Some(goal) = &mut goal
-                            && !goal.before_request(emit.as_ref())
-                        {
-                            return;
-                        }
-                        emit(AgentEvent::ReviewingCommand(true));
-                        let result = candidate.assess(&endpoint, &cancel);
-                        emit(AgentEvent::ReviewingCommand(false));
-                        if let Some(goal) = &mut goal {
-                            goal.account(result.tokens, result.estimate, emit.as_ref());
-                            if !goal.sync(&cancel, emit.as_ref()) {
+                        let decision = if let Some(local) = candidate.local(files) {
+                            local
+                        } else {
+                            if let Some(goal) = &mut goal
+                                && !goal.before_request(emit.as_ref())
+                            {
                                 return;
                             }
-                        }
-                        if cancel.is_cancelled() {
-                            return;
-                        }
-                        if result.decision == permissions::CommandReview::ModelRead {
-                            policy = AgentCommandPolicy::Probe;
-                        }
-                        review = Some(result.decision);
+                            emit(AgentEvent::ReviewingCommand(true));
+                            let result = candidate.assess(files, &endpoint, &cancel);
+                            emit(AgentEvent::ReviewingCommand(false));
+                            if let Some(goal) = &mut goal {
+                                goal.account(result.tokens, result.estimate, emit.as_ref());
+                                if !goal.sync(&cancel, emit.as_ref()) {
+                                    return;
+                                }
+                            }
+                            if cancel.is_cancelled() {
+                                return;
+                            }
+                            result.decision
+                        };
+                        policy = match decision {
+                            permissions::CommandReview::ProjectRead => {
+                                AgentCommandPolicy::ProjectRead
+                            }
+                            permissions::CommandReview::ModelRead => AgentCommandPolicy::Probe,
+                            _ => policy,
+                        };
+                        review = Some(decision);
                     }
-                    match execute(
-                        files,
-                        &shell,
-                        &call,
-                        &cancel,
-                        policy,
-                        &|mut request| {
-                            if scope.auto_review()
-                                && let Some(local) = request.command_review
-                            {
-                                let decision = review.unwrap_or(local);
-                                request.title = decision.title().to_owned();
-                                request.command_review = Some(decision);
+                    if review == Some(permissions::CommandReview::Unavailable) {
+                        (
+                            ToolStatus::Blocked,
+                            t!("agent-review-no-verdict").to_owned(),
+                        )
+                    } else {
+                        let execution =
+                            if let Some(edit) = permissions::preview_cleanup(scope, files, &call) {
+                                permissions::apply_cleanup(files, &call, &edit, &cancel, &ask)
+                            } else {
+                                execute(
+                                    files,
+                                    &shell,
+                                    &call,
+                                    &cancel,
+                                    policy,
+                                    &|mut request| {
+                                        if scope.auto_review()
+                                            && let Some(local) = request.command_review
+                                        {
+                                            let decision = review.unwrap_or(local);
+                                            request.title = decision.title().to_owned();
+                                            request.command_review = Some(decision);
+                                        }
+                                        ask(request)
+                                    },
+                                    log,
+                                    &forward,
+                                )
+                            };
+                        match execution {
+                            Ok(Some((text, change))) => {
+                                if let Some(change) = change {
+                                    emit(AgentEvent::Changed(change));
+                                }
+                                (
+                                    ToolStatus::Done,
+                                    if command { text } else { truncate(&text) },
+                                )
                             }
-                            ask(request)
-                        },
-                        log,
-                        &forward,
-                    ) {
-                        Ok(Some((text, change))) => {
-                            if let Some(change) = change {
-                                emit(AgentEvent::Changed(change));
-                            }
-                            (
-                                ToolStatus::Done,
-                                if command { text } else { truncate(&text) },
-                            )
+                            Ok(None) => (ToolStatus::Denied, t!("agent-tool-denied").to_owned()),
+                            Err(e) => (ToolStatus::Failed, if command { e } else { truncate(&e) }),
                         }
-                        Ok(None) => (ToolStatus::Denied, t!("agent-tool-denied").to_owned()),
-                        Err(e) => (ToolStatus::Failed, if command { e } else { truncate(&e) }),
                     }
                 };
+                if scope.auto_review()
+                    && permitted
+                    && receipt.is_none()
+                    && status == ToolStatus::Denied
+                {
+                    refused.record(&call);
+                }
                 checks.record(&call, status);
                 tool_budget.record(&call, status);
                 let model_output = if command && receipt.is_none() && output.len() > FILE_LIMIT {

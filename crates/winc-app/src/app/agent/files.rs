@@ -27,6 +27,7 @@ pub(crate) struct Change {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Edit {
     pub(crate) change: Change,
+    pub(super) created_here: bool,
     workspace: PathBuf,
     pub(super) buffer: Option<(DocumentId, u64)>,
     digest: Option<[u8; 32]>,
@@ -46,9 +47,32 @@ pub(super) struct Files {
     pub(super) root: PathBuf,
     dir: Dir,
     observed: Mutex<BTreeMap<PathBuf, [u8; 32]>>,
+    // Only a successful, create-new file tool operation can establish ownership.
+    // A snapshot, a model message or a shell claiming success cannot.
+    created: BTreeMap<PathBuf, CreatedFile>,
     instructions: BTreeMap<PathBuf, String>,
     pub(super) buffers: Buffers,
     pub(super) store: Option<checkpoint::Store>,
+}
+
+#[derive(PartialEq, Eq)]
+struct CreatedFile {
+    hash: [u8; 32],
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl CreatedFile {
+    fn at(dir: &Dir, path: &Path, hash: [u8; 32]) -> Option<Self> {
+        #[cfg(unix)]
+        use cap_std::fs::MetadataExt;
+        let meta = dir.symlink_metadata(path).ok()?;
+        meta.is_file().then(|| Self {
+            hash,
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+        })
+    }
 }
 
 pub(super) fn relative(path: &str) -> Result<PathBuf, String> {
@@ -118,6 +142,7 @@ impl Files {
             store: None,
             instructions: Default::default(),
             observed: Default::default(),
+            created: Default::default(),
         })
     }
 
@@ -218,6 +243,7 @@ impl Files {
         }
         Ok(Arc::new(Edit {
             workspace: self.root.clone(),
+            created_here: digest.is_some_and(|hash| self.is_created_revision(&path, hash)),
             change: Change {
                 path: rel,
                 before,
@@ -245,7 +271,46 @@ impl Files {
         Ok(edit)
     }
 
-    fn check_write_path(&self, path: &Path) -> Result<(), String> {
+    pub(super) fn record_edit(&mut self, edit: &Edit, saved: bool) -> Result<(), String> {
+        use sha2::{Digest, Sha256};
+        let path = relative(&edit.change.path)?;
+        if saved
+            && (edit.change.before.is_none() || edit.created_here)
+            && let Some(file) = CreatedFile::at(
+                &self.dir,
+                &path,
+                Sha256::digest(edit.change.after.as_bytes()).into(),
+            )
+        {
+            self.created.insert(path.clone(), file);
+        } else {
+            self.created.remove(&path);
+        }
+        self.observe(&path, &edit.change.after);
+        Ok(())
+    }
+
+    pub(super) fn created_paths(&self) -> impl Iterator<Item = &Path> {
+        self.created.keys().map(PathBuf::as_path)
+    }
+
+    fn is_created_revision(&self, path: &Path, hash: [u8; 32]) -> bool {
+        self.created.get(path).is_some_and(|version| {
+            version.hash == hash && CreatedFile::at(&self.dir, path, hash).as_ref() == Some(version)
+        })
+    }
+
+    pub(super) fn created_unchanged(&self, path: &Path) -> bool {
+        use sha2::{Digest, Sha256};
+        self.created.get(path).is_some_and(|version| {
+            self.check_write_path(path).is_ok()
+                && self.is_created_revision(path, version.hash)
+                && regular(&self.dir, path)
+                    .is_ok_and(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == version.hash)
+        })
+    }
+
+    pub(super) fn check_write_path(&self, path: &Path) -> Result<(), String> {
         let mut current = PathBuf::new();
         if path
             .components()
@@ -353,6 +418,33 @@ impl Files {
     }
 
     pub(super) fn remove_created(&self, edit: &Edit) -> Result<(), String> {
+        self.remove_recorded(edit, None).map(|_| ())
+    }
+
+    pub(super) fn remove_preview(&mut self, edit: &Edit) -> Result<Option<Change>, String> {
+        let path = relative(&edit.change.path)?;
+        if !edit.created_here
+            || !path.starts_with(".preview")
+            || !edit
+                .digest
+                .is_some_and(|hash| self.is_created_revision(&path, hash))
+        {
+            return Err(t!("agent-undo-conflict").to_owned());
+        }
+        let record = self.remove_recorded(edit, self.store.as_ref())?;
+        self.created.remove(&path);
+        self.observed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&path);
+        Ok(record.map(checkpoint::DiskChange::into_change))
+    }
+
+    fn remove_recorded(
+        &self,
+        edit: &Edit,
+        store: Option<&checkpoint::Store>,
+    ) -> Result<Option<checkpoint::DiskChange>, String> {
         if self.root != edit.workspace {
             return Err("This edit belongs to another workspace".into());
         }
@@ -366,10 +458,36 @@ impl Files {
         let name = path.file_name().ok_or("Missing file name")?;
         let _guard = COMMIT.lock().unwrap_or_else(PoisonError::into_inner);
         let bytes = regular(&dir, Path::new(name)).map_err(|e| e.to_string())?;
-        if Some(<[u8; 32]>::from(Sha256::digest(bytes))) != edit.digest {
+        if Some(<[u8; 32]>::from(Sha256::digest(&bytes))) != edit.digest {
             return Err(t!("agent-undo-conflict").to_owned());
         }
-        dir.remove_file(name).map_err(|e| e.to_string())
+        let meta = dir.symlink_metadata(name).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err(t!("agent-undo-conflict").to_owned());
+        }
+        let record = if let Some(store) = store {
+            Some(checkpoint::DiskChange {
+                path: path.clone(),
+                observed: false,
+                before: Some(
+                    store
+                        .record_file(&bytes, checkpoint::mode(&meta))
+                        .map_err(|e| e.to_string())?,
+                ),
+                after: None,
+            })
+        } else {
+            None
+        };
+        if edit.created_here
+            && !edit
+                .digest
+                .is_some_and(|hash| self.is_created_revision(&path, hash))
+        {
+            return Err(t!("agent-undo-conflict").to_owned());
+        }
+        dir.remove_file(name).map_err(|e| e.to_string())?;
+        Ok(record)
     }
 }
 

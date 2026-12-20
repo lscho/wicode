@@ -18,6 +18,8 @@ pub enum AgentCommandPolicy {
     Default,
     /// A reviewed environment check. No workspace writes, network, or project executables.
     Probe,
+    /// Literal workspace reads using system utilities only. No network or workspace writes.
+    ProjectRead,
     /// Limit writes to the workspace, including when it sits in a temporary directory.
     Workspace {
         /// Whether sandboxed commands may connect to the network.
@@ -96,7 +98,9 @@ pub fn run_agent_command(
             cmd.env(key, value);
         }
     }
-    if matches!(policy, AgentCommandPolicy::Probe) {
+    if matches!(policy, AgentCommandPolicy::ProjectRead) {
+        cmd.env("PATH", "/usr/bin:/bin");
+    } else if matches!(policy, AgentCommandPolicy::Probe) {
         // Do not resolve a version check against a project-supplied PATH.
         cmd.env(
             "PATH",
@@ -175,11 +179,30 @@ fn isolation(
            (allow file-write* (subpath (param "SCRATCH")))
            (allow file-write-data (literal "/dev/null"))"#,
     );
-    if !matches!(policy, AgentCommandPolicy::Probe) {
+    if matches!(policy, AgentCommandPolicy::ProjectRead) {
+        // The app already checks each literal path. Keep the kernel boundary
+        // even if a path is swapped for a link between review and execution.
+        profile.push_str(
+            r#"
+            (deny file-read-data)
+            (allow file-read-data
+                (subpath (param "WORKSPACE")) (subpath (param "SCRATCH"))
+                (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+                (subpath "/usr/bin") (subpath "/bin") (subpath "/dev")
+                (literal "/") (literal "/private/etc/localtime"))"#,
+        );
+    } else if !matches!(policy, AgentCommandPolicy::Probe) {
         profile.push_str(r#"(allow file-write* (subpath (param "WORKSPACE")))"#);
     }
     for i in 0..PROTECTED.len() {
         use std::fmt::Write;
+        if matches!(policy, AgentCommandPolicy::ProjectRead) {
+            writeln!(
+                profile,
+                r#"(deny file-read-data (subpath (param "LOCK_{i}")))"#
+            )
+            .unwrap();
+        }
         writeln!(
             profile,
             r#"(deny file-write* (subpath (param "LOCK_{i}")))"#
@@ -441,6 +464,42 @@ impl Drop for AgentProcess {
         }
         let _ = self.child.wait();
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "requires the platform command sandbox"]
+fn project_inspections_only_read_workspace_files() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("other.txt"), "not public").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("other.txt"), path.join("link")).unwrap();
+    std::fs::create_dir(path.join(".wicode")).unwrap();
+    std::fs::write(path.join(".wicode/config.json"), "not public").unwrap();
+    std::fs::write(path.join("a.txt"), "first\nsecond\n").unwrap();
+    let run = |script| {
+        run_agent_command(
+            &Shell::with_vars(vec![("PATH".into(), path.as_os_str().into())]),
+            &path,
+            &path,
+            script,
+            Duration::from_secs(5),
+            &Cancel::default(),
+            AgentCommandPolicy::ProjectRead,
+            Arc::new(|_| {}),
+        )
+        .unwrap()
+    };
+    let result = run("ls -la && cat a.txt | head -1 && wc -l a.txt && test -f a.txt");
+    assert_eq!(result.code, Some(0), "{result:?}");
+    assert!(result.stdout.contains("first"));
+    for script in ["cat link", "cat .wicode/config.json", "echo x >blocked"] {
+        let result = run(script);
+        assert_ne!(result.code, Some(0), "{script} {result:?}");
+        assert!(!result.stdout.contains("not public"));
+    }
+    assert!(!path.join("blocked").exists());
 }
 
 #[cfg(all(test, target_os = "macos"))]

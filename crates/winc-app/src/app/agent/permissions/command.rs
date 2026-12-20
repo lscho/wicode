@@ -4,6 +4,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CommandReview {
     Probe,
+    ProjectRead,
+    PreviewCleanup,
     Expanded,
     Script,
     Other,
@@ -24,7 +26,17 @@ impl CommandReview {
             Some(_) => return Self::Expanded,
         }
         let script = args.string("command").unwrap_or_default();
-        if let Some(reason) = reviewer::guard(&script, &args.string("cwd").unwrap_or_default()) {
+        let cwd = args.string("cwd").unwrap_or_default();
+        // Looking up a command (even "which rm" or "command -v curl") is not
+        // an invocation. The entire literal grammar must match first.
+        if cfg!(target_os = "macos")
+            && probe(&script)
+            && !reviewer::sensitive(&script)
+            && reviewer::guard("pwd", &cwd).is_none()
+        {
+            return Self::Probe;
+        }
+        if let Some(reason) = reviewer::guard(&script, &cwd) {
             return reason;
         }
         if script.contains("<<")
@@ -37,11 +49,7 @@ impl CommandReview {
         {
             return Self::Script;
         }
-        if cfg!(target_os = "macos") && probe(&script) {
-            Self::Probe
-        } else {
-            Self::Other
-        }
+        Self::Other
     }
 
     pub(in crate::app::agent) fn model_approved(self) -> bool {
@@ -59,7 +67,7 @@ impl CommandReview {
             Self::Expanded => t!("agent-approve-command-expanded"),
             Self::Script => t!("agent-approve-command-script"),
             Self::Other => t!("agent-approve-command-unverified"),
-            Self::Probe => t!("agent-approve-command"),
+            Self::Probe | Self::ProjectRead | Self::PreviewCleanup => t!("agent-approve-command"),
         }
     }
 }
