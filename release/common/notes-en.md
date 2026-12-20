@@ -1,3 +1,11 @@
+## 0.0.4 · 2026-12-20
+
+- On macOS, Approve for me recognizes more read-only commands locally, including `cat src/main.rs | head -5`. These checks skip the full project snapshot.
+- If you decline a command, image inspection or page preview, Approve for me skips repeat requests for the rest of the turn until you give a new instruction.
+- On macOS, if model review times out or returns an invalid decision, WiCode blocks the command and explains why on the tool card.
+- On macOS, the agent can clean up a single unchanged file it created under `.preview` with the file tools during the current turn. Removing existing files or entire directories still requires approval.
+- Fixed a Chrome keychain prompt that could interrupt HTML previews on macOS. If the browser fails, WiCode stops launching previews for the rest of the turn.
+
 ## 0.0.3 · 2026-12-20
 
 - Drop images into a chat or paste screenshots. Images stay with drafts and conversations so you can ask follow-up questions after reopening a chat.
