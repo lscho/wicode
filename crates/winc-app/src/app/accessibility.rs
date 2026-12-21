@@ -275,7 +275,7 @@ impl App {
                 .editor
                 .workspace
                 .as_ref()
-                .map_or(crate::layout::PRODUCT_NAME, |workspace| {
+                .map_or(winc_layout::PRODUCT_NAME, |workspace| {
                     workspace.name.as_str()
                 });
             Frame::new(scale, self.layout.window, title)

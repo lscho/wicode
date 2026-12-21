@@ -1,6 +1,6 @@
 //! Accessibility for the settings dialog and its existing controls.
 use super::*;
-use crate::layout::{Setting, SettingControl, SettingsLayout, SettingsPage};
+use winc_layout::{Setting, SettingControl, SettingsLayout, SettingsPage};
 
 #[derive(Clone)]
 pub(crate) enum Control {

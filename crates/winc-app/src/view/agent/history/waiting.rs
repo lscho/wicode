@@ -4,8 +4,8 @@ use winc_i18n::t;
 use crate::app::{App, agent::WaitingStatus};
 use crate::icons;
 use crate::layout::agent::{GAP, column};
-use crate::theme::Palette;
 use crate::view::ellipsize;
+use winc_theme::Palette;
 
 pub(super) const HEIGHT: f32 = 24.0;
 

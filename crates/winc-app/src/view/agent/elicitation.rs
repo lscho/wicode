@@ -20,9 +20,7 @@ pub(super) fn draw(
     let message: Vec<_> = approval
         .detail
         .lines()
-        .flat_map(|line| {
-            crate::layout::wrap_text(line, inner, |s| frame.measure(Font::ui(small), s))
-        })
+        .flat_map(|line| winc_layout::wrap_text(line, inner, |s| frame.measure(Font::ui(small), s)))
         .take(2)
         .collect();
     let form = request.form();
@@ -30,7 +28,7 @@ pub(super) fn draw(
     let browser = request.browser();
     let options = form.map_or_else(Vec::new, |form| form.options());
     let address: Vec<_> = browser.map_or_else(Vec::new, |browser| {
-        crate::layout::wrap_text(browser.address(), inner, |s| {
+        winc_layout::wrap_text(browser.address(), inner, |s| {
             frame.measure(Font::ui(small), s)
         })
     });

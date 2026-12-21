@@ -101,7 +101,6 @@ preview-table-filter-summary = 顯示 { $shown } / { $total } 行
 preview-table-filter-clear-all = 清除篩選
 
 ## 在瀏覽器中開啟
-preview-browser-open = 在瀏覽器中開啟
 preview-browser-unsaved = 已在瀏覽器中開啟；瀏覽器顯示上次儲存的內容，不含未儲存的修改
 preview-browser-failed = 無法開啟瀏覽器：{ $error }
 preview-browser-none = 未設定預設瀏覽器

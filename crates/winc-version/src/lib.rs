@@ -9,7 +9,7 @@ pub const VERSION: &str = include_str!("../../../VERSION").trim_ascii();
 
 /// Winc compatibility level of the integrated plugin host. Keep this in step
 /// with upstream merges, independently of `WiCode`'s own release tags.
-pub const PLUGIN_API_VERSION: &str = "0.3.798";
+pub const PLUGIN_API_VERSION: &str = "0.3.1030";
 
 /// Name shown by the app and operating system.
 pub const PRODUCT_NAME: &str = "WiCode";

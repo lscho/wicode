@@ -141,6 +141,8 @@ impl App {
             MenuTarget::SearchResult(path, m)
         } else if let Some(index) = self.search_dock_context_target(x, y) {
             MenuTarget::SearchDock(index)
+        } else if let Some(value) = self.debug_variable_at(x, y) {
+            MenuTarget::DebugVariable(value)
         } else if let Some(i) = self.stash_context_target(x, y) {
             MenuTarget::StashRow(i)
         } else if let Some(oid) = self.history_context_target(x, y) {
@@ -245,8 +247,8 @@ impl App {
             MenuTarget::SkipOnSave => {
                 skip_menu(self.editor.languages(), &self.settings.listed.format)
             }
-            MenuTarget::Locale => locale_menu(),
-            MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
+            MenuTarget::Locale => locale_menu(self.locale_choices().len()),
+            MenuTarget::NamedTheme(dark) => (0..self.appearance.themes.list(*dark).len())
                 .map(|i| MenuEntry::Item(MenuCommand::NamedTheme(*dark, i), true))
                 .collect(),
             MenuTarget::Whitespace => whitespace_menu(),
@@ -276,6 +278,9 @@ impl App {
                 .collect(),
             MenuTarget::SearchStyle => (0..winc_config::SearchStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::SearchStyle(i), true))
+                .collect(),
+            MenuTarget::OpenFolderIn => (0..winc_layout::OPEN_FOLDER_CHOICES.len())
+                .map(|i| MenuEntry::Item(MenuCommand::OpenFolderIn(i), true))
                 .collect(),
             MenuTarget::DropFolder => (0..winc_config::FolderDrop::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::DropFolder(i), true))
@@ -313,7 +318,7 @@ impl App {
                 .map(|position| MenuEntry::Item(MenuCommand::OutlinePosition(position), true))
                 .collect(),
             MenuTarget::DefaultLanguage => {
-                document_language_menu(self.editor.languages(), false, &[])
+                document_language_menu(self.editor.languages(), false, &[], false)
             }
             MenuTarget::TerminalPosition => terminal_position_menu(),
             MenuTarget::TerminalTabPosition => terminal_tab_position_menu(),
@@ -498,6 +503,14 @@ impl App {
                     in_repo,
                     navigation,
                 );
+                let list = MenuEntry::Item(MenuCommand::ListBookmarks, true);
+                if active
+                    && self.takes_breakpoints()
+                    && let Some(at) = menu.iter().position(|entry| *entry == list)
+                {
+                    let toggle = MenuEntry::Item(MenuCommand::ToggleBreakpoint, true);
+                    menu.insert(at + 1, toggle);
+                }
                 // 光标在链接上时第一项是「打开链接」。
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));
@@ -547,6 +560,12 @@ impl App {
                     MenuEntry::Separator,
                     MenuEntry::Item(MenuCommand::SelectAll, true),
                 ]);
+                if selected {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::FindInFiles, true),
+                    ]);
+                }
                 // 右键点击图片时提供「在新标签中打开图片」和「图片大小」，两项同在一组。
                 let (picture, image) = (
                     self.preview.markdown.menu_picture.is_some(),
@@ -594,6 +613,12 @@ impl App {
                     menu.push(MenuEntry::Item(MenuCommand::CopyMarkdown, true));
                 }
                 menu.push(MenuEntry::Item(MenuCommand::SelectAll, true));
+                if has_selection {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::FindInFiles, true),
+                    ]);
+                }
                 if self.preview.markdown.menu_picture.is_some() {
                     menu.extend([
                         MenuEntry::Separator,
@@ -770,6 +795,7 @@ impl App {
                         reveal: self.document_reveal_path(*id).is_some(),
                     },
                     movable,
+                    self.link.shared.others(),
                     doc.is_pinned(),
                 );
                 // 与当前标签、其他标签比较：这个标签不能比较时都没有；右键的就是当前标签时前一项
@@ -848,14 +874,24 @@ impl App {
                     self.editor.languages(),
                     doc.path.is_some(),
                     &self.state.recent_languages,
+                    true,
                 )
             }
             // 代码块没有文件名，不列「按文件名识别」。
-            MenuTarget::CodeLanguage(_) => {
-                document_language_menu(self.editor.languages(), false, &self.state.recent_languages)
-            }
+            MenuTarget::CodeLanguage(_) => document_language_menu(
+                self.editor.languages(),
+                false,
+                &self.state.recent_languages,
+                false,
+            ),
             MenuTarget::ReadOnly(id) => {
-                let own = self.editor.document(*id).is_some_and(|doc| doc.is_locked());
+                let own = self.editor.document(*id).is_some_and(|doc| {
+                    if doc.preview_lockable() {
+                        doc.is_preview_locked()
+                    } else {
+                        doc.is_locked()
+                    }
+                });
                 read_only_menu(own, self.editor.all_locked())
             }
             MenuTarget::Keymap => {
@@ -990,6 +1026,21 @@ impl App {
                     .chain(rc.into_iter().filter(|_| self.latex_rc_skipped()))
                     .collect()
             }
+            MenuTarget::DebugConfigs => {
+                let choices = self.debug_choices();
+                let folder = self.debug_config_folder().is_some();
+                let mut entries: Vec<_> = (0..choices.len())
+                    .map(|i| MenuEntry::Item(MenuCommand::DebugSelect(i), true))
+                    .collect();
+                if !entries.is_empty() {
+                    entries.push(MenuEntry::Separator);
+                }
+                entries.push(MenuEntry::Item(MenuCommand::RunEdit, folder));
+                entries
+            }
+            MenuTarget::DebugVariable(value) => {
+                vec![MenuEntry::Item(MenuCommand::Copy, !value.is_empty())]
+            }
             MenuTarget::RunConfigs => {
                 // 各目录的配置之间以分隔线隔开。
                 let mut entries = Vec::new();
@@ -1087,16 +1138,24 @@ impl App {
                 .filter(|(_, remote)| !remote.starts_with('-'))
                 .map(|(i, _)| MenuEntry::Item(MenuCommand::FormRemote(i), true))
                 .collect(),
-            MenuTarget::LogFile(_, path) => {
+            MenuTarget::LogFile(i, path) => {
                 let in_worktree = self
                     .log_view()
                     .and_then(|v| v.compare.as_ref())
                     .is_some_and(|c| c.worktree);
+                let restorable = self.log_file(*i).is_some_and(|f| {
+                    if in_worktree {
+                        f.change != winc_editor::git::Change::Added
+                    } else {
+                        f.change != winc_editor::git::Change::Deleted
+                    }
+                }) && self.log_file_revision().is_some();
                 log_file_menu(
                     self.may_exist(path),
                     self.relative_path(path).is_some(),
                     self.can_reveal_file(path),
                     !in_worktree,
+                    restorable,
                 )
             }
             MenuTarget::LogCommits(oids) => {
@@ -1250,6 +1309,7 @@ impl App {
                 | MenuTarget::AiThinking
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
+                | MenuTarget::OpenFolderIn
                 | MenuTarget::DropFolder
                 | MenuTarget::TreeSortOrder
                 | MenuTarget::SearchStyle
@@ -1291,6 +1351,7 @@ impl App {
             MenuTarget::AiThinking => Some(Setting::AiThinking),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
+            MenuTarget::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
             MenuTarget::TreeSortOrder => Some(Setting::TreeSortOrder),
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
@@ -1414,7 +1475,7 @@ impl App {
 
     /// 文件树工具栏「⋯」的菜单：列出收起的各个工具，按工具栏中的顺序排列。
     pub(super) fn tree_tools_menu(&self) -> Vec<MenuEntry> {
-        crate::layout::folded_tools(self.hits.tree_tools.len())
+        winc_layout::folded_tools(self.hits.tree_tools.len())
             .iter()
             .map(|&tool| {
                 let command = match tool {

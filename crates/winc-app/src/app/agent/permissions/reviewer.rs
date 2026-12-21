@@ -259,7 +259,7 @@ impl Candidate {
                 &reviewer,
                 &messages,
                 &[],
-                crate::web::curl(),
+                crate::web::ai_curl(),
                 cancel,
                 Arc::new(|_| {}),
             )

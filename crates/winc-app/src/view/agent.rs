@@ -402,7 +402,7 @@ fn draw_draft_images(app: &mut App, frame: &mut Frame<'_>, p: &Palette, strip: R
     }
 }
 
-fn focus_outline(frame: &mut Frame<'_>, rect: Rect, clip: Rect, palette: &crate::theme::Palette) {
+fn focus_outline(frame: &mut Frame<'_>, rect: Rect, clip: Rect, palette: &winc_theme::Palette) {
     let line = 1.5;
     let color = palette.accent;
     for area in [
@@ -607,7 +607,7 @@ fn draw_approval(app: &mut App, frame: &mut Frame<'_>, p: &Palette, body: Rect, 
         preview
             .lines()
             .flat_map(|line| {
-                crate::layout::wrap_text(line, room, |s| frame.measure(Font::ui(small), s))
+                winc_layout::wrap_text(line, room, |s| frame.measure(Font::ui(small), s))
             })
             .take(if mcp_call { 2 } else { 3 })
             .collect::<Vec<_>>()

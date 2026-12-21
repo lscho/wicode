@@ -236,7 +236,7 @@ fn a_provider_draft_owns_its_catalog_and_model_edits() {
     assert!(
         app.ai_model_details(Setting::AiThinkingProfile)
             .unwrap()
-            .contains(crate::layout::thinking_label(ThinkingLevel::Max))
+            .contains(winc_layout::thinking_label(ThinkingLevel::Max))
     );
     shoot_if_asked(&mut app, "ai-thinking-auto");
     fill(&mut app, Setting::AiModelContext, "131072");

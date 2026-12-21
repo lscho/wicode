@@ -62,11 +62,11 @@ impl App {
     pub(crate) fn toggle_agent_menu(&mut self, kind: AgentMenuKind) {
         if kind == AgentMenuKind::Model && self.agent_models().is_empty() {
             let setting = if self.agent_provider_name().is_some() {
-                crate::layout::Setting::AiFetchModels
+                winc_layout::Setting::AiFetchModels
             } else if self.config.ai_providers.is_empty() {
-                crate::layout::Setting::AiProviderAdd
+                winc_layout::Setting::AiProviderAdd
             } else {
-                crate::layout::Setting::AiProjectProvider
+                winc_layout::Setting::AiProjectProvider
             };
             self.show_setting(setting);
             return;

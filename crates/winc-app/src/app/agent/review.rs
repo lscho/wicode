@@ -315,7 +315,7 @@ impl Request {
                     endpoint,
                     &messages,
                     tools,
-                    crate::web::curl(),
+                    crate::web::ai_curl(),
                     cancel,
                     Arc::new(|_| {}),
                     None,

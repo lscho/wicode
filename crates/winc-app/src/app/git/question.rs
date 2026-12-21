@@ -14,8 +14,8 @@ use crate::app::NoticeKind;
 use crate::app::lifecycle::notice::NoticeAction;
 use crate::app::{App, Focus, TextField, UserEvent};
 use crate::askpass::{CONFIRMED, InputKind, Listener, Prompt, Question, host_of};
-use crate::layout::DialogPart;
 use crate::winc::WindowProxy;
+use winc_layout::DialogPart;
 
 /// 询问对话框中的一行只读信息。
 pub(crate) struct QuestionValue {
@@ -75,6 +75,32 @@ impl QuestionView {
                 placeholder: t!("git-go-to-placeholder"),
             }],
             confirm: t!("git-go-to-button"),
+            remember: "",
+        }
+    }
+
+    /// 返回「新建标签」对话框的内容：提交 `at` 的提交号，名称和说明两个输入框。
+    pub(super) fn new_tag(at: &str) -> Self {
+        Self {
+            title: t!("git-tag-new-title").to_owned(),
+            message: None,
+            message_lines: 0,
+            values: vec![QuestionValue {
+                label: t!("git-compare-commit"),
+                text: super::log::short(at).to_owned(),
+                mono: true,
+            }],
+            inputs: vec![
+                QuestionInput {
+                    label: t!("common-dialog-name"),
+                    placeholder: "v1.0.0",
+                },
+                QuestionInput {
+                    label: t!("git-tag-new-message"),
+                    placeholder: t!("git-tag-new-message-placeholder"),
+                },
+            ],
+            confirm: t!("git-form-create"),
             remember: "",
         }
     }

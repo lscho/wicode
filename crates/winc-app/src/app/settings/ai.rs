@@ -73,13 +73,11 @@ pub(super) struct CatalogRead {
 fn read_catalog(mut endpoint: Endpoint, reference: Option<&str>) -> Result<Vec<ModelInfo>, String> {
     let cancel = winc_editor::shell::Cancel::default();
     crate::credentials::unlock_ai_key(&mut endpoint, reference)?;
-    fetch_endpoint_catalog(&endpoint, crate::web::isolated_curl(), &cancel).map_err(|error| {
-        match error {
-            winc_editor::ai::AiError::Status(code, _) => format!("HTTP {code}"),
-            winc_editor::ai::AiError::Empty => t!("settings-ai-fetch-empty").to_owned(),
-            winc_editor::ai::AiError::Send(_) | winc_editor::ai::AiError::Incomplete => {
-                t!("settings-ai-fetch-unavailable").to_owned()
-            }
+    fetch_endpoint_catalog(&endpoint, crate::web::ai_curl(), &cancel).map_err(|error| match error {
+        winc_editor::ai::AiError::Status(code, _) => format!("HTTP {code}"),
+        winc_editor::ai::AiError::Empty => t!("settings-ai-fetch-empty").to_owned(),
+        winc_editor::ai::AiError::Send(_) | winc_editor::ai::AiError::Incomplete => {
+            t!("settings-ai-fetch-unavailable").to_owned()
         }
     })
 }
@@ -204,7 +202,7 @@ impl App {
         let levels = profile
             .levels()
             .skip(1)
-            .map(crate::layout::thinking_label)
+            .map(winc_layout::thinking_label)
             .collect::<Vec<_>>();
         let detail = if levels.is_empty() {
             if source == ThinkingSource::Unknown {
@@ -436,7 +434,7 @@ impl App {
             .as_deref()
             .filter(|name| self.config.ai_named_service(name).is_some())
             .map_or(Setting::AiProviderAdd, |name| {
-                Setting::AiProviderItem(crate::layout::kept(name))
+                Setting::AiProviderItem(winc_layout::kept(name))
             });
         self.clear_ai_provider_editor();
         self.settings.selected = selected;

@@ -59,6 +59,7 @@ impl App {
             terminal: terminal::TerminalPanel::default(),
             agent: agent::AgentState::default(),
             run: terminal::run::RunConfigs::default(),
+            debug: Default::default(),
             remote_projects: Default::default(),
             store: crate::app::settings::Store {
                 problems: Vec::new(),
@@ -70,17 +71,19 @@ impl App {
             },
             config,
             plugins: None,
-            plugin_command_runs: Default::default(),
-            plugin_secrets: Default::default(),
-            theme_choice,
+            plugin_runtime: Default::default(),
             state: State::default(),
             lsp: Default::default(),
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),
             palette,
-            themes,
-            themes_edited_at: None,
+            appearance: lifecycle::appearance::AppearanceState {
+                theme_choice,
+                themes,
+                themes_edited_at: None,
+                wallpaper: Default::default(),
+            },
             fonts,
             metrics,
             focus: Focus::Editor,
@@ -104,7 +107,7 @@ impl App {
                 text_drag_doc: None,
                 cursor_inside: false,
             },
-            touch: Default::default(),
+            input: Default::default(),
             window: Default::default(),
             blink: Default::default(),
             ime: Default::default(),
@@ -156,7 +159,6 @@ impl App {
                 caret_motion: None,
             },
             release_notes: Default::default(),
-            wallpaper: Default::default(),
             key_path: Default::default(),
             panels: crate::app::workspace::Panels {
                 tree: Default::default(),
@@ -225,6 +227,7 @@ impl App {
                 solo: false,
                 open_alone: None,
                 project_offer: None,
+                project_icon: Default::default(),
                 changes_due: None,
                 rereads: Default::default(),
                 saves: Default::default(),
@@ -240,8 +243,6 @@ impl App {
                 commands: Vec::new(),
                 closed: Vec::new(),
             },
-            pending_chord: None,
-            taps: Default::default(),
             setup: Default::default(),
             settings: SettingsState::default(),
             format: FormatState::new(formatter()),
@@ -274,6 +275,7 @@ impl App {
                 dirty: true,
                 agent_waiting_pulse: false,
                 agent_progress_wake: None,
+                incremental: Default::default(),
                 after_paint: None,
             },
             link: crate::app::lifecycle::AppLink {
@@ -302,6 +304,7 @@ impl App {
         }
         app.load_changelists_from_state();
         app.prepare_remote_servers(true);
+        app.refresh_project_icon();
         app
     }
 

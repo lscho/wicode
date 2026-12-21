@@ -2,9 +2,9 @@ use super::*;
 use crate::app::PopupRow;
 use crate::app::input::context_menu::MenuCommand;
 use crate::app::snapshot::{blank_app, click, paint, shoot_if_asked};
-use crate::keymap::Action;
 use crate::layout::agent::HistoryAction;
 use cpui_render::Rect;
+use winc_keymap::Action;
 use winit::event::{MouseScrollDelta, TouchPhase};
 
 fn middle(rect: Rect) -> (f32, f32) {

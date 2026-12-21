@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::Focus;
-use crate::keymap::Action;
 use crate::layout::agent::{GAP, PAD, column};
+use winc_keymap::Action;
 use winc_typeset::Item;
 use winit::event::MouseButton;
 
@@ -165,7 +165,7 @@ fn selecting_all_copies_offscreen_rows_without_retaining_their_layout_or_hidden_
 
 #[test]
 fn shift_click_clipboard_menu_and_next_match_preserve_the_editor_selection() {
-    use crate::keymap::{KeyCode, Mods, Stroke};
+    use winc_keymap::{KeyCode, Mods, Stroke};
     use winit::keyboard::ModifiersState;
     let dir = sample_folder("agent-history-shortcuts");
     let mut app = app_with(&dir.join("short.rs"), false);

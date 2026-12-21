@@ -34,7 +34,7 @@ pub(crate) mod worktree;
 
 use crate::app::NoticeAction;
 use crate::app::scroll::set_scroll_line;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -54,13 +54,15 @@ pub(crate) use diffs::DiffKind;
 // Git 的测试（只在 Unix 上编译）按 `crate::app::git::Target` 打开差异。
 use super::{App, Focus, UserEvent};
 use crate::app::NoticeKind;
-use crate::layout::SidebarView;
 #[cfg(all(test, unix))]
 pub(super) use diffs::Target;
 use diffs::{DiffTab, Prepared};
+use winc_layout::SidebarView;
 
 /// Git 视图可见时补查本地状态的间隔；系统漏发通知时定期重新读取（取自调参）。
 const STATUS_RECHECK: Duration = Duration::from_secs(5);
+/// Git 视图可见时补查远端状态的间隔，减少监视范围不足时的远端请求。
+const REMOTE_STATUS_RECHECK: Duration = Duration::from_secs(15);
 /// 文件监视触发的后台刷新合并等待时长：多 Agent 密集写工作树时把连续事件合并为一次，避免进程风暴。
 const WATCH_COALESCE: Duration = Duration::from_millis(350);
 /// 后台其他分支/标签变动触发的日志重拉合并等待时长：避免多 Agent 连续提交时提交图反复清空重建。
@@ -157,13 +159,20 @@ struct Refs {
     history: Option<winc_editor::git::RecentHistory>,
 }
 
-/// 读取分支和改动数的位置数上限（个）。
+/// 读取各位置的分支和改动数时，每读完多少个位置写入一次结果（个）。
 ///
-/// 每个位置运行一次 `git status`；该上限避免包含大量仓库的目录在后台占用过多进程。
-const SUMMARY_REPOSITORIES: usize = 32;
+/// 各位置逐个读取，同时只运行一个 `git` 进程。仓库很多时先读完的位置不必等待其余位置。
+const SUMMARY_BATCH: usize = 32;
 
-/// 后台深层查找的结果：（查找的目录，找到的仓库）。
-type ScannedRepositories = (PathBuf, Vec<PathBuf>);
+/// 后台仓库扫描的结果。
+struct ScannedRepositories {
+    /// 查找的根目录。
+    dir: PathBuf,
+    /// 找到的仓库列表。
+    found: Vec<PathBuf>,
+    /// 确认已不存在的已知仓库列表。
+    missing: Vec<PathBuf>,
+}
 /// 等着确认的推送：要做的推送、推送的源、会送出的提交和实际推到的目标。
 pub struct PushPreview {
     pub intent: commit::PushIntent,
@@ -285,14 +294,18 @@ pub(crate) struct GitState {
     places: std::cell::RefCell<Option<location_picker::PlacesCache>>,
     /// 当前仓库各工作树相对当前 `HEAD` 的差异，与 `summaries` 一起读取。
     summary_divergence: Arc<Mutex<HashMap<PathBuf, location_picker::Divergence>>>,
-    /// 正在运行的读取；重新读取时取消。
+    /// 正在运行的读取；重新读取全部仓库时取消。
     summaries_running: Option<Cancel>,
+    /// 正在运行的读取尚未读到的仓库，读取结束后为 `None`。
+    summaries_queue: Arc<Mutex<Option<VecDeque<PathBuf>>>>,
+    /// 当前仓库的状态刷新后是否重读其他仓库：变化可能不只发生在当前仓库时为 `true`。
+    pub(in crate::app) others_wanted: bool,
     /// 后台深层查找（[`App::git_scan_repositories`]）的结果。
     scanned: Arc<Mutex<Option<ScannedRepositories>>>,
     /// 正在运行的深层查找；重新查找时取消。
     scan_running: Option<Cancel>,
-    /// 没有当前仓库时，查找进行期间是否又报告了 `.git` 的出现或重新扫描；查找结束后再查找一次。
-    scan_again: bool,
+    /// 查找期间收到的新仓库变化通知：`Some(true)` 表示需要完整重扫，`Some(false)` 表示仅核对已知仓库。
+    scan_again: Option<bool>,
     /// 共用的 `git`（[`SharedGit`]），第一次使用时在后台查找。
     pub(super) tool: SharedGit,
     /// 最近一次成功的 `git status`。
@@ -338,7 +351,7 @@ pub(crate) struct GitState {
     ignored_paths: HashSet<PathBuf>,
     /// 正在运行的刷新；`None` 表示没有在运行。
     running: Option<Cancel>,
-    /// 下一次补查本地状态的时刻；Git 视图不可见时不安排。
+    /// 下一次补查状态的时刻，Git 视图不可见或正在刷新时不安排。
     recheck_due: Option<Instant>,
     /// 文件监视合并刷新到期时刻：在窗口期内吸收连续事件，到期后合并执行一次刷新。
     pub(super) refresh_due: Option<Instant>,
@@ -447,9 +460,11 @@ impl Default for GitState {
             places: std::cell::RefCell::new(None),
             summary_divergence: Arc::default(),
             summaries_running: None,
+            summaries_queue: Arc::default(),
+            others_wanted: false,
             scanned: Arc::default(),
             scan_running: None,
-            scan_again: false,
+            scan_again: None,
             tool: SharedGit::default(),
             status: None,
             branches: Vec::new(),
@@ -565,6 +580,7 @@ impl GitState {
         self.conflict_preview = None;
         self.recheck_due = None;
         self.refs_wanted = false;
+        self.others_wanted = false;
         self.root = None;
         self.push_preview = Arc::default();
         self.transfer_commits = Arc::default();
@@ -600,7 +616,7 @@ impl App {
     }
 
     /// 目录监视中只有索引或工作区文件变化时刷新状态，引用或配置变化时一并读取分支。
-    /// 没有当前仓库或当前仓库已删除时改为重新查找仓库。
+    /// 仓库根目录或其上级目录变化时核对仓库，确认仓库消失后重新查找。
     ///
     /// 是否被忽略以 `git` 上次给出的忽略列表为准（[`GitState::is_ignored`]）。该列表只含未跟踪的
     /// 路径，因此已跟踪的文件即使匹配忽略规则，其改动仍然触发刷新。不在列表中的新文件触发一次
@@ -614,27 +630,26 @@ impl App {
             repository,
             git_config,
         } = *changes;
+        if !self.git_enabled() {
+            return;
+        }
         // 没有当前仓库时，只有 `.git` 本身出现或重新扫描才可能多出仓库；其余的 `git` 变化来自
         // 查找范围之外的仓库（依赖目录中的仓库等），不重新查找。更深的仓库由后台查找加入。
-        let found = match self.git.root {
-            None => rescan || repository,
-            Some(_) => rescan || git,
-        };
-        if found && self.git_enabled() && self.git_root_stale() {
-            // 查找进行期间的通知合并为查找结束后的一次。
-            if self.git.root.is_none() && self.git_scanning() {
-                self.git.scan_again = true;
-                return;
+        if self.git.root.is_none() {
+            if rescan || repository {
+                self.git_find_first();
             }
-            self.git_rediscover();
-            self.git_scan_repositories();
             return;
+        }
+        if self.git_repositories_changed(changes) {
+            self.git_rediscover_with(rescan || repository);
         }
         let Some(root) = self.git.root.as_deref() else {
             return;
         };
-        let other = self.git.touches_other_repository(paths, root);
+        let others = self.git.other_repositories_of(paths, root);
         if rescan || git {
+            self.git.others_wanted = true;
             self.git.refs_wanted |= rescan || !git_index_only;
             self.git.config_wanted |= rescan || git_config;
             self.schedule_git_refresh();
@@ -644,9 +659,36 @@ impl App {
         {
             self.schedule_git_refresh();
         }
-        // 其他仓库里的文件变了：重新读取它们的状态，文件树里的标记随之更新。
-        if other {
-            self.git_read_summaries();
+        // 其他仓库里的文件变了：重新读取这些仓库的状态，文件树里的标记随之更新。
+        self.git_reread_summaries(others);
+    }
+
+    /// 在没有前台分支操作或暂存进行时立即刷新状态，否则退回合并节流调度。
+    fn trigger_git_refresh(&mut self) {
+        if self.git.branch.running.is_none() && !self.git.commit.staging_active() {
+            self.git_refresh_status();
+        } else {
+            self.schedule_git_refresh();
+        }
+    }
+
+    /// 编辑器保存文档 `id` 后，若文件属于当前或已知仓库且未被忽略，立即触发 Git 状态刷新，
+    /// 无需等待文件监视往返及二次防抖。
+    pub(in crate::app) fn git_document_saved(&mut self, id: DocumentId) {
+        if !self.git_enabled() {
+            return;
+        }
+        let Some(path) = self.editor.document(id).and_then(|d| d.path.clone()) else {
+            return;
+        };
+        if let Some(root) = self.git.root.as_deref() {
+            let others = self
+                .git
+                .other_repositories_of(std::slice::from_ref(&path), root);
+            if path.starts_with(root) && !self.git.is_ignored(&path) {
+                self.trigger_git_refresh();
+            }
+            self.git_reread_summaries(others);
         }
     }
 
@@ -686,7 +728,7 @@ impl App {
             return;
         }
         self.git.refresh_due = None;
-        self.git.recheck_due = Some(Instant::now() + STATUS_RECHECK);
+        self.git.recheck_due = None;
         // 尚未读取到状态时（刚打开、上次出错）同样没有分支列表，因此一并读取。
         let first = self.git.status.is_none();
         let refs = std::mem::take(&mut self.git.refs_wanted) || first;
@@ -709,6 +751,9 @@ impl App {
                 Err(e) => (Err(e.to_string()), None),
                 Ok(git) => {
                     let (root, cancel) = (&root, &cancel);
+                    if read_config {
+                        git.invalidate_inspection(root);
+                    }
                     // 先读状态：其中对仓库配置的检查结果会被记住，随后同时进行的各项直接使用，
                     // 不各自再检查一遍。
                     let status = git.status(root, cancel);
@@ -812,7 +857,6 @@ impl App {
         let mut changed = false;
         let mut refreshed = false;
         let mut reread = false;
-        let mut others = false;
         while let Ok(outcome) = self.git.receiver.try_recv() {
             if self.git.root.as_deref() != Some(outcome.root.as_path()) {
                 continue;
@@ -924,11 +968,12 @@ impl App {
                             listed = true;
                         }
                         // 只有工作树列表变动、提交视图正在展示其他仓库、或位置选择器打开时才扫描
-                        // 其他位置；避免单仓库视图下每次 `.git` 变动都串行扫描多达 32 个工作树。
+                        // 其他位置；避免单仓库视图下每次 `.git` 变动都串行扫描所有工作树。
                         if listed
                             || (self.commit_shows_others() && self.commit_shown())
                             || self.picker_lists_locations()
                         {
+                            self.git.others_wanted = false;
                             self.git_read_summaries();
                         }
                     }
@@ -936,9 +981,6 @@ impl App {
                     self.git.missing = false;
                     self.fetch_last_commit();
                     refreshed = true;
-                    // 只读了状态的这次刷新没有读其他仓库：列着其他仓库时补读，文件保存后各仓库的
-                    // 更改一起更新。
-                    others |= !had_refs;
                     if had_refs {
                         self.start_waiting_logs();
                     }
@@ -974,9 +1016,13 @@ impl App {
         if changed {
             self.check_git_trust();
             if std::mem::take(&mut self.git.again) {
-                self.schedule_git_refresh();
+                self.trigger_git_refresh();
             }
-            if others && self.commit_shows_others() && self.commit_shown() {
+            // 只读了状态的刷新没有读其他仓库：列着其他仓库并且它们可能有变化时补读。
+            if std::mem::take(&mut self.git.others_wanted)
+                && self.commit_shows_others()
+                && self.commit_shown()
+            {
                 self.git_read_summaries();
             }
             if refreshed {

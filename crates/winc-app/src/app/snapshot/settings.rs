@@ -40,7 +40,7 @@ fn settings_window_header_clears_window_controls() {
     shoot_if_asked(&mut app, "settings-window-plugins");
     let layout = app.settings_layout();
     let tools = layout.row(Setting::InstallPlugin).unwrap();
-    let search = crate::layout::plugin_search_rect(tools);
+    let search = winc_layout::plugin_search_rect(tools);
     assert_eq!(app.window_control_rects().count(), 3);
     let items = [keys.search, keys.record, search, tools.control];
     let end = app.layout.controls.x - 8.0;
@@ -87,7 +87,7 @@ fn remote_settings_page_shows_global_defaults_and_host_overrides() {
 
 #[test]
 fn palette_shortcuts_outline_toggle_and_open_global_config() {
-    use crate::keymap::Action;
+    use winc_keymap::Action;
 
     let dir = search_folder("keymap-commands-preview");
     let config_path = dir.join("config.json");
@@ -117,7 +117,7 @@ fn palette_shortcuts_outline_toggle_and_open_global_config() {
     assert_eq!(app.settings.selected.page(), SettingsPage::Keys);
     assert_eq!(
         app.settings.key_edit.as_ref().map(|e| e.row),
-        Some(crate::keymap::RowId::Action(Action::CollapseAllFolders))
+        Some(winc_keymap::RowId::Action(Action::CollapseAllFolders))
     );
     shoot_if_asked(&mut app, "settings-keys-jump-light");
 
@@ -139,7 +139,7 @@ fn palette_shortcuts_outline_toggle_and_open_global_config() {
 #[test]
 fn scrolling_settings_over_an_agent_tab_leaves_the_chat_in_place() {
     use crate::app::agent::{Message, Role};
-    use crate::keymap::Action;
+    use winc_keymap::Action;
     use winit::dpi::PhysicalPosition;
     use winit::event::{MouseScrollDelta, TouchPhase};
 

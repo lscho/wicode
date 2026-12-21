@@ -21,7 +21,7 @@ use crate::layout::agent::{
     Code, GAP, GROUP_HEADER, HEADER, HistoryAction, PAD, Row, Section, TableBar, TableKey,
     ToolGroup, column,
 };
-use crate::theme::{PROSE_FONT, Palette};
+use winc_theme::{PROSE_FONT, Palette};
 pub(super) mod groups;
 mod messages;
 pub(super) use messages::icon as message_icon;
@@ -1213,8 +1213,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 crate::view::preview::markdown::draw_table_fades(
                     false, frame, p, scroller, area, offset, clip,
                 );
-                if let Some(thumb) =
-                    crate::layout::hscrollbar_thumb(track, offset, scroller.content)
+                if let Some(thumb) = winc_layout::hscrollbar_thumb(track, offset, scroller.content)
                 {
                     let color = if visible.contains(mouse.0, mouse.1) {
                         p.scrollbar_active

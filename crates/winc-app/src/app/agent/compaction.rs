@@ -97,8 +97,14 @@ fn summarize(
         }
         input.push_str(&tail[..end]);
         tail = &tail[end..];
-        summary = ai::complete(endpoint, INSTRUCTIONS, &input, crate::web::curl(), cancel)
-            .map_err(|e| describe_ai_error(&e))?;
+        summary = ai::complete(
+            endpoint,
+            INSTRUCTIONS,
+            &input,
+            crate::web::ai_curl(),
+            cancel,
+        )
+        .map_err(|e| describe_ai_error(&e))?;
         let end = token_prefix(&summary, output_limit);
         if end < summary.len() {
             summary.truncate(end);

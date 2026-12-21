@@ -74,15 +74,15 @@ pub(super) fn highlight(
                     color: fill,
                     radius: 2.0,
                 });
-                let background = crate::theme::mix(fill, palette.group_bg, fill.a);
-                if crate::theme::contrast(*color, background) < 4.5 {
+                let background = winc_theme::mix(fill, palette.group_bg, fill.a);
+                if winc_theme::contrast(*color, background) < 4.5 {
                     let byte = |n| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
                     foreground.push(Item::Text {
                         x: left,
                         baseline: *baseline,
                         font: *font,
                         text: text.subslice(byte(from)..byte(to)),
-                        color: crate::theme::readable(palette.text, background, 4.5),
+                        color: winc_theme::readable(palette.text, background, 4.5),
                         span: None,
                     });
                 }

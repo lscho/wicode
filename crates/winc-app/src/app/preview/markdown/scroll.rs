@@ -1,8 +1,8 @@
 //! Markdown 预览的滚动：滚轮、目录与锚点的跳转、表格的横向滚动，以及与源代码一侧的同步。
 
 use super::*;
-use crate::layout::drawn_scroll_line;
 use winc_editor::Document;
+use winc_layout::drawn_scroll_line;
 
 /// 标题列表中列出的范围：标题超过可显示的行数时只列出连续的一段，可按行滚动。
 #[derive(Debug, Clone, Copy, Default)]
@@ -110,35 +110,6 @@ pub(super) struct FindMarks {
 }
 
 impl App {
-    /// 在切换显示方式之前调用：返回只看预览时预览顶部对应的原文行号（小数）。
-    ///
-    /// 切换为源代码或分栏后，文字滚动到该行（[`App::scroll_text_to`]）；不是只看预览或尚未
-    /// 排版时为 `None`。切换为只看预览时，记录在排版完成后对齐一次（见
-    /// [`App::align_markdown_once`]）；光标所在的块在预览上开始编辑后才显示原文。
-    pub(in crate::app) fn leave_markdown_mode(&mut self, mode: PreviewMode) -> Option<f32> {
-        // 编辑区与预览的光标位置不能互相比较：换了显示方式时直接出现在新位置，不滑过去。
-        self.caret_hidden();
-        let doc = self.editor.active()?;
-        let old = doc.preview_mode();
-        self.preview.markdown.followed = None;
-        self.preview.markdown.editing = None;
-        if old == mode || !doc.preview_kind().is_some_and(PreviewKind::typeset) {
-            return None;
-        }
-        if mode == PreviewMode::Preview {
-            self.preview.markdown.align = Some(doc.id);
-            return None;
-        }
-        let laid = self.preview.markdown.layout.as_ref()?;
-        (old == PreviewMode::Preview && self.preview.markdown.doc == Some(doc.id)).then(|| {
-            let (scroll, lines) = (self.preview.markdown.scroll(), &self.preview.markdown.lines);
-            match lines {
-                Some(map) => map.source_of(f64::from(laid.line_of_y(scroll, map.count))) as f32,
-                None => laid.line_of_y(scroll, doc.text().line_count()),
-            }
-        })
-    }
-
     /// 返回预览查找结果的纵坐标，单位为逻辑像素。
     pub(crate) fn markdown_find_marks(&mut self) -> Option<&[usize]> {
         if self.layout.search.h <= 0.0 && !self.vim_highlights() {
@@ -195,9 +166,9 @@ impl App {
             return;
         };
         let track = list.track;
-        if let Some(thumb) = crate::layout::scrollbar_thumb(track, 0.0, content) {
+        if let Some(thumb) = winc_layout::scrollbar_thumb(track, 0.0, content) {
             let max = content - track.h;
-            let to = crate::layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, max);
+            let to = winc_layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, max);
             let first = (to / list.row).round() as isize;
             list.shift += first - list.first as isize;
             self.request_redraw();
@@ -244,11 +215,11 @@ impl App {
             return;
         };
         let scroll = self.markdown_table_scroll(bar.key);
-        let Some(thumb) = crate::layout::hscrollbar_thumb(bar.track, scroll, bar.content) else {
+        let Some(thumb) = winc_layout::hscrollbar_thumb(bar.track, scroll, bar.content) else {
             return;
         };
         let max = bar.content - bar.track.w;
-        let to = crate::layout::scroll_for_thumb(bar.track.x, bar.track.w, thumb.w, x, grab, max);
+        let to = winc_layout::scroll_for_thumb(bar.track.x, bar.track.w, thumb.w, x, grab, max);
         if let Some(laid) = self.preview.markdown.layout.as_mut() {
             laid.hscroll.insert(bar.key, to.clamp(0.0, max));
         }

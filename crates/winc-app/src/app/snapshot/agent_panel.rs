@@ -437,8 +437,8 @@ fn the_agent_picks_a_model_and_remembers_its_own_thinking_level() {
 #[test]
 fn project_channels_are_persisted_and_provider_browsing_does_not_switch_them() {
     use crate::app::input::context_menu::{MenuCommand, MenuTarget};
-    use crate::layout::Setting;
     use winc_config::{AiProtocol, AiProvider, ThinkingLevel};
+    use winc_layout::Setting;
 
     let dir = sample_folder("agent-project-channels");
     let other = sample_folder("agent-project-channels-other");
@@ -612,8 +612,8 @@ fn the_agent_reports_its_context_usage() {
 #[ignore = "截图，手动运行"]
 fn snapshot_ai_providers() {
     use crate::app::agent::AgentMenuKind;
-    use crate::layout::{Setting, SettingsPage};
     use winc_config::{AiProtocol, AiProvider, ThinkingLevel};
+    use winc_layout::{Setting, SettingsPage};
 
     let dir = sample_folder("ai-provider-shot");
     for (tag, dark) in [("light", false), ("dark", true)] {
@@ -1113,8 +1113,8 @@ fn folding_copying_and_opening_a_long_tool_result_preserve_the_full_source() {
 #[test]
 fn find_in_chat_preserves_the_draft_and_wraps_through_live_markdown_and_tool_matches() {
     use crate::app::agent::{Activity, ToolStatus};
-    use crate::keymap::Action;
     use crate::layout::agent::HistoryAction;
+    use winc_keymap::Action;
 
     let dir = sample_folder("agent-find-message");
     let mut app = app_with(&dir, false);

@@ -4,23 +4,6 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// 优先使用 `WICODE_PTY` 指定的辅助进程，否则使用应用包里的 `wicode-pty` 或开发环境的 `winc-pty`。
-#[allow(
-    clippy::disallowed_methods,
-    reason = "只访问本机：辅助进程与主程序在同一目录"
-)]
-pub(super) fn helper_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("WICODE_PTY") {
-        return Some(path.into());
-    }
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    ["wicode-pty", "winc-pty"]
-        .into_iter()
-        .map(|helper| dir.join(format!("{helper}{}", std::env::consts::EXE_SUFFIX)))
-        .find(|path| path.is_file())
-}
-
 impl App {
     /// 从终端启动时沿用进程环境。图形界面启动时由登录 shell 提供 SSH 代理套接字。
     pub(super) fn waiting_for_agent(&self) -> bool {

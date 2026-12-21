@@ -732,6 +732,8 @@ Section "Uninstall"
   !insertmacro UnregisterContextMenu
   DeleteRegKey HKCU "Software\Classes\Applications\wicode.exe"
   DeleteRegKey HKCU "Software\Classes\wicode"
+  DeleteRegKey HKCU "Software\Classes\wicode.file"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "WiCode"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\wicode.exe"
   !insertmacro NotifyAssociationsChanged
 SectionEnd

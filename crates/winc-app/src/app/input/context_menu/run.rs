@@ -166,6 +166,9 @@ impl App {
                     self.run(winc_editor::Command::SelectAll);
                 }
                 MenuCommand::SelectAll => self.markdown_select_all(),
+                MenuCommand::FindInFiles => {
+                    self.run_action(Action::FindInFiles);
+                }
                 MenuCommand::RevealSource => self.reveal_markdown_source(),
                 MenuCommand::TextWidth(i) => {
                     if let Some(&width) = winc_config::TextWidth::ALL.get(i) {
@@ -173,7 +176,7 @@ impl App {
                     }
                 }
                 MenuCommand::MarkdownLineNumbers => {
-                    self.settings_toggle(crate::layout::Setting::MarkdownLineNumbers);
+                    self.settings_toggle(winc_layout::Setting::MarkdownLineNumbers);
                 }
                 MenuCommand::Table(op) => {
                     self.live_table_tool(op);
@@ -289,6 +292,8 @@ impl App {
                 MenuCommand::AddFolder => self.ask_add_folder(),
                 MenuCommand::RenameGroup => self.ask_rename_group(),
                 MenuCommand::SaveProjectAs | MenuCommand::SaveProject => self.ask_save_project(),
+                MenuCommand::ChangeProjectIcon => self.pick(Pick::ProjectIcon),
+                MenuCommand::ResetProjectIcon => self.reset_project_icon(),
                 MenuCommand::OpenProject => self.pick(Pick::OpenProject),
                 MenuCommand::OpenGroup(i) => self.open_group(i),
                 MenuCommand::GroupFolder(i, j) => self.open_group_folder(i, j),
@@ -332,14 +337,14 @@ impl App {
             }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
-                    && i < self.themes.list(dark).len()
+                    && i < self.appearance.themes.list(dark).len()
                 {
                     self.set_named_theme(dark, i);
                 }
             }
             MenuTarget::Locale => {
                 if let MenuCommand::Locale(i) = command
-                    && let Some(&choice) = winc_i18n::LocaleChoice::ALL.get(i)
+                    && let Some((choice, _)) = self.locale_choices().into_iter().nth(i)
                 {
                     self.set_locale_choice(choice);
                 }
@@ -364,6 +369,15 @@ impl App {
                     && let Some(&choice) = winc_config::SearchStyle::ALL.get(i)
                 {
                     self.config.find_in_files = Some(choice);
+                    self.save_config();
+                    self.request_redraw();
+                }
+            }
+            MenuTarget::OpenFolderIn => {
+                if let MenuCommand::OpenFolderIn(i) = command
+                    && let Some(&choice) = winc_layout::OPEN_FOLDER_CHOICES.get(i)
+                {
+                    self.config.open_folder_in_new_window = choice;
                     self.save_config();
                     self.request_redraw();
                 }
@@ -737,6 +751,20 @@ impl App {
             | MenuTarget::CommunityPlugin(_)
             | MenuTarget::PluginChoice(_)
             | MenuTarget::PluginInputChoice(_) => self.run_plugin_target(menu.target, command),
+            MenuTarget::DebugConfigs => match command {
+                MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
+                MenuCommand::RunEdit => {
+                    if let Some(folder) = self.debug_config_folder() {
+                        self.edit_run_configs_in(folder);
+                    }
+                }
+                _ => {}
+            },
+            MenuTarget::DebugVariable(value) => {
+                if matches!(command, MenuCommand::Copy) {
+                    self.set_clipboard(value, false);
+                }
+            }
             MenuTarget::RunConfigs => match command {
                 MenuCommand::RunSelect(i) => self.select_run_config(i),
                 MenuCommand::RunEdit => self.edit_run_configs(),
@@ -989,14 +1017,19 @@ impl App {
             MenuCommand::CompareWithBranch => self.git_compare_active_with_branch(),
             MenuCommand::CompareWithPrevious => self.git_compare_active_with_previous(),
             MenuCommand::GoToDefinition => self.go_to_definition(),
+            MenuCommand::GoToDefinitionBeside => self.go_to_definition_beside(),
             MenuCommand::LspNavigate(kind) => self.go_to_lsp_symbol(kind),
             MenuCommand::OpenLink => self.open_caret_link(),
             MenuCommand::FindReferences => self.find_references(),
+            MenuCommand::FindInFiles => {
+                self.run_action(Action::FindInFiles);
+            }
             MenuCommand::LspCodeActions => self.show_lsp_actions(),
             MenuCommand::LspRename => self.show_lsp_rename(),
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
+            MenuCommand::ToggleBreakpoint => self.toggle_breakpoint(None),
             MenuCommand::CopyReference => self.copy_reference(false),
             _ => {}
         }
@@ -1086,6 +1119,7 @@ impl App {
             }
             MenuCommand::Close => self.close_tabs(selection()),
             MenuCommand::MoveToNewWindow => self.move_tabs_to_new_window(&selection()),
+            MenuCommand::MoveToOtherWindow => self.move_tabs_to_other_window(&selection()),
             MenuCommand::SplitRight | MenuCommand::SplitDown => {
                 self.activate_tab(index);
                 let down = command == MenuCommand::SplitDown;

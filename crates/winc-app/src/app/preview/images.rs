@@ -361,6 +361,7 @@ impl App {
         if self.agent.images.poll() {
             self.request_redraw();
         }
+        self.poll_hover_image();
         while let Ok(done) = self.preview.images.receiver.try_recv() {
             self.accept_image(done);
         }

@@ -164,6 +164,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         }
         None => winc_config::Config::load().0,
     };
+    winc_editor::proxy::configure(&config);
     let mcp_action = mcp::Action::from(action.as_ref());
     if matches!(mcp_action, Some(mcp::Action::Login(_))) {
         return Err(t!("agent-mcp-login-desktop").to_owned());

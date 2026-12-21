@@ -261,7 +261,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     &endpoint,
                     &request,
                     &tools,
-                    crate::web::curl(),
+                    crate::web::ai_curl(),
                     &cancel,
                     on_delta.clone(),
                     ai::ToolObservers {

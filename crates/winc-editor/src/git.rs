@@ -43,7 +43,7 @@ pub use web::{Forge, WebRepo};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
-    scan_repositories,
+    repository_presence, scan_repositories,
 };
 mod history;
 mod hosts;
@@ -597,10 +597,7 @@ fn git_dir(root: &Path) -> Option<PathBuf> {
 /// 各工作树的记录（`worktrees/`）在那里的 `commondir` 所指的目录里。
 fn git_common_dir(root: &Path) -> Option<PathBuf> {
     let dir = git_dir(root)?;
-    match winc_backend::fs::read_to_string(dir.join("commondir")) {
-        Ok(common) => Some(dir.join(common.trim())),
-        Err(_) => Some(dir),
-    }
+    Some(trust::common_dir(&dir).unwrap_or(dir))
 }
 
 impl Status {
@@ -684,6 +681,8 @@ pub struct Git {
     trust: Arc<Mutex<Trust>>,
     /// 处理输入请求的 askpass 程序，见 [`Git::with_askpass`]。
     askpass: Option<Askpass>,
+    /// 是否为插件运行：插件的命令不受「Git 使用代理」开关控制。
+    plugin: bool,
     /// 远端的仓库没有提交者身份时是否借用本机的，见 [`Git::borrow_identity`]。各个副本共用。
     identity: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -1047,7 +1046,11 @@ impl Git {
         // 这些不联网的命令不读系统设置，不为它们多跑一个进程。
         let online = online(args.iter().map(AsRef::as_ref));
         if online && !winc_backend::is_remote(root) && crate::wsl::locate_here(root).is_none() {
-            crate::proxy::apply(&mut command);
+            if self.plugin {
+                crate::proxy::apply(&mut command);
+            } else {
+                crate::proxy::apply_for(&mut command, crate::proxy::Scope::Git);
+            }
         }
         prepare(&mut command);
         command.args(args).stderr(Stdio::piped());
@@ -1087,6 +1090,13 @@ impl Git {
     #[must_use]
     pub fn with_askpass(mut self, askpass: Option<Askpass>) -> Self {
         self.askpass = askpass;
+        self
+    }
+
+    /// 返回供插件使用的副本：不使用 askpass，联网时始终使用代理设置。
+    fn for_plugin(mut self) -> Self {
+        self.askpass = None;
+        self.plugin = true;
         self
     }
 
@@ -1233,9 +1243,15 @@ impl Git {
 
     /// 返回文件在 `git` 中的模式：可执行文件为 `100755`，其余为 `100644`。
     ///
-    /// Windows 无法读取发行版中文件的可执行位，因此在发行版内查询。查询失败时返回错误：按不可执行
-    /// 处理会使提交移除文件的可执行位。
-    fn file_mode(&self, path: &Path, cancel: &Cancel) -> Result<&'static str, String> {
+    /// Windows 无法读取发行版中文件的可执行位，因此在发行版内查询；文件系统没有可执行位时沿用
+    /// 暂存区中记录的模式。查询失败时返回错误：按不可执行处理会使提交移除文件的可执行位。
+    fn file_mode(
+        &self,
+        root: &Path,
+        path: &Path,
+        relative: &OsStr,
+        cancel: &Cancel,
+    ) -> Result<&'static str, String> {
         if let Some(place) = crate::wsl::locate_here(path) {
             let mut command = self.shell.command(Path::new("wsl.exe"));
             crate::wsl::enter(&mut command, &place.distro);
@@ -1246,15 +1262,25 @@ impl Git {
                 .map_err(|e| describe(&e))?;
             return mode_from_test(output.status.code()).ok_or_else(|| failure(&output.stderr));
         }
-        #[cfg(unix)]
+        if let Ok(meta) = winc_backend::fs::metadata(path)
+            && let Some(unix) = meta.unix
         {
-            let executable =
-                |m: winc_backend::fs::Metadata| m.unix.is_some_and(|u| u.mode & 0o111 != 0);
-            if winc_backend::fs::metadata(path).is_ok_and(executable) {
-                return Ok("100755");
-            }
+            return Ok(if unix.mode & 0o111 != 0 {
+                "100755"
+            } else {
+                "100644"
+            });
         }
-        Ok("100644")
+        let mut command = self.command(root);
+        command
+            .args(["--literal-pathspecs", "ls-files", "--stage", "--"])
+            .arg(relative);
+        let entry = self.run(&mut command, SHOW_TIMEOUT, cancel)?;
+        Ok(if entry.starts_with(b"100755 ") {
+            "100755"
+        } else {
+            "100644"
+        })
     }
 
     fn run(

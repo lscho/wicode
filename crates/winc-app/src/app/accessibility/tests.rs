@@ -57,8 +57,8 @@ fn tool(name: &str, status: ToolStatus, text: &str) -> Message {
 
 #[test]
 fn a_reader_configures_the_project_channel_and_search_tool_without_exposing_the_key() {
-    use crate::layout::{Setting, SettingsPage};
     use winc_config::{AiProtocol, AiProvider};
+    use winc_layout::{Setting, SettingsPage};
     let fixture = tempfile::tempdir().unwrap();
     let mut app = open(fixture.path());
     app.store.config_path = Some(fixture.path().join("config.json"));
@@ -517,7 +517,7 @@ fn reader_routes_controls_to_their_pane_and_ignores_a_closed_chat() {
     let fixture = tempfile::tempdir().unwrap();
     let mut app = open(fixture.path());
     let left = app.editor.panes.focused;
-    assert!(app.run_action(crate::keymap::Action::SplitRight));
+    assert!(app.run_action(winc_keymap::Action::SplitRight));
     let right = app.editor.panes.focused;
     assert_ne!(left, right);
     app.new_agent_editor_chat();

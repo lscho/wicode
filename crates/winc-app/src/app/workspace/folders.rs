@@ -143,7 +143,7 @@ impl App {
         let mut name = crate::app::TextField::default();
         name.set_text(self.state.recent_alias(&folder).unwrap_or_default());
         let kind = crate::app::git::form::FormKind::RenameGroup(folder);
-        self.show_form_dialog(kind, name, crate::layout::DialogPart::Branch);
+        self.show_form_dialog(kind, name, winc_layout::DialogPart::Branch);
     }
 
     /// 更新指定目录的显示名称。
@@ -222,6 +222,7 @@ impl App {
         self.git_scan_repositories();
         self.index_folder();
         self.remember_session();
+        self.refresh_project_icon();
         self.update_window_title();
         self.relayout();
         self.request_redraw();
@@ -407,6 +408,10 @@ impl App {
             group.push(MenuEntry::Item(save, true));
         }
         if workspace.is_some() {
+            group.push(MenuEntry::Item(MenuCommand::ChangeProjectIcon, true));
+            if self.project_icon().is_some() {
+                group.push(MenuEntry::Item(MenuCommand::ResetProjectIcon, true));
+            }
             group.push(MenuEntry::Item(MenuCommand::RenameGroup, true));
             group.push(MenuEntry::Separator);
         }

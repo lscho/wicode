@@ -102,7 +102,7 @@ pub(super) fn capture(app: &mut App, body: Rect, tab: bool) {
 }
 
 fn composer_controls(frame: &mut Frame, app: &App, chat: &Chat, parent: NodeId) {
-    use crate::layout::Setting;
+    use winc_layout::Setting;
     let permission = app.agent_permission().ok();
     let current = app.agent.menu.map(|menu| menu.kind);
     for &(area, kind) in &app.hits.agent.pickers {

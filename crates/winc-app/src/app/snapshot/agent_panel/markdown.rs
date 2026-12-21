@@ -446,7 +446,7 @@ fn markdown_wide_table_scrolls_by_wheel_and_drag_and_reveals_the_matching_cell()
     paint(&mut app);
     let offset = app.agent.chat.layout.table_offset(bar.key, max);
     assert!(offset > 0.0);
-    let thumb = crate::layout::hscrollbar_thumb(bar.track, offset, bar.content).unwrap();
+    let thumb = winc_layout::hscrollbar_thumb(bar.track, offset, bar.content).unwrap();
     app.on_mouse_move(thumb.x + 2.0, thumb.y + thumb.h / 2.0);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(bar.track.x - 10.0, thumb.y);

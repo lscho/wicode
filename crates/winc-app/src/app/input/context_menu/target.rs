@@ -76,6 +76,8 @@ pub enum MenuTarget {
     AiThinking,
     /// 设置页的「日志位置」。
     LogPlacement,
+    /// 设置的「通用」页中的「打开目录」。
+    OpenFolderIn,
     /// 设置的编辑器页中的「拖入目录」。
     DropFolder,
     /// 设置的文件页中的文件树「排序方式」。
@@ -141,7 +143,7 @@ pub enum MenuTarget {
     /// 状态栏中一个文档的只读标记。
     ReadOnly(DocumentId),
     /// 「快捷键」页中的一行。
-    Shortcut(crate::keymap::RowId),
+    Shortcut(winc_keymap::RowId),
     /// 「外观」页中深色（`true`）或浅色主题列表里第几个用户主题的缩略图。
     ThemeFile(bool, usize),
     /// 外观设置中的 VS Code 配色来源菜单。
@@ -186,6 +188,10 @@ pub enum MenuTarget {
     LspActions,
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
+    /// 调试面板工具栏上的调试配置名：选择配置。
+    DebugConfigs,
+    /// 调试面板变量列表中的一项：弹出菜单时记录变量的值。
+    DebugVariable(String),
     /// 终端面板标签栏上可选的 shell。
     TerminalShells,
     /// 弹出菜单时的仓库和选区，后续刷新不改变命令目标。
@@ -232,4 +238,31 @@ pub enum MenuTarget {
     SearchResult(PathBuf, Option<usize>),
     /// 状态栏路径一段的目录菜单（没有系统菜单时，各行是文件和目录，见 `PopupRow::Entry`）。
     Folder,
+}
+
+impl MenuTarget {
+    /// 菜单命令是否依赖当前仓库或仓库列表；仓库切换或移除后必须关闭以免跨仓库误操作。
+    pub(in crate::app) fn is_git_repository_scoped(&self) -> bool {
+        matches!(
+            self,
+            Self::BranchOps(_)
+                | Self::TagOps(_)
+                | Self::Location(..)
+                | Self::CommitMore
+                | Self::CommitButton
+                | Self::LastCommit
+                | Self::CommitFile(..)
+                | Self::CommitGroup(..)
+                | Self::Repository(_)
+                | Self::FormRemote
+                | Self::RebaseAction(_)
+                | Self::StashRow(_)
+                | Self::StashList
+                | Self::StatusPlaces(_)
+                | Self::LogCommit(_)
+                | Self::LogCommits(_)
+                | Self::HistoryCommit(_)
+                | Self::LogFile(..)
+        )
+    }
 }

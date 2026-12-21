@@ -193,11 +193,7 @@ impl App {
         let work = move || ManifestResult {
             doc: id,
             revision,
-            problems: authoring::check_with(
-                &rope.to_string(),
-                winc_version::PLUGIN_API_VERSION,
-                &|id| crate::keymap::Action::from_id(id).is_some(),
-            ),
+            problems: crate::app::plugins::check_manifest(&rope.to_string()),
         };
         if let Some(proxy) = self.link.proxy.clone() {
             winc_editor::background::spawn(move || {

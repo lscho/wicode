@@ -423,7 +423,7 @@ impl App {
         if !self.log_active() {
             return None;
         }
-        let LogTarget::File(i) = crate::layout::hit(&self.hits.log, x, y)? else {
+        let LogTarget::File(i) = winc_layout::hit(&self.hits.log, x, y)? else {
             return None;
         };
         let path = self.log_file(i)?.path.clone();
@@ -449,6 +449,7 @@ impl App {
             }
             MenuCommand::FileHistory => self.git_file_history(&path),
             MenuCommand::LogCompareWithLocal => self.compare_log_file_with_local(path),
+            MenuCommand::LogRestoreFile => self.restore_log_file(path),
             MenuCommand::CopyPath | MenuCommand::CopyRelativePath => {
                 self.copy_path(&path, command == MenuCommand::CopyRelativePath);
             }

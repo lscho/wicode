@@ -12,7 +12,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::git::form::{Direction, FormKind, FormPlan, PushSource};
-use crate::layout::{
+use winc_layout::{
     DIALOG_LINK_PAD, DialogLayout, DialogPart, QUESTION_LINE_H, REBASE_PILL_W, REBASE_ROW_H,
 };
 
@@ -21,7 +21,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 连接、克隆对话框的主按钮随进度换字，按字定宽：宽度变了在这里开始过渡。克隆中按进度最长
     // 的字定宽，百分比变化时按钮不跟着伸缩。
     let confirm = (app.overlays.form_dialog.as_ref()).and_then(|dialog| match dialog.kind {
-        FormKind::Connect => Some(app.form_plan(dialog).confirm.to_owned()),
+        FormKind::Connect => Some(match app.remote_download_progress() {
+            Some(percent) => t!("workspace-remote-dialog-downloading", percent = percent),
+            None => app.form_plan(dialog).confirm.to_owned(),
+        }),
         FormKind::PluginGit(ref form) if form.is_registry() && dialog.running.is_some() => {
             Some(t!("settings-plugin-registry-downloading").to_owned())
         }
@@ -153,6 +156,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         ),
         FormKind::Question(..)
         | FormKind::Remote { .. }
+        | FormKind::Tag { .. }
         | FormKind::Connect
         | FormKind::ForwardPort(_)
         | FormKind::GoToRevision
@@ -193,9 +197,16 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         frame,
         layout.branch,
         DialogPart::Branch,
+        layout.choose,
         &plan,
         &placeholder,
     );
+    if let Some(choose) = layout.choose {
+        if hover == Some(DialogPart::Change) {
+            frame.rounded(choose, RADIUS_ROW - 2.0, p.hover);
+        }
+        icons::up_down(frame, center(choose), p.text_dim, card);
+    }
 
     // 基于：能选时右端一对上下小箭头，悬停铺浅色；签出已有的分支时没有起点可选，字是淡的。
     let base = layout.base;
@@ -282,8 +293,8 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     if let Some(FormKind::Transfer(form)) = app.overlays.form_dialog.as_ref().map(|d| &d.kind) {
         let block = layout.message;
         let line = |i: usize| {
-            let y = block.y + i as f32 * crate::layout::QUESTION_LINE_H;
-            Rect::new(block.x, y, block.w, crate::layout::QUESTION_LINE_H)
+            let y = block.y + i as f32 * winc_layout::QUESTION_LINE_H;
+            Rect::new(block.x, y, block.w, winc_layout::QUESTION_LINE_H)
         };
         let preview = form.commits.as_ref();
         let subjects = preview.map_or(&[][..], |p| p.subjects.as_slice());
@@ -320,7 +331,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let ring = match focus {
         DialogPart::Branch | DialogPart::Close => None,
         DialogPart::Base => Some(layout.base),
-        DialogPart::Change => layout.location.map(|(_, change)| change),
+        DialogPart::Change => layout.change(),
         DialogPart::Cancel => Some(layout.cancel),
         DialogPart::Confirm => Some(layout.confirm),
         part => (layout.options.iter())
@@ -395,12 +406,12 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     }
 
     let fields = [
-        (layout.branch, DialogPart::Branch),
-        (layout.second, DialogPart::Second),
-        (layout.third, DialogPart::Third),
+        (layout.branch, DialogPart::Branch, None),
+        (layout.second, DialogPart::Second, None),
+        (layout.third, DialogPart::Third, layout.choose),
     ];
-    for (input, (rect, part)) in view.inputs.iter().zip(fields) {
-        draw_field(app, frame, rect, part, &plan, input.placeholder);
+    for (input, (rect, part, button)) in view.inputs.iter().zip(fields) {
+        draw_field(app, frame, rect, part, button, &plan, input.placeholder);
     }
     for &(_, row) in &layout.options {
         draw_check_option(app, frame, row, view.remember, remember);
@@ -424,15 +435,29 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         hover,
     );
     let enabled = plan.enabled && !running;
-    draw_action(
-        app,
-        frame,
-        layout.confirm,
-        plan.confirm,
-        true,
-        enabled,
-        hover,
-    );
+    match app.remote_download_progress().filter(|_| running) {
+        Some(percent) => {
+            let text = t!("workspace-remote-dialog-downloading", percent = percent);
+            draw_progress_button(
+                app,
+                frame,
+                layout.confirm,
+                &text,
+                f32::from(percent) / 100.0,
+            );
+        }
+        None => {
+            draw_action(
+                app,
+                frame,
+                layout.confirm,
+                plan.confirm,
+                true,
+                enabled,
+                hover,
+            );
+        }
+    }
     let ring = match focus {
         DialogPart::Change => layout.choose,
         DialogPart::Cancel => Some(layout.cancel),
@@ -891,6 +916,7 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             frame,
             layout.branch,
             DialogPart::Branch,
+            None,
             &plan,
             placeholder,
         );
@@ -901,7 +927,15 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         } else {
             app.clone_name_hint()
         };
-        draw_field(app, frame, layout.second, DialogPart::Second, &plan, &hint);
+        draw_field(
+            app,
+            frame,
+            layout.second,
+            DialogPart::Second,
+            None,
+            &plan,
+            &hint,
+        );
     }
     if let Some((rect, change)) = layout.location {
         draw_location(app, frame, layout, rect, change, &plan, false);
@@ -1024,7 +1058,7 @@ fn draw_error(app: &App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let x = area.x + 20.0;
     let width = (area.right() - x).max(0.0);
     let size = app.fonts.ui_small;
-    let lines = crate::layout::wrap_text(summary, width, |s| frame.measure(Font::ui(size), s));
+    let lines = winc_layout::wrap_text(summary, width, |s| frame.measure(Font::ui(size), s));
     let cy = center(link).1;
     let top = cy - QUESTION_LINE_H * lines.len().min(2) as f32 / 2.0;
     icons::error(
@@ -1069,6 +1103,7 @@ fn draw_field(
     frame: &mut Frame<'_>,
     rect: Rect,
     part: DialogPart,
+    button: Option<Rect>,
     plan: &FormPlan,
     placeholder: &str,
 ) {
@@ -1088,15 +1123,10 @@ fn draw_field(
         focused,
         part == problem_in && plan.problem.is_some(),
     );
-    // 右端有选择按钮的输入框，文字让出按钮的位置。
-    let button = if part == DialogPart::Third {
-        app.dialog_layout().choose
-    } else {
-        None
-    };
     let Some(mut dialog) = app.overlays.form_dialog.take() else {
         return;
     };
+    // 输入文字和错误提示均为右端的选择按钮留出空间。
     let mut area = rect.inset(DIALOG_FIELD_INSET, 0.0);
     if let Some(button) = button {
         area.w = (button.x - 8.0 - area.x).max(0.0);

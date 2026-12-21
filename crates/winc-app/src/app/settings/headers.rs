@@ -1,7 +1,7 @@
 //! 「AI」页的请求头：每个请求头一行，右侧填写值；末尾的「添加请求头…」按「名称: 值」添加。
 
 use super::*;
-use crate::layout::kept;
+use winc_layout::kept;
 
 impl App {
     /// Update field visibility and request header rows for the provider being edited.

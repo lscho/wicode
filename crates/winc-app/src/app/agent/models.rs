@@ -6,7 +6,7 @@ pub(crate) struct AgentThinking(pub(crate) ThinkingLevel);
 
 impl AgentThinking {
     pub(crate) fn label(self) -> &'static str {
-        crate::layout::thinking_label(self.0)
+        winc_layout::thinking_label(self.0)
     }
 }
 

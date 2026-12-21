@@ -2,9 +2,9 @@ use super::*;
 use crate::app::App;
 use crate::app::agent::{Activity, AgentEvent};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
-use crate::keymap::Action;
 use crate::layout::agent::HistoryAction;
 use winc_editor::ai::ToolCall;
+use winc_keymap::Action;
 use winc_typeset::Item;
 
 fn position(app: &App) -> (usize, usize, usize) {

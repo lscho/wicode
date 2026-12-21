@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::{Drag, Focus};
-use crate::keymap::{self, Action, Context, Lookup, Stroke};
 use crate::layout::agent::{GAP, HistoryAction, PAD, TableKey, TextPoint, TextSelection, column};
+use winc_keymap::{self as keymap, Action, Context, Lookup, Stroke};
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
@@ -12,7 +12,7 @@ impl App {
         };
         let max = bar.content - bar.track.w;
         let offset = self.agent.chat.layout.table_offset(key, max);
-        let Some(thumb) = crate::layout::hscrollbar_thumb(bar.track, offset, bar.content) else {
+        let Some(thumb) = winc_layout::hscrollbar_thumb(bar.track, offset, bar.content) else {
             return;
         };
         let x = self.pointer.mouse.0;
@@ -31,9 +31,9 @@ impl App {
         };
         let max = bar.content - bar.track.w;
         let offset = self.agent.chat.layout.table_offset(key, max);
-        if let Some(thumb) = crate::layout::hscrollbar_thumb(bar.track, offset, bar.content) {
+        if let Some(thumb) = winc_layout::hscrollbar_thumb(bar.track, offset, bar.content) {
             let offset =
-                crate::layout::scroll_for_thumb(bar.track.x, bar.track.w, thumb.w, x, grab, max);
+                winc_layout::scroll_for_thumb(bar.track.x, bar.track.w, thumb.w, x, grab, max);
             self.agent.chat.layout.set_table_offset(key, offset, max);
             self.request_redraw();
         }
