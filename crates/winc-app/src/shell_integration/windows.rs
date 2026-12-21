@@ -232,7 +232,7 @@ pub(super) fn list_types(on: bool) {
     notify();
 }
 
-/// Windows 设置中的「默认应用」页，带上应用名时 Windows 11 直接打开 WiCode 的页面。
+/// Windows 设置中的「默认应用」页，带上应用名时 Windows 11 直接打开 `WiCode` 的页面。
 const DEFAULT_APPS_PAGE: &str = "ms-settings:defaultapps?registeredAppUser=WiCode";
 
 pub(super) fn open_default_apps() -> std::io::Result<()> {

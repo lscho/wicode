@@ -442,7 +442,7 @@ const REGISTERED_APPLICATIONS: &str = r"Software\RegisteredApplications";
 /// 没有对应类型的 `ProgID` 时，各文件类型共用的 `ProgID`。
 const SHARED_CLASS: &str = "wicode.file";
 
-/// 返回「默认应用」页中 WiCode 的说明文字，其他语言用英文。
+/// 返回「默认应用」页中 `WiCode` 的说明文字，其他语言用英文。
 pub(super) fn capability_description(locale: Locale) -> &'static str {
     match locale {
         Locale::ZhCn => "更轻、更快、更舒适的桌面编辑器",
@@ -451,7 +451,7 @@ pub(super) fn capability_description(locale: Locale) -> &'static str {
     }
 }
 
-/// 在当前用户之下把 WiCode 登记为 Windows 的「默认应用」页中可选的应用，不改变任何默认程序。
+/// 在当前用户之下把 `WiCode` 登记为 Windows 的「默认应用」页中可选的应用，不改变任何默认程序。
 ///
 /// 每个文件类型指向 `wicode.<类型>`（安装程序在当前用户或全机之下登记了它的打开命令时），否则
 /// 指向共用的 `wicode.file`，后者以 `exe` 为打开命令和图标，重复登记时更新路径。

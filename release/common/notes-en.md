@@ -1,3 +1,12 @@
+## 0.0.6 · 2026-12-21
+
+- The experimental debugger can generate configurations for C, C++ and Rust projects. Enable the Problems panel in language service settings to see errors and warnings grouped by file.
+- Move tabs between open windows, hover over image paths to preview them, and configure OpenType features separately for the editor and terminal.
+- Copy or export Find in Files results. Quick Open and project search now include linked directories. Agent scans and undo snapshots skip symbolic links.
+- Restore an individual file from Git history and search worktrees by name or branch from the status bar.
+- Configure proxy use independently for Git and AI. Agent chat, context summaries and command risk reviews follow the AI proxy setting.
+- Improved auto-save and window resizing performance. The Windows updater now waits for locked files and reports installation failures.
+
 ## 0.0.5 · 2026-12-20
 
 - In Approve for me mode, the agent shares ordinary project images with the current model without prompting. Sensitive or linked files still require confirmation.

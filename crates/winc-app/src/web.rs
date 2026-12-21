@@ -40,7 +40,7 @@ pub(crate) fn ai_curl() -> Command {
     })
 }
 
-/// Send only the options supplied by WiCode, without reading the user's curl configuration.
+/// Send only the options supplied by `WiCode`, without reading the user's curl configuration.
 pub(crate) fn isolated_curl() -> Command {
     curl_with(false, winc_editor::proxy::apply)
 }
