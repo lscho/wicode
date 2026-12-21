@@ -135,6 +135,7 @@ impl Snapshot {
     fn scan(&mut self, store: &Store, cancel: &Cancel, before: bool) -> io::Result<()> {
         let dir = Dir::open_ambient_dir(&self.root, cap_std::ambient_authority())?;
         let mut builder = winc_search::walker(&self.root);
+        builder.follow_links(false);
         let (_, rules) = winc_search::rules_for(&self.root);
         let objects = store.0.canonicalize()?;
         // Saving transcript blocks while a command runs is Winc's own activity.

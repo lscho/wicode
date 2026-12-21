@@ -144,6 +144,7 @@ fn walk(
     let resolved = files.dir.canonicalize(&path).map_err(|e| e.to_string())?;
     let dir = files.root.join(resolved);
     let mut builder = winc_search::walker(&dir);
+    builder.follow_links(false);
     builder.sort_by_file_name(|a, b| a.cmp(b));
     let mut result = String::new();
     let mut count = 0usize;
@@ -232,6 +233,30 @@ mod tests {
         assert_eq!(read(&text, 2, 0, 1).unwrap(), "3: last\n");
         assert_eq!(read("", 0, 0, 400).unwrap(), "[Empty file]");
         assert!(read("a\nb", 0, 0, 1).unwrap().contains("next_offset=1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agent_listing_skips_linked_directories_and_files() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let dir = root.path().canonicalize().unwrap();
+        std::fs::write(dir.join("inside.txt"), "inside").unwrap();
+        std::fs::write(outside.path().join("external.txt"), "outside").unwrap();
+        symlink(outside.path(), dir.join("linked-dir")).unwrap();
+        symlink(outside.path().join("external.txt"), dir.join("linked-file")).unwrap();
+        let files = Files::open(&dir, Buffers::new()).unwrap();
+        let call = ai::ToolCall {
+            id: "list".into(),
+            name: "list_files".into(),
+            arguments: "{}".into(),
+        };
+        assert_eq!(
+            page(&files, &call, &Cancel::default()).unwrap(),
+            "inside.txt\n"
+        );
     }
 
     #[test]

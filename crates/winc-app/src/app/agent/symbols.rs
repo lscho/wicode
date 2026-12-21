@@ -322,6 +322,7 @@ fn syntax_locations(
     };
     if visit(path, origin, language) {
         let mut walker = winc_search::walker(&files.root);
+        walker.follow_links(false);
         walker.sort_by_file_name(|a, b| a.cmp(b));
         let needle = if filter.ignore_case() {
             name.to_lowercase()
