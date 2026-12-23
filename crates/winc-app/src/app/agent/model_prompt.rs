@@ -54,7 +54,7 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         );
     }
     if has("update_plan") {
-        text.push_str("For complex work keep a short plan with concrete acceptance checks. Mark steps complete only after observing results. Avoid planning overhead on simple requests.\n");
+        text.push_str("Use update_plan to refine the checklist into concrete, task-specific steps for substantial work. Keep one current Markdown checklist and mark steps complete only after observing results. Avoid planning overhead on simple requests.\n");
     }
     if has("run_command") {
         text.push_str("Prefer command -v and --version probes. Use workspace-relative paths and the default sandbox for local work. Keep each dependency download separate from scripts and other checks. Prefer npm install or pnpm add with public packages and --ignore-scripts, pip download for wheels, or curl -fsSL https://cdn.jsdelivr.net/npm/package@version/file.js -o vendor/file.js for a new file. Use explicit versions when known. Avoid global installs, shell pipelines and execution of fetched code. Let the tool permission system handle approvals without asking in chat or announcing low-risk decisions. Do not scan the whole machine for dependencies. In sandboxed macOS commands, use $TMPDIR for intermediate files within one invocation. It is automatically removed, so omit cleanup commands. Request broader access only for a concrete need. Never retry a refusal by wrapping the same action in another tool. If automatic review is unavailable, prefer built-in file tools and avoid repeating the blocked command. Run the narrowest useful checks first unless the user opted out.\n");
@@ -63,7 +63,7 @@ Fallback syntax when native tools are unavailable:\n<tool>{\"name\":\"read_file\
         text.push_str("Ask only for missing decisions that cannot be resolved by inspection. Continue independent work first.\n");
     }
     if has(super::delegation::SPAWN) {
-        text.push_str("When the user or applicable project or skill instructions request delegation, start independent tasks before waiting. Match the configured role to each task if available. Give each worker a clear scope. Review evidence before drawing conclusions.\n");
+        text.push_str("Respect the user and project limits on delegation. For assigned parallel work, start independent tasks together, use depends_on with returned IDs for prerequisites, and choose the matching role. Reuse automatic findings, avoid duplicate work, and reconcile evidence before concluding. Request workspace=worktree for independent edits when appropriate. Reviewable child patches still require application and must not be reported as applied.\n");
     }
     if let Some(root) = root {
         let _ = std::fmt::Write::write_fmt(

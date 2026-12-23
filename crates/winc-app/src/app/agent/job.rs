@@ -62,8 +62,16 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     let meter = goal.as_ref().map(goals::builtin::Run::meter);
     let mut group =
         delegation::Group::new(&endpoint, &shell, scope, &tools, delegation, meter, &emit);
+    let changed = std::cell::RefCell::new(BTreeSet::new());
     let ask = |request| decide(request);
-    let forward = |event| emit(event);
+    let forward = |event| {
+        if let AgentEvent::Checkpoint(changes) = &event {
+            changed
+                .borrow_mut()
+                .extend(changes.iter().map(|change| change.path.clone()));
+        }
+        emit(event);
+    };
     let mut files = root.as_deref().map(|r| Files::open(r, buffers)).transpose();
     if let Ok(Some(files)) = &mut files {
         files.store = store.clone();
@@ -175,6 +183,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
     let mut summary_failed = false;
     let mut requests = 0;
     let mut completed = false;
+    let mut answered = false;
     let next_note = || {
         steering
             .try_recv()
@@ -192,6 +201,19 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 && !child.allow_request(requests, &forward)
             {
                 return;
+            }
+            if requests == 0 && !cancel.is_cancelled() {
+                if let Some(message) =
+                    group.start_schedule(files.as_ref().ok().and_then(Option::as_ref), &cancel)
+                {
+                    history.push(message.clone());
+                    emit(AgentEvent::InternalPrompt(message));
+                }
+                if let Some(goal) = &mut goal
+                    && !goal.sync(&cancel, emit.as_ref())
+                {
+                    return;
+                }
             }
             while let Some(text) = next_note() {
                 refused = permissions::Refusals::default();
@@ -270,7 +292,12 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     },
                 )
             };
-            let result = retry::request(request_model, &cancel, emit.as_ref());
+            let result = retry::request(
+                request_model,
+                child.as_ref().map_or(1, |c| c.retries),
+                &cancel,
+                emit.as_ref(),
+            );
             let reply = match result {
                 Ok(reply) => reply,
                 Err(error) => {
@@ -344,6 +371,23 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 && goal.is_none()
                 && child.is_none()
                 && !cancel.is_cancelled();
+            if calls.is_empty()
+                && !collecting
+                && steer.is_none()
+                && group.schedule.review
+                && !changed.borrow().is_empty()
+                && !cancel.is_cancelled()
+                && let Ok(Some(files)) = files.as_ref()
+            {
+                emit(AgentEvent::AwaitingChildren(answer));
+                let message = group.review_changes(files, &changed.borrow(), &cancel);
+                if cancel.is_cancelled() {
+                    return;
+                }
+                history.push(message.clone());
+                emit(AgentEvent::InternalPrompt(message));
+                continue;
+            }
             if can_follow_up && checks.needs_review(&answer.content) {
                 emit(AgentEvent::Rechecking(answer));
                 let message = ChatMessage::new("user", completion::RECHECK);
@@ -366,6 +410,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 emit(AgentEvent::AwaitingChildren(answer));
             } else if calls.is_empty() && steer.is_none() && goal.is_none() {
                 completed = true;
+                answered = checks.answered(&visible_text(&answer.content, false));
                 emit(AgentEvent::FinalAnswer(answer));
             } else {
                 emit(AgentEvent::Answer(answer));
@@ -461,10 +506,15 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                 let goal_outcome = (permitted && single_call && call.name == goals::builtin::TOOL)
                     .then(|| goals::builtin::outcome(&call))
                     .flatten();
-                let collect_first = group.has_unread()
-                    && goal_outcome
-                        .as_ref()
-                        .is_some_and(|(status, _)| *status == "complete");
+                let completing_goal = goal_outcome
+                    .as_ref()
+                    .is_some_and(|(status, _)| *status == "complete");
+                let review_first = completing_goal
+                    && group.schedule.review
+                    && !changed.borrow().is_empty()
+                    && matches!(files, Ok(Some(_)))
+                    && !group.has_unread();
+                let collect_first = completing_goal && group.has_unread() || review_first;
                 let goal_outcome = goal_outcome.filter(|_| !collect_first);
                 let (status, output) = if !within_scope {
                     (ToolStatus::Blocked, scope.blocked_reason().to_owned())
@@ -506,6 +556,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     match edits.apply(files, &call, &cancel, &ask) {
                         Ok(Some((text, change))) => {
                             if let Some(change) = change {
+                                changed.borrow_mut().insert(change.path.clone());
                                 emit(AgentEvent::Changed(change));
                             }
                             (ToolStatus::Done, truncate(&text))
@@ -531,6 +582,13 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     external.call(&call, &cancel, &ask, &forward)
                 } else if call.name == "request_user_input" {
                     questions::ask(&call.id, &ToolArgs::parse(&call).0, &ask)
+                } else if review_first {
+                    // The goal stays active until the parent submits its evidence after review.
+                    (
+                        ToolStatus::Done,
+                        "Review pending. Check the findings and report the goal outcome again."
+                            .into(),
+                    )
                 } else if call.name == goals::builtin::TOOL {
                     goal_outcome.as_ref().map_or_else(
                         || {
@@ -551,6 +609,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     if plan.is_empty() {
                         (ToolStatus::Failed, "Missing plan".to_owned())
                     } else {
+                        group.schedule.manual_plan();
                         emit(AgentEvent::Plan(plan));
                         (ToolStatus::Done, "Plan updated".to_owned())
                     }
@@ -649,6 +708,7 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                         match execution {
                             Ok(Some((text, change))) => {
                                 if let Some(change) = change {
+                                    changed.borrow_mut().insert(change.path.clone());
                                     emit(AgentEvent::Changed(change));
                                 }
                                 (
@@ -714,11 +774,17 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
                     }
                 };
                 emit(event);
+                if review_first && let Ok(Some(files)) = files.as_ref() {
+                    let message = group.review_changes(files, &changed.borrow(), &cancel);
+                    history.push(message.clone());
+                    emit(AgentEvent::InternalPrompt(message));
+                }
                 if let Some(goal) = &mut goal
                     && let Some((status, evidence)) = goal_outcome
                 {
                     if goal.sync(&cancel, emit.as_ref()) {
                         completed = status == "complete";
+                        answered = completed;
                         goal.conclude(status, evidence, emit.as_ref());
                     }
                     return;
@@ -734,6 +800,11 @@ pub(super) fn run(job: Job, emit: Events, decide: &dyn Fn(ApprovalRequest) -> De
         }
     };
     run();
+    if completed && !cancel.is_cancelled() {
+        group
+            .schedule
+            .finish(answered, !changed.borrow().is_empty(), &emit);
+    }
     group.finish();
     if completed
         && !cancel.is_cancelled()

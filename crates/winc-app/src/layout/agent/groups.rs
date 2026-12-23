@@ -10,6 +10,7 @@ pub(crate) struct ToolGroup {
     pub(crate) end: usize,
     counts: [usize; StepKind::ALL.len()],
     pub(crate) open: bool,
+    pub(crate) child_progress: Option<(usize, usize)>,
 }
 
 impl ToolGroup {
@@ -50,8 +51,9 @@ impl ToolGroups {
         let at = self.scanned.min(count);
         let mut from = self.at(at).map_or(at, |g| g.start);
         if from > 0
-            && messages.get(from).is_some_and(|m| m.step_kind().is_some())
-            && messages[from - 1].step_kind().is_some()
+            && messages
+                .get(from)
+                .is_some_and(|m| m.groups_with(&messages[from - 1]))
         {
             from = self.at(from - 1).map_or(from - 1, |g| g.start);
         }
@@ -70,7 +72,10 @@ impl ToolGroups {
             let mut counts = [0; StepKind::ALL.len()];
             counts[kind as usize] = 1;
             let mut expanded = head.expanded;
-            while let Some(kind) = messages.get(i).and_then(|m| m.step_kind()) {
+            while let Some(message) = messages.get(i)
+                && messages[start].groups_with(message)
+                && let Some(kind) = message.step_kind()
+            {
                 counts[kind as usize] += 1;
                 expanded |= matches!(&messages[i].role, Role::Tool(tool) if tool.expanded || tool.history.group_open == Some(true));
                 i += 1;
@@ -84,6 +89,19 @@ impl ToolGroups {
                         end: i,
                         counts,
                         open,
+                        child_progress: (kind == StepKind::Child)
+                            .then(|| {
+                                let children =
+                                    messages[start..i].iter().filter_map(Message::child_status);
+                                let count = children.clone().count();
+                                let done = children
+                                    .filter(|s| {
+                                        *s == crate::app::agent::delegation::Status::Completed
+                                    })
+                                    .count();
+                                (done, count)
+                            })
+                            .filter(|(_, count)| *count > 0),
                     },
                 );
             }

@@ -463,6 +463,8 @@ pub enum MenuCommand {
     /// 设置中「思考级别」菜单的一项，参数是
     /// [`ThinkingLevel::ALL`](winc_config::ThinkingLevel::ALL) 的序号。
     AiThinking(winc_config::ThinkingLevel),
+    AiPlanning(winc_config::Planning),
+    AiDelegation(winc_config::Delegation),
     /// 设置中「打开目录」菜单的一项，参数为
     /// [`OPEN_FOLDER_CHOICES`](winc_layout::OPEN_FOLDER_CHOICES) 中的序号（从 0 起）。
     OpenFolderIn(usize),

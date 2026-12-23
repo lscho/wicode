@@ -46,6 +46,7 @@ impl AgentChat {
                 Role::Tool(tool) => Some(tool),
                 _ => None,
             });
+        self.progress.children = !self.child_controls.is_empty();
         self.progress.running = tools
             .clone()
             .find(|t| t.status == ToolStatus::Running)

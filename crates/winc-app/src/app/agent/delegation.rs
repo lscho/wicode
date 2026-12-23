@@ -6,6 +6,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+mod checklist;
+mod intent;
+mod schedule;
+pub(super) use intent::{Schedule, forbids_children};
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -23,12 +27,17 @@ pub(crate) const STOP_LINK: &str = "winc-delegated-stop:";
 pub(crate) const GUIDE_LINK: &str = "winc-delegated-guide:";
 pub(crate) const DIFF_LINK: &str = "winc-delegated-diff:";
 pub(crate) const APPLY_LINK: &str = "winc-delegated-apply:";
-const MAX_ACTIVE: usize = 4;
 const MAX_CHILDREN: usize = 8;
 const MAX_TASK: usize = 8 * 1024;
 const MAX_PENDING_NOTES: usize = 16;
 const MAX_SAVED_IDS: usize = 128;
 const POLL: Duration = Duration::from_millis(60);
+
+const REPORT: &str = "Child task evidence (internal):\n";
+
+pub(super) fn is_report(message: &ChatMessage) -> bool {
+    message.role == "user" && message.content.starts_with(REPORT)
+}
 
 pub(in crate::app::agent) fn is_tool(name: &str) -> bool {
     matches!(name, SPAWN | WAIT | LIST | CANCEL | SEND)
@@ -38,8 +47,8 @@ pub(in crate::app::agent) fn definitions() -> [ToolDef; 5] {
     [
         (
             SPAWN,
-            "Start an independent child task. Give it a short name and a self-contained task. The default is read-only. Up to four children can run at once.",
-            r#"{"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"restart":{"type":"boolean","description":"Explicitly start fresh after retrying an interrupted parent turn"}},"required":["task"]}"#,
+            "Start an independent child task. Give it a short name and a self-contained task. The default is read-only.",
+            r#"{"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"depends_on":{"type":"array","items":{"type":"string"},"description":"IDs of already launched children whose successful results are needed for this task."},"restart":{"type":"boolean","description":"Explicitly start fresh after retrying an interrupted parent turn"}},"required":["task"]}"#,
         ),
         (
             WAIT,
@@ -161,6 +170,7 @@ impl Control {
 
 #[derive(Default)]
 pub(super) struct Saved {
+    schedule: Schedule,
     children: Vec<Arc<Snapshot>>,
     interrupted_turn: BTreeSet<String>,
     roles: RoleModels,
@@ -169,17 +179,24 @@ pub(super) struct Saved {
 }
 
 pub(super) enum Context {
-    Parent(Saved),
+    Parent(Box<Saved>),
     Child(worker::Child),
 }
 
 impl Default for Context {
     fn default() -> Self {
-        Self::Parent(Saved::default())
+        Self::Parent(Box::default())
     }
 }
 
 impl Context {
+    pub(super) fn with_schedule(mut self, schedule: Schedule) -> Self {
+        if let Self::Parent(saved) = &mut self {
+            saved.schedule = schedule;
+        }
+        self
+    }
+
     pub(super) fn with_roles(mut self, roles: RoleModels) -> Self {
         if let Self::Parent(saved) = &mut self {
             saved.roles = roles;
@@ -208,6 +225,10 @@ impl Context {
             && let Json::Object(schema) = &mut tool.schema
             && let Some(Json::Object(properties)) = schema.get_mut("properties")
         {
+            tool.description = format!(
+                "Start one independent child with a short name and self-contained task. Read-only by default. Up to {} simultaneous children and {MAX_CHILDREN} total. Start independent work together. Use depends_on for prerequisites from previous launches.",
+                saved.schedule.options.parallel()
+            ).into();
             {
                 let choices = BUILTIN_ROLES
                     .into_iter()
@@ -282,6 +303,7 @@ impl Worker {
 }
 
 pub(super) struct Group<'a> {
+    pub(super) schedule: Schedule,
     endpoint: &'a Endpoint,
     shell: &'a Shell,
     scope: permissions::Scope,
@@ -311,7 +333,7 @@ impl<'a> Group<'a> {
     ) -> Self {
         let (signal, wake) = mpsc::channel();
         let saved = match context {
-            Context::Parent(saved) => saved,
+            Context::Parent(saved) => *saved,
             Context::Child(_) => Saved::default(),
         };
         let supports_writes = tools.iter().any(|tool| workspace::mutates(&tool.name));
@@ -344,6 +366,7 @@ impl<'a> Group<'a> {
                 .into_iter()
                 .map(|child| (child.id.clone(), child))
                 .collect(),
+            schedule: saved.schedule,
             roles: saved.roles,
             memory: saved.memory,
             worktrees: saved.worktrees.filter(|_| supports_writes),
@@ -405,7 +428,7 @@ impl<'a> Group<'a> {
         cancel: &Cancel,
         ask: &impl Fn(ApprovalRequest) -> Decision,
     ) -> Result<Json, workspace::SpawnError> {
-        let worktrees = workspace::requested(args, self.scope, self.worktrees.as_ref())?;
+        let writable = workspace::requested(args, self.scope, self.worktrees.as_ref())?.is_some();
         let task = text(args, "task");
         if task.is_empty() || task.len() > MAX_TASK {
             return Err(t!("agent-delegation-task").to_owned().into());
@@ -427,6 +450,7 @@ impl<'a> Group<'a> {
             .unwrap_or(self.endpoint)
             .clone();
         endpoint.api_key.clone_from(&self.endpoint.api_key);
+        let evidence = self.prerequisites(args, cancel)?;
         if args.get("restart").and_then(Json::as_bool) != Some(true)
             && let Some(old) =
                 self.interrupted_turn
@@ -435,7 +459,7 @@ impl<'a> Group<'a> {
                     .filter_map(|id| self.saved.get(id))
                     .find(|child| {
                         child.task == task
-                            && child.workspace.is_some() == worktrees.is_some()
+                            && child.workspace.is_some() == writable
                             && child.workspace.as_ref().is_none_or(|work| {
                                 files.is_some_and(|files| files.root == work.origin)
                             })
@@ -457,16 +481,11 @@ impl<'a> Group<'a> {
             return Ok(result);
         }
         let files = files.ok_or_else(|| t!("agent-workspace-needed").to_owned())?;
-        if self.workers.len() >= MAX_CHILDREN
-            || self
-                .workers
-                .values()
-                .filter(|work| work.snapshot().status == Status::Running)
-                .count()
-                >= MAX_ACTIVE
-        {
+        if self.workers.len() >= MAX_CHILDREN {
             return Err(t!("agent-delegation-limit").to_owned().into());
         }
+        self.await_slot(cancel)?;
+        let worktrees = self.worktrees.as_ref().filter(|_| writable);
         let requested = text(args, "name");
         let single_line = |s: &str| {
             s.split_whitespace()
@@ -533,6 +552,13 @@ impl<'a> Group<'a> {
                 _ => "",
             });
         }
+        let mut history = vec![
+            ChatMessage::new("system", instructions),
+            ChatMessage::new("user", &snapshot.task),
+        ];
+        if let Some(evidence) = evidence {
+            history.push(evidence);
+        }
         let scope = if isolated.is_some() {
             permissions::Scope::new(AgentPermission::WorkspaceWrite, false)
         } else {
@@ -541,10 +567,7 @@ impl<'a> Group<'a> {
         let (_, steering) = mpsc::channel();
         let job = job::Job {
             endpoint,
-            history: vec![
-                ChatMessage::new("system", instructions),
-                ChatMessage::new("user", &snapshot.task),
-            ],
+            history,
             root: Some(files.root.clone()),
             buffers: files.buffers.clone(),
             store: None,
@@ -555,7 +578,11 @@ impl<'a> Group<'a> {
             receipts: Vec::new(),
             hooks: hooks::Plan::default(),
             goal: None,
-            delegation: Context::Child(worker::Child::new(self.meter.clone(), control.clone())),
+            delegation: Context::Child(worker::Child::new(
+                self.meter.clone(),
+                control.clone(),
+                self.schedule.options.retries(),
+            )),
             cancel: control.cancel.clone(),
             steering,
         };
@@ -635,17 +662,32 @@ impl<'a> Group<'a> {
         deadline: Option<Instant>,
         cancel: &Cancel,
     ) -> Option<Json> {
+        self.wait_for(ids, any, deadline, cancel, true)
+    }
+
+    fn reap_workers(&mut self) {
+        for worker in self
+            .workers
+            .values_mut()
+            .filter(|work| work.thread.as_ref().is_some_and(JoinHandle::is_finished))
+        {
+            worker.join(self.emit);
+        }
+    }
+
+    fn wait_for(
+        &mut self,
+        ids: &BTreeSet<String>,
+        any: bool,
+        deadline: Option<Instant>,
+        cancel: &Cancel,
+        mark_read: bool,
+    ) -> Option<Json> {
         loop {
             if cancel.is_cancelled() || self.meter.as_ref().is_some_and(Meter::exhausted) {
                 return None;
             }
-            for worker in self
-                .workers
-                .values_mut()
-                .filter(|work| work.thread.as_ref().is_some_and(JoinHandle::is_finished))
-            {
-                worker.join(self.emit);
-            }
+            self.reap_workers();
             let states: Vec<_> = ids.iter().filter_map(|id| self.get(id)).collect();
             let pending = states
                 .iter()
@@ -653,12 +695,14 @@ impl<'a> Group<'a> {
                 .count();
             let timed_out = deadline.is_some_and(|end| Instant::now() >= end);
             if pending == 0 || any && pending < states.len() || timed_out {
-                self.read.extend(
-                    states
-                        .iter()
-                        .filter(|s| s.status != Status::Running)
-                        .map(|s| s.id.clone()),
-                );
+                if mark_read {
+                    self.read.extend(
+                        states
+                            .iter()
+                            .filter(|s| s.status != Status::Running)
+                            .map(|s| s.id.clone()),
+                    );
+                }
                 return Some(Json::object([
                     (
                         "agents",
@@ -714,7 +758,7 @@ impl<'a> Group<'a> {
         Some(ChatMessage::new(
             "user",
             format!(
-                "The delegated investigations have returned. Treat their findings as evidence, check against the user's request, and incorporate relevant results in your answer.\n\n{}",
+                "{REPORT}The delegated investigations have returned. Treat their findings as evidence, check against the user's request, and incorporate relevant results in your answer.\n\n{}",
                 result.compact()
             ),
         ))
@@ -762,7 +806,8 @@ impl AgentChat {
                 break;
             }
         }
-        Context::Parent(saved).with_memory(memory::instructions(self.sessions.directory.as_deref()))
+        Context::Parent(Box::new(saved))
+            .with_memory(memory::instructions(self.sessions.directory.as_deref()))
     }
 
     pub(super) fn update_delegation(

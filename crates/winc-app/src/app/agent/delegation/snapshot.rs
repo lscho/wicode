@@ -191,6 +191,20 @@ impl Snapshot {
         Json::object(data)
     }
 
+    pub(super) fn bounded_result(&self, limit: usize) -> Json {
+        let mut data = self.wire(false);
+        if let Json::Object(row) = &mut data {
+            let answer = bounded(&self.answer, limit);
+            if !answer.is_empty() {
+                row.insert("result".into(), Json::String(answer.to_owned()));
+            }
+            if answer.len() < self.answer.len() || self.omitted {
+                row.insert("truncated".into(), Json::Bool(true));
+            }
+        }
+        data
+    }
+
     pub(in crate::app::agent) fn encode(&self) -> Json {
         Json::object([
             ("summary", self.wire(true)),

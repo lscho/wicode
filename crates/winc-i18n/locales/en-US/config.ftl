@@ -46,6 +46,7 @@ config-open-worktree-invalid = { $name } must be ask, newWindow, or currentWindo
 config-pull-invalid = { $name } must be config, merge, or rebase; ignored
 config-forge-invalid = { $name } can only be github, gitlab, bitbucket, gitea or forgejo; ignored
 config-proxy-invalid = { $name } is not a valid proxy address; not used
+config-agent-mode-invalid = { $name } must be one of { $options }.
 config-ai-protocol-invalid = { $name } must be chatCompletions, responses, messages, or interactions; ignored
 config-ai-header-invalid = { $name } is not a valid request header; ignored
 config-log-placement-invalid = { $name } must be panel or editor; ignored

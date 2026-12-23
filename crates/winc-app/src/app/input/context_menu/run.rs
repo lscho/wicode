@@ -468,6 +468,8 @@ impl App {
             | MenuTarget::AiModelPick
             | MenuTarget::AiRole(_)
             | MenuTarget::AiThinking
+            | MenuTarget::AiPlanning
+            | MenuTarget::AiDelegation
             | MenuTarget::AiProtocol => self.run_ai_setting(command),
             MenuTarget::VimKey(c) => {
                 if let MenuCommand::VimKeyOwner(vim) = command {

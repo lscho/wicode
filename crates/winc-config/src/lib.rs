@@ -23,15 +23,15 @@ mod version;
 pub const PROJECT_SETTINGS_DIR: &str = ".wicode";
 
 pub use config::{
-    AiProtocol, AiProvider, AiService, AppIcon, AutoPair, AutoPairs, AutoSave, BackgroundFit,
-    Backup, BracketGuides, Config, ConfigFile, ContextWindowSource, CursorStyle,
-    ENVIRONMENT_SELECT, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer, McpServer,
-    McpTransport, ModelThinking, NO_TOOL, OptionAsMeta, OutlinePosition, PathSeparator, PullMode,
-    RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret, SplitPosition, StartupView,
-    TerminalRightClick, TextWidth, ThemeChoice, ThinkingKind, ThinkingLevel, ThinkingRequest,
-    ThinkingSource, TreeSortOrder, VimClipboard, VimMapMode, VimMapping, WorktreeOpen, config_path,
-    export_config, import_config, move_server_options, plugins_dir, project_config_path,
-    server_settings_span, set_settings_sections, themes_dir,
+    AgentOptions, AiProtocol, AiProvider, AiService, AppIcon, AutoPair, AutoPairs, AutoSave,
+    BackgroundFit, Backup, BracketGuides, Config, ConfigFile, ContextWindowSource, CursorStyle,
+    Delegation, ENVIRONMENT_SELECT, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer,
+    McpServer, McpTransport, ModelThinking, NO_TOOL, OptionAsMeta, OutlinePosition, PathSeparator,
+    Planning, PullMode, RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret,
+    SplitPosition, StartupView, TerminalRightClick, TextWidth, ThemeChoice, ThinkingKind,
+    ThinkingLevel, ThinkingRequest, ThinkingSource, TreeSortOrder, VimClipboard, VimMapMode,
+    VimMapping, WorktreeOpen, config_path, export_config, import_config, move_server_options,
+    plugins_dir, project_config_path, server_settings_span, set_settings_sections, themes_dir,
 };
 pub use font::{FontRequest, font_list, parse_font_features, resolve_font, resolve_font_list};
 pub use json::Json;

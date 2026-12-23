@@ -17,11 +17,36 @@ pub(super) fn label(kind: StepKind, count: usize) -> String {
 }
 
 pub(in crate::view::agent) fn title(group: ToolGroup) -> String {
+    if let Some((done, count)) = group.child_progress {
+        return t!("agent-child-progress", done = done, count = count);
+    }
     group
         .steps()
         .map(|(kind, n)| label(kind, n))
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+pub(super) fn checklist_summary(text: &str) -> String {
+    let mut done = 0;
+    let mut total = 0;
+    for line in text.lines() {
+        let line = line
+            .trim_start()
+            .trim_start_matches(['-', '*', '+'])
+            .trim_start();
+        if line.starts_with("[x]") || line.starts_with("[X]") {
+            done += 1;
+            total += 1;
+        } else if line.starts_with("[ ]") {
+            total += 1;
+        }
+    }
+    if total == 0 {
+        String::new()
+    } else {
+        format!("{done}/{total}")
+    }
 }
 
 pub(super) fn compact_title(group: ToolGroup) -> String {

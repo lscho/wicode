@@ -10,10 +10,15 @@ pub(super) struct Checks {
     unchecked: bool,
     unresolved: BTreeSet<String>,
     reviewed: bool,
+    blocked: bool,
 }
 
 impl Checks {
     pub(super) fn record(&mut self, call: &ai::ToolCall, status: ToolStatus) {
+        self.blocked |= matches!(
+            status,
+            ToolStatus::Blocked | ToolStatus::Denied | ToolStatus::Uncertain
+        );
         if call.name == "update_plan" && status == ToolStatus::Done {
             self.unchecked = ToolArgs::parse(call).string("plan").is_some_and(|text| {
                 text.lines().any(|line| {
@@ -34,6 +39,37 @@ impl Checks {
         }
     }
 
+    pub(super) fn answered(&self, answer: &str) -> bool {
+        !self.blocked
+            && self.unresolved.is_empty()
+            && Self::conclusive(&answer.trim().to_lowercase())
+    }
+
+    fn conclusive(text: &str) -> bool {
+        !text.is_empty()
+            && !(text.contains(['?', '？'])
+                || [
+                    "未完成",
+                    "尚未",
+                    "失败",
+                    "无法",
+                    "还需",
+                    "待确认",
+                    "取消",
+                    "拒绝",
+                    "跳过",
+                    "blocked",
+                    "remaining",
+                    "failed",
+                    "unable",
+                    "denied",
+                    "skipped",
+                    "incomplete",
+                ]
+                .iter()
+                .any(|word| text.contains(word)))
+    }
+
     // A single opportunity to reconcile an explicit completion claim. Do not
     // disturb a question, a partial handoff or a report of a blocker.
     pub(super) fn needs_review(&mut self, answer: &str) -> bool {
@@ -41,28 +77,7 @@ impl Checks {
             return false;
         }
         let text = answer.trim().to_lowercase();
-        if text.contains(['?', '？'])
-            || [
-                "未完成",
-                "尚未",
-                "失败",
-                "无法",
-                "还需",
-                "待确认",
-                "取消",
-                "拒绝",
-                "跳过",
-                "blocked",
-                "remaining",
-                "failed",
-                "unable",
-                "denied",
-                "skipped",
-                "incomplete",
-            ]
-            .iter()
-            .any(|word| text.contains(word))
-        {
+        if !Self::conclusive(&text) {
             return false;
         }
         self.reviewed = [
@@ -86,7 +101,10 @@ impl Checks {
 }
 
 pub(super) fn premature(history: &[ChatMessage]) -> bool {
-    let [.., request, reply] = history else {
+    let Some((reply, history)) = history.split_last() else {
+        return false;
+    };
+    let Some(request) = history.iter().rev().find(|m| !delegation::is_report(m)) else {
         return false;
     };
     if request.role != "user" || request.tool_call_id.is_some() || request.content == RESUME {

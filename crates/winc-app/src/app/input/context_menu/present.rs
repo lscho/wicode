@@ -272,6 +272,8 @@ impl App {
             | MenuTarget::AiModelPick
             | MenuTarget::AiRole(_)
             | MenuTarget::AiThinking
+            | MenuTarget::AiPlanning
+            | MenuTarget::AiDelegation
             | MenuTarget::AiProtocol => self.ai_setting_entries(&target),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
@@ -1287,53 +1289,6 @@ impl App {
         // 窗口）；窗口内的菜单附在状态栏上方（见 `App::open_status_menu`）。
         #[cfg(target_os = "macos")]
         let at_checked = matches!(target, MenuTarget::Indent(_) | MenuTarget::LineEnding(_));
-        // 拆分按钮的菜单：`at` 是菜单的右上角，菜单往左展开。
-        let right_aligned = matches!(
-            target,
-            MenuTarget::CommitButton
-                | MenuTarget::TabList
-                | MenuTarget::LatexProblems
-                | MenuTarget::Locale
-                | MenuTarget::NamedTheme(_)
-                | MenuTarget::Whitespace
-                | MenuTarget::BracketGuides(_)
-                | MenuTarget::VimClipboard
-                | MenuTarget::VimKey(_)
-                | MenuTarget::OpenWorktree
-                | MenuTarget::PullMode
-                | MenuTarget::StartupView
-                | MenuTarget::AiProtocol
-                | MenuTarget::AiProjectProvider
-                | MenuTarget::AiModelPick
-                | MenuTarget::AiRole(_)
-                | MenuTarget::AiThinking
-                | MenuTarget::Proxy
-                | MenuTarget::LogPlacement
-                | MenuTarget::OpenFolderIn
-                | MenuTarget::DropFolder
-                | MenuTarget::TreeSortOrder
-                | MenuTarget::SearchStyle
-                | MenuTarget::AutoSave
-                | MenuTarget::CursorStyle(_)
-                | MenuTarget::PathSeparator(_)
-                | MenuTarget::SmoothCaret
-                | MenuTarget::Zoom
-                | MenuTarget::BackgroundImage
-                | MenuTarget::CommitPrompt
-                | MenuTarget::BackgroundFit
-                | MenuTarget::TextWidth
-                | MenuTarget::SplitPreviewPosition
-                | MenuTarget::OutlinePosition
-                | MenuTarget::DefaultLanguage
-                | MenuTarget::TerminalPosition
-                | MenuTarget::TerminalTabPosition
-                | MenuTarget::OptionAsMeta
-                | MenuTarget::RightClick
-                | MenuTarget::TerminalTheme
-                | MenuTarget::Font(_)
-                | MenuTarget::LspServer(..)
-                | MenuTarget::Tool(..)
-        );
         // 设置中语言、字体等选项的菜单不窄于弹出它的控件。
         let control = match target {
             MenuTarget::Locale => Some(Setting::Language),
@@ -1349,6 +1304,8 @@ impl App {
             MenuTarget::AiModelPick => Some(Setting::AiModelPick),
             MenuTarget::AiRole(role) => Some(Setting::AiRole(role)),
             MenuTarget::AiThinking => Some(Setting::AiThinking),
+            MenuTarget::AiPlanning => Some(Setting::AiPlanning),
+            MenuTarget::AiDelegation => Some(Setting::AiDelegation),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
@@ -1374,6 +1331,18 @@ impl App {
             MenuTarget::Font(setting) => Some(setting),
             _ => None,
         };
+        // 所有设置选择器都从控件右边缘向左展开。其余拆分按钮以 at 为右上角。
+        let right_aligned = control.is_some()
+            || matches!(
+                target,
+                MenuTarget::CommitButton
+                    | MenuTarget::TabList
+                    | MenuTarget::LatexProblems
+                    | MenuTarget::NamedTheme(_)
+                    | MenuTarget::CommitPrompt
+                    | MenuTarget::LspServer(..)
+                    | MenuTarget::Tool(..)
+            );
         let min_width = control
             .and_then(|setting| self.settings_layout().row(setting).map(|row| row.control.w))
             .unwrap_or(0.0);

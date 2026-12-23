@@ -5,6 +5,36 @@ use super::*;
 use crate::app::AuxTab;
 use crate::app::agent::{AgentMenuKind, AgentThinking, Message, Role};
 
+#[test]
+fn collaboration_settings_save_and_reopen() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+    use winc_config::{Delegation, Planning};
+    use winc_layout::Setting;
+    let dir = sample_folder("agent-scheduling");
+    let mut app = app_with(&dir, false);
+    let file = dir.join("user.json");
+    app.store.config_path = Some(file.clone());
+    app.open_settings();
+    app.settings_show_page(Setting::AiPlanning.page());
+    paint(&mut app);
+    shoot_if_asked(&mut app, "agent-collaboration-settings");
+    app.open_context_menu(MenuTarget::AiPlanning, (10.0, 10.0));
+    assert!(app.menu_checked(MenuCommand::AiPlanning(Planning::Auto)));
+    app.run_menu_command(MenuCommand::AiPlanning(Planning::Always));
+    app.open_context_menu(MenuTarget::AiDelegation, (10.0, 10.0));
+    app.run_menu_command(MenuCommand::AiDelegation(Delegation::Eager));
+    app.settings_adjust(Setting::AiParallel, true);
+    app.settings_adjust(Setting::AiRetries, false);
+    app.settings_toggle(Setting::AiReviewChanges);
+    let (saved, errors) = Config::load_from(&file);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(saved.ai_agent.planning, Some(Planning::Always));
+    assert_eq!(saved.ai_agent.delegation, Some(Delegation::Eager));
+    assert_eq!(saved.ai_agent.parallel(), 5);
+    assert_eq!(saved.ai_agent.retries(), 0);
+    assert_eq!(saved.ai_agent.review_changes, Some(false));
+}
+
 mod images;
 mod markdown;
 mod messages;

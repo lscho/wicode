@@ -206,6 +206,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let recorded = journal.filter(|_| retry_turn).map(Journal::recorded_tools);
     let project_memory = memory::instructions(directory.as_deref());
     let mut external = mcp::Plan::new(&config.ai_mcp_servers, Some(&root));
+    let mut schedule = delegation::Schedule::default();
     let (tools, instructions) = if mcp_action.is_some() || review.is_some() {
         (Vec::new(), String::new())
     } else {
@@ -235,10 +236,27 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     .is_none_or(|saved| saved.iter().any(|name| name == tool.name.as_ref()))
         });
         external = external.permitted(None, recorded.as_deref());
+        let files = Files::open(&root, Buffers::new())?;
+        let guidance = context::guidance(&files, Path::new("."));
+        let task = if retry_turn || continuing_goal || web_query.is_some() {
+            ""
+        } else if let Some(goal) = &goal {
+            &goal.objective
+        } else {
+            typed.strip_prefix("/plan ").unwrap_or(&typed)
+        };
+        schedule = delegation::Schedule::prepare(
+            config.ai_agent,
+            task,
+            plan,
+            guidance
+                .iter()
+                .any(|(_, text)| delegation::forbids_children(text)),
+            &mut tools,
+        );
         let mut instructions = system_prompt(locale(), Some(&root), None, &tools);
         memory::append(&mut instructions, &project_memory);
-        let files = Files::open(&root, Buffers::new())?;
-        for (path, text) in context::guidance(&files, Path::new(".")) {
+        for (path, text) in guidance {
             instructions.push_str(&format!(
                 "\n{}:\n{}",
                 path.display(),
@@ -351,6 +369,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     hooks: turn.hooks,
                     goal,
                     delegation: delegation::Context::default()
+                        .with_schedule(schedule)
                         .with_roles(child_roles)
                         .with_memory(project_memory),
                     cancel: turn.cancel,

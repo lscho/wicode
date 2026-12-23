@@ -15,26 +15,31 @@ fn delay(error: &ai::AiError) -> Option<Duration> {
 
 pub(super) fn request(
     send: impl Fn() -> Result<ai::Reply, ai::AiError>,
+    retries: usize,
     cancel: &Cancel,
     emit: &dyn Fn(AgentEvent),
 ) -> Result<ai::Reply, ai::AiError> {
-    let first = send();
-    let Err(error) = &first else { return first };
-    let Some(wait) = delay(error).filter(|_| !cancel.is_cancelled()) else {
-        return first;
-    };
-    emit(AgentEvent::ModelRetry(describe_ai_error(error)));
-    let deadline = std::time::Instant::now() + wait;
-    loop {
+    let mut result = send();
+    for _ in 0..retries {
+        let Err(error) = &result else { break };
+        let Some(wait) = delay(error).filter(|_| !cancel.is_cancelled()) else {
+            break;
+        };
+        emit(AgentEvent::ModelRetry(describe_ai_error(error)));
+        let deadline = std::time::Instant::now() + wait;
+        while !cancel.is_cancelled() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(40)));
+        }
         if cancel.is_cancelled() {
             return Err(ai::AiError::Send(SendError::Cancelled));
         }
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return send();
-        }
-        std::thread::sleep(left.min(Duration::from_millis(40)));
+        result = send();
     }
+    result
 }
 
 #[cfg(test)]
@@ -49,11 +54,33 @@ fn interruption_is_not_retried_and_cancellation_interrupts_backoff() {
     ] {
         assert!(delay(&error).is_none());
     }
-    let result = request(|| Err(ai::AiError::Status(429, None)), &cancel, &|_| {
+    let result = request(|| Err(ai::AiError::Status(429, None)), 1, &cancel, &|_| {
         cancel.cancel()
     });
     assert!(matches!(
         result,
         Err(ai::AiError::Send(SendError::Cancelled))
     ));
+}
+
+#[test]
+fn retries_apply_only_to_the_current_transport_request() {
+    use std::cell::Cell;
+    for limit in [0, 1, 3] {
+        let sent = Cell::new(0);
+        let result = request(
+            || {
+                sent.set(sent.get() + 1);
+                Err(ai::AiError::Send(SendError::Curl {
+                    code: Some(7),
+                    stderr: "unreachable".into(),
+                }))
+            },
+            limit,
+            &Cancel::default(),
+            &|_| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(sent.get(), limit + 1);
+    }
 }

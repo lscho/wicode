@@ -573,6 +573,16 @@ impl SettingsPage {
                     });
                 } else {
                     groups.push(group(
+                        t!("settings-group-ai-collaboration"),
+                        vec![
+                            S::AiPlanning,
+                            S::AiDelegation,
+                            S::AiParallel,
+                            S::AiReviewChanges,
+                            S::AiRetries,
+                        ],
+                    ));
+                    groups.push(group(
                         t!("settings-group-features"),
                         vec![
                             S::AiWebSearch,
@@ -903,6 +913,11 @@ impl Setting {
             | S::AiThinking
             | S::AiThinkingProfile
             | S::AiWebSearch
+            | S::AiPlanning
+            | S::AiDelegation
+            | S::AiParallel
+            | S::AiReviewChanges
+            | S::AiRetries
             | S::AddAiHeader => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,

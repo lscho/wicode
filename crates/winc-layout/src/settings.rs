@@ -491,6 +491,16 @@ pub enum Setting {
     AiThinkingProfile,
     /// MCP service and tool used for explicit web searches.
     AiWebSearch,
+    /// 任务规划策略。
+    AiPlanning,
+    /// 子任务调度策略。
+    AiDelegation,
+    /// 子任务最大并行数。
+    AiParallel,
+    /// 复杂任务自动审查。
+    AiReviewChanges,
+    /// 子任务请求重试次数。
+    AiRetries,
     /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。
     AiHeader(&'static str),
     /// 「请求头」一组末尾的「添加请求头…」：按「名称: 值」填写一项。

@@ -134,6 +134,14 @@ impl App {
                     .unwrap_or(Config::LSP_INITIALIZE_TIMEOUT) as f32,
                 Config::LSP_INITIALIZE_TIMEOUT_RANGE,
             ),
+            Setting::AiParallel => (
+                self.config.ai_agent.parallel() as f32,
+                winc_config::AgentOptions::PARALLEL_RANGE,
+            ),
+            Setting::AiRetries => (
+                self.config.ai_agent.retries() as f32,
+                winc_config::AgentOptions::RETRY_RANGE,
+            ),
             Setting::AiTimeout | Setting::AiStreamTimeout => (
                 model_timeout(&self.config, setting) as f32,
                 Config::AI_TIMEOUT_RANGE,
@@ -244,6 +252,22 @@ impl App {
                         .unwrap_or(Config::LSP_INITIALIZE_TIMEOUT),
                     5,
                     Config::LSP_INITIALIZE_TIMEOUT_RANGE,
+                    up,
+                ));
+            }
+            Setting::AiParallel => {
+                self.config.ai_agent.parallel = Some(step_u64(
+                    self.config.ai_agent.parallel() as u64,
+                    1,
+                    winc_config::AgentOptions::PARALLEL_RANGE,
+                    up,
+                ));
+            }
+            Setting::AiRetries => {
+                self.config.ai_agent.retries = Some(step_u64(
+                    self.config.ai_agent.retries() as u64,
+                    1,
+                    winc_config::AgentOptions::RETRY_RANGE,
                     up,
                 ));
             }

@@ -352,6 +352,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::AiProjectProvider(_) => t!("settings-ai-project-provider"),
         MenuCommand::AiRole(..) => t!("settings-group-ai-roles"),
         MenuCommand::AiModelPick(_) => t!("settings-ai-model-pick"),
+        MenuCommand::AiPlanning(choice) => winc_layout::planning_label(choice),
+        MenuCommand::AiDelegation(choice) => winc_layout::delegation_label(choice),
         MenuCommand::AiThinking(level) => winc_layout::thinking_label(level),
         MenuCommand::LogPlacement(i) => winc_config::LogPlacement::ALL
             .get(i)

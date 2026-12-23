@@ -2,6 +2,27 @@
 
 use super::*;
 
+/// 任务规划策略的显示名称。
+pub fn planning_label(mode: winc_config::Planning) -> &'static str {
+    use winc_config::Planning::*;
+    match mode {
+        Off => t!("settings-ai-mode-off"),
+        Auto => t!("settings-ai-mode-auto"),
+        Always => t!("settings-ai-mode-always"),
+    }
+}
+
+/// 子任务调度策略的显示名称。
+pub fn delegation_label(mode: winc_config::Delegation) -> &'static str {
+    use winc_config::Delegation::*;
+    match mode {
+        Off => t!("settings-ai-mode-off"),
+        Manual => t!("settings-ai-mode-manual"),
+        Auto => t!("settings-ai-mode-auto"),
+        Eager => t!("settings-ai-mode-eager"),
+    }
+}
+
 /// 返回「背景显示方式」中选项 `choice` 的名字。
 pub fn background_fit_label(choice: winc_config::BackgroundFit) -> &'static str {
     use winc_config::BackgroundFit::{Fill, Fit, Stretch, Tile};

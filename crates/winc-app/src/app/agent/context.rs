@@ -103,6 +103,7 @@ pub(super) fn guidance(files: &Files, path: &Path) -> Vec<(PathBuf, String)> {
 
 #[derive(Default)]
 pub(super) struct Context {
+    pub(super) forbid_children: bool,
     pub(super) text: String,
     pub(super) builtin_images: Vec<(String, Vec<u8>)>,
 }
@@ -130,6 +131,7 @@ impl App {
                         .is_ok()
                     {
                         append(text, name, &instructions);
+                        context.forbid_children |= delegation::forbids_children(&instructions);
                         break;
                     }
                 }
@@ -203,6 +205,7 @@ impl App {
             for (name, body) in guidance(&files, &path) {
                 if guided.insert(name.clone()) {
                     append(text, &name.display().to_string(), &body);
+                    context.forbid_children |= delegation::forbids_children(&body);
                 }
             }
         }

@@ -2,6 +2,8 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod agent;
+pub use agent::{AgentOptions, Delegation, Planning};
 mod ai;
 mod auto_pairs;
 mod completion;
@@ -20,12 +22,10 @@ mod transfer;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::ConfigProblem;
 use crate::files::{config_dir, write_atomic, write_private};
 use crate::json::{self, Json};
-use crate::{
-    ConfigProblem,
-    problem::{self, Problems},
-};
+use crate::problem::{self, Problems};
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
@@ -566,6 +566,8 @@ pub struct Config {
     pub ai_mcp_servers: BTreeMap<String, McpServer>,
     /// MCP server and tool name, separated by a slash, for explicit web searches.
     pub ai_web_search: Option<String>,
+    /// Planning, parallel work, and retries shared by project chats.
+    pub ai_agent: AgentOptions,
     /// 正在使用的供应商名称；未设置时使用第一项。
     pub ai_provider: Option<String>,
     /// Provider bindings by workspace folder or project file, in the user configuration.

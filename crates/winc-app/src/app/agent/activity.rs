@@ -99,6 +99,7 @@ impl Activity {
             hooks::BEFORE => t!("agent-hooks-before"),
             hooks::AFTER => t!("agent-hooks-after"),
             "update_plan" => t!("agent-plan-action"),
+            "task_plan" => t!("agent-checklist"),
             "report_goal" => t!("agent-goal-result"),
             "collabAgentToolCall" | "subAgentActivity" => t!("agent-subagent"),
             delegation::SPAWN => t!("agent-subagent"),
@@ -196,11 +197,13 @@ impl Activity {
 
     pub(crate) fn step_kind(&self) -> Option<StepKind> {
         if self.status != ToolStatus::Done
-            || self
-                .history
-                .delegated
-                .as_ref()
-                .is_some_and(|child| child.status != delegation::Status::Completed)
+            || self.call.name == "task_plan"
+            || self.history.delegated.as_ref().is_some_and(|child| {
+                !matches!(
+                    child.status,
+                    delegation::Status::Running | delegation::Status::Completed
+                )
+            })
             || matches!(
                 self.call.name.as_str(),
                 "request_user_input" | elicitation::FORM | elicitation::URL
@@ -248,6 +251,20 @@ impl Activity {
 }
 
 impl Message {
+    pub(crate) fn child_status(&self) -> Option<delegation::Status> {
+        match &self.role {
+            Role::Tool(tool) => tool.history.delegated.as_ref().map(|s| s.status),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn groups_with(&self, other: &Message) -> bool {
+        self.step_kind().is_some()
+            && other.step_kind().is_some()
+            && (self.step_kind() == Some(StepKind::Child))
+                == (other.step_kind() == Some(StepKind::Child))
+    }
+
     pub(crate) fn step_kind(&self) -> Option<StepKind> {
         match &self.role {
             Role::Tool(tool) => tool.step_kind(),
@@ -264,13 +281,13 @@ impl AgentChat {
         }
         let start = self.messages[..row]
             .iter()
-            .rposition(|m| m.step_kind().is_none())
+            .rposition(|m| !m.groups_with(&self.messages[row]))
             .map_or(0, |i| i + 1);
         if (start < row
             || self
                 .messages
                 .get(row + 1)
-                .is_some_and(|m| m.step_kind().is_some()))
+                .is_some_and(|m| m.groups_with(&self.messages[row])))
             && let Role::Tool(t) = &mut self.messages[start].role
         {
             t.history.group_open = Some(true);

@@ -728,6 +728,8 @@ impl App {
             | Setting::AiModelPick
             | Setting::AiRole(_)
             | Setting::AiThinking
+            | Setting::AiPlanning
+            | Setting::AiDelegation
             | Setting::AiCommitPrompt
             | Setting::OpenFolderInNewWindow
             | Setting::DropFolder
@@ -772,6 +774,8 @@ impl App {
                     Setting::AiModelPick => MenuTarget::AiModelPick,
                     Setting::AiRole(role) => MenuTarget::AiRole(role),
                     Setting::AiThinking => MenuTarget::AiThinking,
+                    Setting::AiPlanning => MenuTarget::AiPlanning,
+                    Setting::AiDelegation => MenuTarget::AiDelegation,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::OpenFolderInNewWindow => MenuTarget::OpenFolderIn,
                     Setting::DropFolder => MenuTarget::DropFolder,

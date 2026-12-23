@@ -44,6 +44,18 @@ impl App {
                 .map(|model| MenuEntry::Item(MenuCommand::AiRole(role, model), true))
                 .collect();
         }
+        if matches!(target, MenuTarget::AiPlanning) {
+            return winc_config::Planning::ALL
+                .into_iter()
+                .map(|choice| MenuEntry::Item(MenuCommand::AiPlanning(choice), true))
+                .collect();
+        }
+        if matches!(target, MenuTarget::AiDelegation) {
+            return winc_config::Delegation::ALL
+                .into_iter()
+                .map(|choice| MenuEntry::Item(MenuCommand::AiDelegation(choice), true))
+                .collect();
+        }
         if matches!(target, MenuTarget::AiThinking) {
             return self
                 .ai_settings_levels()
@@ -83,6 +95,16 @@ impl App {
                 if let Some(&protocol) = AiProtocol::ALL.get(index) {
                     self.set_ai_protocol(protocol);
                 }
+            }
+            MenuCommand::AiPlanning(choice) => {
+                self.config.ai_agent.planning = Some(choice);
+                self.save_config();
+                self.request_redraw();
+            }
+            MenuCommand::AiDelegation(choice) => {
+                self.config.ai_agent.delegation = Some(choice);
+                self.save_config();
+                self.request_redraw();
             }
             MenuCommand::AiThinking(level) => self.set_ai_settings_thinking(level),
             _ => {}

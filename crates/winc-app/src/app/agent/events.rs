@@ -15,6 +15,7 @@ impl AgentEvent {
                 | Self::McpInventory(_)
                 | Self::GoalProgress { .. }
                 | Self::InternalPrompt(_)
+                | Self::Plan(_)
                 | Self::Delegated { .. }
                 | Self::Changed(_)
                 | Self::Checkpoint(_)
@@ -34,7 +35,10 @@ impl AgentChat {
         let event = event.inline_command_result();
         let tool_changed = matches!(
             event,
-            AgentEvent::Started(_) | AgentEvent::McpStarted(..) | AgentEvent::Result { .. }
+            AgentEvent::Started(_)
+                | AgentEvent::McpStarted(..)
+                | AgentEvent::Result { .. }
+                | AgentEvent::Delegated { .. }
         );
         let awaiting_children = matches!(&event, AgentEvent::AwaitingChildren(_));
         let provisional = awaiting_children || matches!(&event, AgentEvent::Rechecking(_));
@@ -211,6 +215,14 @@ impl AgentChat {
                 });
             }
             AgentEvent::Plan(text) => {
+                // The immediate update_plan call already has a visible checklist.
+                // Preserve its id and receipt on the wire, without a duplicate row.
+                if matches!(self.messages.last().map(|m| &m.role),
+                    Some(Role::Tool(t)) if t.call.name=="update_plan" && t.status==ToolStatus::Running)
+                {
+                    self.messages.pop();
+                    self.layout.selection_removed(self.messages.len());
+                }
                 if let Some(i) = self.plan_row {
                     self.layout.content_changed(i);
                 }
@@ -219,7 +231,16 @@ impl AgentChat {
                 } else {
                     self.plan_row = Some(self.messages.len());
                     self.messages.push(Message {
-                        role: Role::Assistant,
+                        role: Role::Tool(Activity {
+                            call: ai::ToolCall {
+                                id: sessions::new_id(),
+                                name: "task_plan".into(),
+                                arguments: "{}".into(),
+                            },
+                            status: ToolStatus::Done,
+                            expanded: false,
+                            history: Default::default(),
+                        }),
                         text: text.into(),
                     });
                 }

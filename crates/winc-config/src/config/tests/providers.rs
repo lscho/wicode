@@ -144,3 +144,24 @@ fn reasoning_origin_is_local_to_the_qualified_model_and_protocol() {
     config.ai_providers[0].select_thinking(ThinkingLevel::High);
     assert_eq!(source(&config), Source::Legacy);
 }
+
+#[test]
+fn planning_modes_round_trip_and_reject_out_of_range_limits() {
+    let (config, problems) = Config::parse(
+        r#"{"ai":{"planning":"always","delegation":"eager","maxParallelAgents":8,"autoReviewChanges":false,"agentRetries":0}}"#,
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.ai_agent.parallel(), 8);
+    assert_eq!(config.ai_agent.retries(), 0);
+    assert_eq!(config.ai_agent.review_changes, Some(false));
+    let (saved, problems) = Config::parse(&config.to_json());
+    assert!(problems.is_empty());
+    assert_eq!(config.ai_agent, saved.ai_agent);
+    let (invalid, errors) = Config::parse(
+        r#"{"ai":{"planning":"unknown","delegation":"y","maxParallelAgents":0,"agentRetries":4}}"#,
+    );
+    assert_eq!(errors.len(), 4);
+    assert_eq!(invalid.ai_agent, Default::default());
+    assert_eq!(invalid.ai_agent.parallel(), 4);
+    assert_eq!(invalid.ai_agent.retries(), 1);
+}

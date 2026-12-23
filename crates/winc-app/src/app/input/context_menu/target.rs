@@ -74,6 +74,8 @@ pub enum MenuTarget {
     AiModelPick,
     AiRole(&'static str),
     AiThinking,
+    AiPlanning,
+    AiDelegation,
     /// 设置页的「日志位置」。
     LogPlacement,
     /// 设置的「通用」页中的「打开目录」。

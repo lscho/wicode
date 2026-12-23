@@ -136,6 +136,8 @@ impl Setting {
             | Setting::GitScanDepth
             | Setting::LspInitializeTimeout
             | Setting::AiTimeout
+            | Setting::AiParallel
+            | Setting::AiRetries
             | Setting::AiStreamTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
@@ -213,6 +215,7 @@ impl Setting {
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates
             | Setting::AiVerifyCertificate
+            | Setting::AiReviewChanges
             | Setting::TrimTrailingWhitespace
             | Setting::InsertFinalNewline
             | Setting::FormatOnSave
@@ -325,6 +328,8 @@ impl Setting {
             | Setting::AiModelPick
             | Setting::AiRole(_)
             | Setting::AiThinking
+            | Setting::AiPlanning
+            | Setting::AiDelegation
             | Setting::AiCommitPrompt
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage

@@ -150,6 +150,7 @@ pub(super) fn user_intent(message: &ChatMessage) -> bool {
         && message.content != job::completion::RESUME
         && message.content != job::completion::RECHECK
         && !visual::is_result(message)
+        && !delegation::is_report(message)
 }
 
 /// Keep the latest user instruction and the complete most recent call/result

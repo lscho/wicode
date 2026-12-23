@@ -78,6 +78,76 @@ pub(super) const AI: &[Field] = &[
         },
     },
     string_field!("provider", ai_provider),
+    Field {
+        key: "planning",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            config.ai_agent.planning = Planning::ALL
+                .into_iter()
+                .find(|mode| Some(mode.key()) == value.as_str());
+            if config.ai_agent.planning.is_none() {
+                problems.push(t!(
+                    "config-agent-mode-invalid",
+                    name = name,
+                    options = "off, auto, always"
+                ));
+            }
+        },
+        write: |config| Some(Json::String(config.ai_agent.planning?.key().into())),
+    },
+    Field {
+        key: "delegation",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            config.ai_agent.delegation = Delegation::ALL
+                .into_iter()
+                .find(|mode| Some(mode.key()) == value.as_str());
+            if config.ai_agent.delegation.is_none() {
+                problems.push(t!(
+                    "config-agent-mode-invalid",
+                    name = name,
+                    options = "off, manual, auto, eager"
+                ));
+            }
+        },
+        write: |config| Some(Json::String(config.ai_agent.delegation?.key().into())),
+    },
+    Field {
+        key: "maxParallelAgents",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.ai_agent.parallel = read_u64(
+                value,
+                name,
+                AgentOptions::PARALLEL_RANGE,
+                t!("settings-ai-parallel"),
+                problems,
+            );
+        },
+        write: |config| config.ai_agent.parallel.map(|n| Json::Number(n as f64)),
+    },
+    Field {
+        key: "autoReviewChanges",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| {
+            config.ai_agent.review_changes = read_bool(value, name, problems);
+        },
+        write: |config| config.ai_agent.review_changes.map(Json::Bool),
+    },
+    Field {
+        key: "agentRetries",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.ai_agent.retries = read_u64(
+                value,
+                name,
+                AgentOptions::RETRY_RANGE,
+                t!("settings-ai-retries"),
+                problems,
+            );
+        },
+        write: |config| config.ai_agent.retries.map(|n| Json::Number(n as f64)),
+    },
     string_field!("webSearch", ai_web_search),
     Field {
         key: "projectProviders",

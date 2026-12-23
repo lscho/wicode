@@ -958,6 +958,17 @@ impl App {
             visual::offer(&mut tools, skill.and_then(|s| s.tools.as_deref()));
         }
         tools.retain(|t| scope.permits_tool(&t.name));
+        let schedule = delegation::Schedule::prepare(
+            self.config.ai_agent,
+            if preserve_turn || resume_builtin || web_query.is_some() {
+                ""
+            } else {
+                &input
+            },
+            plan,
+            context.forbid_children || skill.is_some_and(|s| delegation::forbids_children(&s.body)),
+            &mut tools,
+        );
         let mut external = if builtin_mcp.is_some() {
             mcp::Plan::new(&self.config.ai_mcp_servers, self.editor.root())
         } else if review.is_none() {
@@ -982,6 +993,7 @@ impl App {
             .agent
             .chat
             .delegation_context(preserve_turn)
+            .with_schedule(schedule)
             .with_roles(child_roles)
             .with_worktrees(self);
         let hooks = if preserve_turn {

@@ -7,12 +7,17 @@ const PARTIAL_BYTES: usize = 8 * 1024;
 #[derive(Clone)]
 pub(in crate::app::agent) struct Child {
     meter: Option<Meter>,
+    pub(in crate::app::agent) retries: usize,
     pub(in crate::app::agent) control: Control,
 }
 
 impl Child {
-    pub(super) fn new(meter: Option<Meter>, control: Control) -> Self {
-        Self { meter, control }
+    pub(super) fn new(meter: Option<Meter>, control: Control, retries: usize) -> Self {
+        Self {
+            meter,
+            control,
+            retries,
+        }
     }
 
     pub(in crate::app::agent) fn allow_request(
@@ -90,7 +95,7 @@ impl Recording {
                     state.entry(t!("agent-subagent"), &content, true);
                 }
                 if final_answer {
-                    if !cancel.is_cancelled() {
+                    if !cancel.is_cancelled() && !content.trim().is_empty() {
                         self.completed = Some(content);
                     }
                     return false;

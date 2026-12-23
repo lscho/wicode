@@ -95,6 +95,18 @@ impl App {
                     .to_owned(),
                 false,
             )
+        } else if setting == Setting::AiPlanning {
+            (
+                winc_layout::planning_label(self.config.ai_agent.planning.unwrap_or_default())
+                    .into(),
+                false,
+            )
+        } else if setting == Setting::AiDelegation {
+            (
+                winc_layout::delegation_label(self.config.ai_agent.delegation.unwrap_or_default())
+                    .into(),
+                false,
+            )
         } else if setting == Setting::AiThinking {
             let level = self
                 .ai_catalog_model()

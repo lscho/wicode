@@ -300,6 +300,12 @@ impl App {
                 let service = self.ai_settings_service();
                 service.models().get(i).map(String::as_str) == service.model()
             }
+            MenuCommand::AiPlanning(choice) => {
+                self.config.ai_agent.planning.unwrap_or_default() == choice
+            }
+            MenuCommand::AiDelegation(choice) => {
+                self.config.ai_agent.delegation.unwrap_or_default() == choice
+            }
             MenuCommand::AiThinking(level) => self
                 .ai_catalog_model()
                 .is_some_and(|model| model.thinking_level() == level),

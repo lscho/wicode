@@ -1066,3 +1066,5 @@ fn child_model_usage_counts_toward_the_parent_goal_budget() {
     stop.send(()).unwrap();
     assert_eq!(fixture.join().unwrap(), 2);
 }
+
+mod automatic;

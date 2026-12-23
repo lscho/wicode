@@ -104,6 +104,9 @@ pub(crate) fn row_blocks(message: &Message, streaming: bool, expand_tools: bool)
             markdown::parse(&crate::app::agent::visible_text(&message.text, streaming)).blocks
         }
         Role::Review(report) => markdown::parse(&report.text(true)).blocks,
+        Role::Tool(tool) if tool.call.name == "task_plan" && (tool.expanded || expand_tools) => {
+            markdown::parse(&message.text).blocks
+        }
         Role::Tool(tool)
             if (tool.expanded || expand_tools)
                 && let Some(child) = &tool.history.delegated =>

@@ -66,6 +66,7 @@ impl HistoryAction {
                 };
                 if !tool.expanded
                     && app.agent.chat.layout.groups.at(*row).is_none()
+                    && tool.history.delegated.is_none()
                     && let Some(kind) = tool.step_kind()
                 {
                     return Some(format!("{} · {}", t!("cmd-unfold"), groups::label(kind, 1)));
@@ -845,6 +846,7 @@ pub(super) fn draw_messages(app: &mut App, frame: &mut Frame<'_>, p: &Palette, l
                 if !waiting
                     && !tool.expanded
                     && cache.groups.at(index).is_none()
+                    && tool.history.delegated.is_none()
                     && let Some(kind) = tool.step_kind()
                 {
                     let bar = Rect::new(left, rect.y, width, HEADER);
@@ -1389,7 +1391,11 @@ fn tool_header(
 ) {
     frame.rect_clipped(rect, 7.0, p.group_bg, clip);
     let partial = tool.unread_after_listing(output).is_some();
-    let (status, color) = if let Some(child) = &tool.history.delegated {
+    let progress;
+    let (status, color) = if tool.call.name == "task_plan" {
+        progress = groups::checklist_summary(output);
+        (progress.as_str(), p.text_muted)
+    } else if let Some(child) = &tool.history.delegated {
         let color = match child.status {
             delegation::Status::Running => p.accent,
             delegation::Status::Completed => p.git_added,

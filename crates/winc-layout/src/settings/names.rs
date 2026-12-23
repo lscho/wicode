@@ -191,6 +191,11 @@ impl Setting {
             S::AiTimeout => "ai.timeout",
             S::AiStreamTimeout => "ai.streamTimeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
+            S::AiPlanning => "ai.planning",
+            S::AiDelegation => "ai.delegation",
+            S::AiParallel => "ai.maxParallelAgents",
+            S::AiReviewChanges => "ai.autoReviewChanges",
+            S::AiRetries => "ai.agentRetries",
             S::AiWebSearch => "ai.webSearch",
             S::AiProviderItem(_)
             | S::AiProviderBack
@@ -539,6 +544,11 @@ impl Setting {
             Setting::AiModelDelete => t!("settings-ai-model-delete"),
             Setting::AiThinking => t!("settings-ai-thinking"),
             Setting::AiThinkingProfile => t!("settings-ai-thinking-profile"),
+            Setting::AiPlanning => t!("settings-ai-planning"),
+            Setting::AiDelegation => t!("settings-ai-delegation"),
+            Setting::AiParallel => t!("settings-ai-parallel"),
+            Setting::AiReviewChanges => t!("settings-ai-review-changes"),
+            Setting::AiRetries => t!("settings-ai-retries"),
             Setting::AiWebSearch => t!("settings-ai-web-search"),
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
