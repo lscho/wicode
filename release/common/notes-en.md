@@ -1,3 +1,10 @@
+## 0.0.7 · 2026-12-24
+
+- Choose when to plan and delegate in Settings → AI → Planning and collaboration. By default, simple requests run directly, multi-step tasks get a checklist, and complex tasks start a team.
+- Exploration and planning can run in parallel. For large development tasks, read-only subagents can propose changes by module for the parent to integrate. Each role can use a different model from the current provider.
+- Set the concurrency limit from 1 to 8, with 4 as the default. Dependent tasks wait for their prerequisites and skip execution if a prerequisite fails or is cancelled. Retry counts for connection failures and rate limits are configurable.
+- Complex tasks with automatic collaboration now get an independent review after file changes by default. Expand the collapsed plan and activity groups to see assignments and progress. Failures and approval requests stay visible.
+
 ## 0.0.6 · 2026-12-21
 
 - The experimental debugger can generate configurations for C, C++ and Rust projects. Enable the Problems panel in language service settings to see errors and warnings grouped by file.
