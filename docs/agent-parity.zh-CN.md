@@ -39,7 +39,7 @@ WiCode 在本机管理会话、工具调用、审批和文件改动。模型由�
 | `ai.autoReviewChanges` | `true` | 自动协作的复杂任务有文件改动记录时，在最终答复前由审查角色检查一次。 |
 | `ai.agentRetries` | 1 | 范围 0–3。只对连接失败或 HTTP 429 重试当前子模型请求，不重放已执行的编辑。 |
 
-- 本次指令的动作、范围、清单和模块用于判断复杂度。引用、围栏代码、附件和工具返回不参与判断。用户要求“不要使用子 Agent”时本轮禁用派发。项目、技能和可用工具也会限制调度。[复杂度规则](../crates/winc-app/src/app/agent/delegation/intent.rs)
+- 本次指令的动作、步骤、文件数量、范围、模块和验证要求用于判断复杂度。单文件只读和明确的简单修改保持轻量，跨文件或跨模块任务会提高等级。引用、围栏代码、附件和工具返回不参与判断。用户要求“不要使用子 Agent”时本轮禁用派发。项目、技能和可用工具也会限制调度。[复杂度规则](../crates/winc-app/src/app/agent/delegation/intent.rs)
 - 复杂任务先由探索与规划角色并行处理。关闭规划时跳过规划角色。多模块的大型开发任务在前置结果齐备后，由实现角色分模块并行准备精确修改建议。主模型接收有长度上限的报告，在现有权限内整合和修改。自动子任务只读，不会再次派发。主模型也可以用 `depends_on` 引用本轮已派发的子任务。[调度](../crates/winc-app/src/app/agent/delegation/schedule.rs)
 - 计划与连续的子任务默认折叠，展开可查看任务、进度和各模型返回。失败和审批独立显示。模型调用 `update_plan` 时复用计划卡，后续勾选由模型维护。[进度](../crates/winc-app/src/app/agent/delegation/checklist.rs) · [回环测试](../crates/winc-app/src/app/agent/delegation/tests/automatic.rs)
 

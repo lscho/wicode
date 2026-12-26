@@ -165,11 +165,7 @@ impl Group<'_> {
     ) -> Option<ChatMessage> {
         use Complexity::*;
         let automatic = self.schedule.automatic && files.is_some();
-        let parts = if automatic
-            && self.schedule.level == Large
-            && self.schedule.implement
-            && self.schedule.areas.len() >= 2
-        {
+        let parts = if automatic && self.schedule.level == Large && self.schedule.areas.len() >= 2 {
             self.schedule
                 .areas
                 .iter()
@@ -198,13 +194,27 @@ impl Group<'_> {
         }
         let (mut ids, ready) = self.run_stage(initial, &[], files, cancel);
         if !parts.is_empty() && ready && !self.stopped(cancel) {
-            let assignments = parts.into_iter().map(|area| Assignment {
-                role: "implement",
-                stage: Stage::Prepare(area),
-                instruction: format!(
-                    "Own only the {area} part of this task. Check relevant files and prerequisite reports first. Prepare a minimal patch or exact old and new code snippets with paths and interface assumptions for the parent to apply. Identify conflicts, do not modify files or claim changes have been applied."
-                ),
-            }).collect();
+            let role = if self.schedule.implement {
+                "implement"
+            } else {
+                "explore"
+            };
+            let assignments = parts
+                .into_iter()
+                .map(|area| Assignment {
+                    role,
+                    stage: Stage::Prepare(area),
+                    instruction: if self.schedule.implement {
+                        format!(
+                            "Own only the {area} part of this task. Check relevant files and prerequisite reports first. Prepare a minimal patch or exact old and new code snippets with paths and interface assumptions for the parent to apply. Identify conflicts, do not modify files or claim changes have been applied."
+                        )
+                    } else {
+                        format!(
+                            "Investigate only the {area} part of this task. Check relevant files and prerequisite reports first. Return concrete evidence, dependencies and risks for the parent. Do not modify files or claim changes have been applied."
+                        )
+                    },
+                })
+                .collect();
             let (subtasks, _) = self.run_stage(assignments, &ids, files, cancel);
             ids.extend(subtasks);
         }

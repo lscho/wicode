@@ -50,6 +50,13 @@ fn matches_any(input: &str, words: &str) -> bool {
     words.split('|').any(|word| input.contains(word))
 }
 
+fn occurrences(input: &str, words: &str) -> usize {
+    words
+        .split('|')
+        .map(|word| input.matches(word).count())
+        .sum()
+}
+
 // Each area contributes at most once, including aliases.
 fn areas(text: &str) -> Vec<&'static str> {
     [
@@ -78,7 +85,49 @@ fn areas(text: &str) -> Vec<&'static str> {
     .collect()
 }
 
-fn classify(text: &str, domains: usize) -> (Complexity, bool) {
+#[derive(Debug, Default)]
+struct Analysis {
+    level: Complexity,
+    coding: bool,
+    collaboration: bool,
+}
+
+fn mentioned_files(text: &str) -> usize {
+    static FILE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r#"(?i)(?:^|[\s`'\"(\[、，,;；:：])"#,
+            r"(?:[a-z0-9_@.-]+/)*[a-z0-9_.-]+\.",
+            r"(?:rs|ts|tsx|js|jsx|py|go|java|kt|swift|c|cc|cpp|h|hpp|css|scss|html|json|toml|yaml|yml|md)\b"
+        ))
+        .unwrap()
+    });
+    let mut files = std::collections::BTreeSet::new();
+    for hit in FILE.find_iter(text) {
+        let value = hit.as_str().trim_start_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '`' | '\'' | '"' | '(' | '[' | '、' | '，' | ',' | ';' | '；' | ':' | '：'
+                )
+        });
+        files.insert(value.to_owned());
+    }
+    files.len()
+}
+
+fn list_steps(text: &str) -> usize {
+    text.lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            let numbered = line
+                .find(['.', ')', '、'])
+                .is_some_and(|at| at > 0 && line[..at].chars().all(|c| c.is_ascii_digit()));
+            line.starts_with("- ") || line.starts_with("* ") || numbered
+        })
+        .count()
+}
+
+fn classify(text: &str, domains: usize) -> Analysis {
     use Complexity::*;
     let has = |words: &str| matches_any(text, words);
     let build = has(
@@ -100,41 +149,71 @@ fn classify(text: &str, domains: usize) -> (Complexity, bool) {
     );
     let structural =
         restructure || has("架构|架構|系统|系統|平台|商城|architectur|system|platform|application");
-    let steps = text
-        .lines()
-        .filter(|line| {
-            let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
-            line.starts_with("- ")
-                || line.starts_with("* ")
-                || rest.len() < line.len() && rest.starts_with(['.', ')', '、'])
-        })
-        .count();
-    let multiple = steps >= 2
-        || has(
-            "然后|然後|并且|並且|同时|同時|分别|分別|再修|再改|并修|並修|再实现|再實作|并验证|並驗證|并测试|並測試|再测试|和测试| and | then | followed by ",
-        );
-    let length = text.trim().chars().take(161).count();
-    let level = if inquiry && !investigate || !(action || investigate || steps >= 2) {
+    let steps = list_steps(text);
+    let files = mentioned_files(text);
+    let connector_hits = occurrences(
+        text,
+        "然后|然後|并且|並且|并|並|同时|同時|分别|分別|再修|再改|并修|並修|再实现|再實作|并验证|並驗證|并测试|並測試|再测试|和测试| and | then | followed by |;|；",
+    );
+    let multiple = steps >= 2 || connector_hits > 0;
+    let verification = has(
+        "验证|驗證|测试|測試|检查|檢查|校验|校驗|validate|verification|verify|test |tests |lint |build ",
+    );
+    let read_only = has(
+        "查看|读取|讀取|打开|打開|列出|检查|檢查|审查|審查|分析|read |show |open |list |inspect |review |analy",
+    );
+    let project_wide = global || has("所有文件|所有檔案|每个模块|每個模組|every file|every module");
+    let length = text.trim().chars().count();
+    let explicit_small = has(
+        "只改|仅改|只需|僅改|僅需|简单修改|簡單修改|快速修复|快速修復|一个文件|一個檔案|单个文件|單個檔案|single file|one file|quick fix|just change|only change",
+    );
+    let level = if inquiry && !investigate && !action && !project_wide
+        || !(action || investigate || steps >= 2 || files > 0)
+        || read_only && !action && !multiple && files <= 1 && !project_wide
+        || explicit_small
+            && !project_wide
+            && domains <= 1
+            && steps <= 1
+            && files <= 1
+            && !structural
+    {
         Simple
     } else if domains >= 3
         || steps >= 5
-        || domains >= 2 && (restructure || build || global)
-        || global && structural && multiple
+        || files >= 4
+        || domains >= 2 && (restructure || build || project_wide)
+        || project_wide && structural && multiple
+        || project_wide && verification && domains >= 2
     {
         Large
     } else if domains >= 2
         || steps >= 3
-        || global && (structural || investigate || multiple)
+        || files >= 2
+        || project_wide && (structural || investigate || multiple)
         || structural && (build || multiple || length >= 45)
-        || multiple && length >= 160
+        || multiple && (length >= 120 || verification)
+        || investigate && verification && length >= 70
     {
         Complex
-    } else if multiple || global || structural || length >= 80 {
+    } else if multiple || project_wide || structural || files > 0 || length >= 80 {
         MultiStep
     } else {
         Simple
     };
-    (level, action)
+    let collaboration = !inquiry
+        && !explicit_small
+        && (domains >= 2
+            || steps >= 3
+            || files >= 2
+            || project_wide
+            || structural && (action || verification)
+            || investigate && (verification || length >= 100)
+            || multiple);
+    Analysis {
+        level,
+        coding: action,
+        collaboration,
+    }
 }
 
 // A discussion of the subagent feature is not itself a delegation request.
@@ -183,7 +262,8 @@ impl Schedule {
         });
         let has = |name: &str| tools.iter().any(|t| t.name == name);
         let areas = areas(&text);
-        let (level, coding) = classify(&text, areas.len());
+        let analysis = classify(&text, areas.len());
+        let level = analysis.level;
         let eligible = !input.trim().is_empty();
         let checklist = eligible
             && has("update_plan")
@@ -194,12 +274,13 @@ impl Schedule {
             && !explicit
             && has(SPAWN)
             && tools.iter().any(|t| files::is_read(&t.name))
+            && analysis.collaboration
             && match delegation {
                 Delegation::Off | Delegation::Manual => false,
                 Delegation::Auto => level >= Complexity::Complex,
                 Delegation::Eager => level >= Complexity::MultiStep,
             };
-        let implement = coding
+        let implement = analysis.coding
             && !plan_only
             && (has("write_file") || has("edit_file"))
             && !matches_any(
@@ -312,6 +393,15 @@ mod tests {
         let complex = "重构整个数据库系统并验证迁移";
         let automatic = choose(options, complex, false, false).0;
         assert!(automatic.automatic && automatic.review && automatic.checklist);
+        assert_eq!(automatic.options.parallel(), 4);
+        let no_review = AgentOptions {
+            review_changes: Some(false),
+            parallel: Some(2),
+            ..options
+        };
+        let configured = choose(no_review, complex, false, false).0;
+        assert!(configured.automatic && !configured.review);
+        assert_eq!(configured.options.parallel(), 2);
         let large = choose(options, "实现商城的前端、后端和数据库", false, false).0;
         assert_eq!(large.level, Complexity::Large);
         assert_eq!(large.areas.len(), 3);
@@ -349,5 +439,53 @@ mod tests {
         assert!(!choose(eager, "", false, false).0.automatic);
         let mut tools = tool_defs();
         assert!(!Schedule::prepare(options, complex, false, false, &mut tools).automatic);
+    }
+
+    #[test]
+    fn complexity_uses_files_and_scope_without_treating_questions_as_work() {
+        let options = AgentOptions::default();
+        let files = choose(
+            options,
+            "修改 src/api.rs 和 src/ui.ts，然后补充测试并验证接口",
+            false,
+            false,
+        )
+        .0;
+        assert_eq!(files.level, Complexity::Complex);
+        assert!(files.automatic && files.checklist);
+
+        let small = choose(options, "只改一个文件 src/ui.ts 的按钮颜色", false, false).0;
+        assert_eq!(small.level, Complexity::Simple);
+        assert!(!small.automatic && !small.checklist);
+
+        let investigation = choose(
+            options,
+            "分析 src/api.rs、src/db.rs 和 src/ui.ts 的调用关系，检查数据边界和错误风险",
+            false,
+            false,
+        )
+        .0;
+        assert_eq!(investigation.level, Complexity::Complex);
+        assert!(investigation.automatic && !investigation.implement);
+
+        let question = choose(options, "如何使用子 Agent 检查一个文件？", false, false).0;
+        assert_eq!(question.level, Complexity::Simple);
+        assert!(!question.automatic && !question.checklist);
+
+        let read_one = choose(options, "查看 src/ui.ts", false, false).0;
+        assert_eq!(read_one.level, Complexity::Simple);
+        assert!(!read_one.checklist && !read_one.automatic);
+
+        let inspect_one = choose(options, "检查 src/ui.ts", false, false).0;
+        assert_eq!(inspect_one.level, Complexity::Simple);
+        assert!(!inspect_one.checklist && !inspect_one.automatic);
+
+        let verify = choose(options, "检查 src/ui.ts 并运行测试", false, false).0;
+        assert_eq!(verify.level, Complexity::Complex);
+        assert!(verify.checklist && verify.automatic);
+
+        let refactor = choose(options, "重构一个模块", false, false).0;
+        assert_eq!(refactor.level, Complexity::MultiStep);
+        assert!(refactor.checklist && !refactor.automatic);
     }
 }

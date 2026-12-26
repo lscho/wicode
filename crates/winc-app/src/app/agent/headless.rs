@@ -238,10 +238,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
         external = external.permitted(None, recorded.as_deref());
         let files = Files::open(&root, Buffers::new())?;
         let guidance = context::guidance(&files, Path::new("."));
-        let task = if retry_turn || continuing_goal || web_query.is_some() {
+        let task = if retry_turn || continuing_goal || goal.is_some() || web_query.is_some() {
             ""
-        } else if let Some(goal) = &goal {
-            &goal.objective
         } else {
             typed.strip_prefix("/plan ").unwrap_or(&typed)
         };

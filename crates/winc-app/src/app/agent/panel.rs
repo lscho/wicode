@@ -696,6 +696,7 @@ impl App {
                 return;
             }
         };
+        let has_prepared_goal = prepared_goal.is_some();
         let service = self.agent_service();
         let endpoint = service.and_then(Endpoint::from_service);
         let accepts_images = service.and_then(winc_config::AiService::accepts_images);
@@ -960,7 +961,7 @@ impl App {
         tools.retain(|t| scope.permits_tool(&t.name));
         let schedule = delegation::Schedule::prepare(
             self.config.ai_agent,
-            if preserve_turn || resume_builtin || web_query.is_some() {
+            if preserve_turn || resume_builtin || has_prepared_goal || web_query.is_some() {
                 ""
             } else {
                 &input
