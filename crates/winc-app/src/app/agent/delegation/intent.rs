@@ -256,7 +256,7 @@ impl Schedule {
         let skip_children = delegation == Delegation::Off
             || delegation == Delegation::Manual && !explicit
             || forbids_children(&text)
-            || !explicit && forbid_children;
+            || forbid_children;
         tools.retain(|tool| {
             !(skip_plan && tool.name == "update_plan" || skip_children && is_tool(&tool.name))
         });
@@ -420,6 +420,7 @@ mod tests {
         let (specific, can_spawn, _) = choose(manual, "让子 Agent 检查数据库", false, false);
         assert!(!specific.automatic && can_spawn);
         assert!(!choose(options, complex, false, true).1);
+        assert!(!choose(options, "让子 Agent 检查数据库", false, true).1);
         assert!(!choose(options, "不要使用子 Agent，重构整个系统", false, false).1);
         let off = AgentOptions {
             delegation: Some(Delegation::Off),
