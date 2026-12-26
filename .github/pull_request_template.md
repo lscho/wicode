@@ -1,4 +1,4 @@
-<!-- Open pull requests against `dev`. Use a `type: subject` title, for example
+<!-- Open pull requests against `main`. Use a `type: subject` title, for example
      `fix: keep the cursor column after undo`. -->
 
 ## Summary
@@ -34,4 +34,4 @@
 - [ ] Tests cover high-value behavior without adding low-value tests (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - [ ] New interface text is added in English (`en-US`) and Simplified Chinese (`zh-CN`).
 - [ ] Startup time, memory use, and large files are not made slower (run `cargo xtask bench` when in doubt).
-- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/DEEIX-AI/Winc/blob/HEAD/.github/CLA.md).
+- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/lscho/wicode/blob/main/.github/CLA.md).

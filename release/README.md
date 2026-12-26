@@ -4,29 +4,27 @@ Push a stable `vX.Y.Z` tag for a commit on `main` to run [WiCode Release](../.gi
 
 For a local macOS build, run `cargo xtask app` or `cargo xtask dmg`. The build uses an ad-hoc signature.
 
-## Upstream workflow reference
+## Workflow and compatibility notes
 
 WiCode keeps the upstream workflow files to simplify merges. In `lscho/wicode`, GitHub Actions disables the upstream release, issue, label and pull request workflows at the repository level. A job-level repository check alone would still add a skipped run to the history. The WiCode release workflow calls the Windows and Linux builds directly.
 
-The remaining sections describe the upstream Winc release process.
+The remaining sections describe the WiCode release process. Some environment variable names,
+crate names and native asset prefixes retain `WINC`/`winc` for compatibility with the upstream
+packaging code and existing installations.
 
-Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
-dispatches the Release workflow on that tag, builds six native targets, and assembles one
-**draft** GitHub Release. A maintainer reviews and publishes the draft. No platform job uploads
-directly to a Release.
+An annotated `v<version>` tag on `main` starts the release workflow. It builds six native targets,
+checks their installers and update feeds, and assembles one **draft** GitHub Release. A maintainer
+reviews and publishes the draft. No platform job uploads directly to a Release.
 
-Raise the version on `dev` before opening the pull request into `main`: its "Release version" check
-fails while the version is already tagged, and a push to `main` with such a version fails instead
-of releasing it again. To retry a failed build, rerun the Release workflow on the existing tag.
+Update `VERSION` on `main` before creating the tag. The workflow rejects a tag whose version does
+not match that file. To retry a failed build, rerun the Release workflow on the existing tag.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `.github/workflows/release-tag.yml` | Tags each merge into `main` and starts the Release workflow |
-| `.github/workflows/release.yml` | Entry point: prepare, the six platform builds, and the draft |
-| `.github/workflows/release-arch-repo.yml` | Stages the signed Arch repository after a stable release is published |
-| `.github/workflows/release-{prepare,macos,linux,windows}.yml` | Reusable jobs called by `release.yml` |
+| `.github/workflows/wicode-macos.yml` | Entry point: prepare, macOS builds, native builds, and the draft |
+| `.github/workflows/wicode-native.yml` | Reusable Windows and Linux jobs called by the WiCode workflow |
 | `.github/actions/build-setup/` | Shared source check and toolchain setup; pins the release Rust version |
 | `release/macos/` | `package.sh` (app, dmg, appcast), `verify.sh`, and Apple signing setup |
 | `release/linux/` | `package.sh` (AppImage and deb), the glibc baseline (`baseline.*`), pinned packaging tools, desktop entry and AppRun |
@@ -37,8 +35,8 @@ of releasing it again. To retry a failed build, rerun the Release workflow on th
 ## Version and source
 
 The release version is the single line of the `VERSION` file at the repository root. To prepare a
-version, edit that file, commit it, then merge into `main`. The program reads the same file at
-compile time through the `winc-version` crate.
+version, edit that file, commit it on `main`, and create the matching tag. The program reads the
+same file at compile time through the internal `winc-version` crate.
 
 The crates themselves carry no version: Cargo hashes a package's version into its build
 artifacts, so a version in `Cargo.toml` would rebuild every crate from scratch on each release and
@@ -55,7 +53,7 @@ version tag is not recreated; rerun the Release workflow on that tag to retry a 
 
 ## Signing configuration
 
-Apart from the update key, names are identical to DEEIX Chat. Store private values as **Secrets**
+Apart from the update key, names are specific to WiCode. Store private values as **Secrets**
 of the `release` environment (**Settings → Environments → release**), not as repository Secrets,
 Variables or committed files. The environment admits only `v*` tags and needs a maintainer's
 approval, so a workflow changed on a branch cannot read the keys. Each release run waits for that
@@ -70,7 +68,7 @@ approval before the platform builds start, and the Arch repository run waits aga
 | `SIGNPATH_API_TOKEN` | Optional Windows Authenticode provider via [SignPath](https://signpath.io); pair with `release` environment Variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, and optional `SIGNPATH_SIGNING_POLICY` (defaults to `release-signing`) |
 | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional local Windows Authenticode provider; certificate is a base64-encoded PFX |
 
-The four external signing Secrets already configured for Winc retain their original names and
+The four external signing Secrets already configured for WiCode retain their original names and
 meaning. A complete external provider takes priority over local Apple credentials, and a complete
 SignPath configuration takes priority over a local Windows PFX certificate (signing `winc.exe` and
 `winc-pty.exe` via the `winc-binaries` artifact configuration before packaging, then signing the
@@ -80,9 +78,9 @@ Updater signatures remain mandatory on every platform.
 
 `WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
 it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
-tools, generate a dedicated Winc key and export it using
-`generate_keys --account com.deeix.winc`, followed by
-`generate_keys --account com.deeix.winc -x <private-key-file>`. Use the exported file's contents as
+tools, generate a dedicated WiCode key and export it using
+`generate_keys --account io.github.lscho.wicode`, followed by
+`generate_keys --account io.github.lscho.wicode -x <private-key-file>`. Use the exported file's contents as
 the Secret; do not commit it. Older 96-byte Sparkle exports are rejected.
 Keep this key across releases: an installed application trusts the public key embedded in its build.
 
@@ -100,10 +98,10 @@ version (see below). Neither needs a repository Variable.
 | Windows x86_64 | `windows-x64-setup.exe`, `windows-x64.msi`, `windows-x64-portable.zip` |
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
 
-The Linux and Windows filenames in this table use the upstream `Winc-<version>-` prefix.
+The Linux and Windows filenames in this table use the compatibility `Winc-<version>-` prefix.
 
 All packages include the terminal helper. They do not include the remote servers, the programs
-Winc uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
+WiCode uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
 build records their sizes and SHA-256 (`WINC_REMOTE_SERVERS`, from `release/common/servers.mjs`),
 and they become six release assets of their own, `winc-server-<version>-<system>`
 (`Linux-x86_64`, `Linux-aarch64`, `Darwin-arm64`, `Darwin-x86_64`, `Windows-x86_64`,
@@ -135,39 +133,26 @@ opens the downloads page, or suggests `pacman -Syu` for the Arch package. `SHA25
 
 ### Windows package managers
 
-Both read the published GitHub Release; neither is built here.
+Package-manager manifests are not maintained by this repository. The release assets and
+`SHA256SUMS` remain the source of truth for downloadable packages.
 
-- **winget** (`DEEIX-AI.Winc`): the manifest lives in microsoft/winget-pkgs; this repository does
-  not submit new versions to it. The installers update themselves, so winget only sees the newer
-  version.
-- **Scoop** (`winc`, in the Extras bucket): the manifest lives in ScoopInstaller/Extras and its bot
-  follows new releases. It depends on these names staying as they are: the tag `v<version>`, the
-  asset `Winc-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `winc.exe`, `bin\winc.cmd` and
-  the `data` folder inside the zip. Scoop keeps `data` across versions. A Scoop install does not
-  update itself: it finds Scoop's record beside `winc.exe` and tells the user to run
-  `scoop update winc`.
+### Update channel (GitHub Releases)
 
-### Update channel (winc.si)
-
-The workflows only produce these files; winc.si deploys them and serves the update channel. The
-contract between the two:
+The workflows publish these files to GitHub Releases. The app reads the latest release download
+directory as its update channel:
 
 | Version | Channel URL built into the app |
 | --- | --- |
-| Release, such as `1.2.0` | `https://winc.si/releases` |
-| Prerelease, such as `1.2.0-beta.1` | `https://winc.si/releases/beta` |
+| Release, such as `1.2.0` | `https://github.com/lscho/wicode/releases/latest/download` |
+| Prerelease, such as `1.2.0-beta.1` | `https://github.com/lscho/wicode/releases/latest/download` |
 
-The app reads `<channel URL>/appcast-<platform>.xml`, and each appcast's download URLs are
-`<channel URL>/<file name>`. To ship a version, deploy its appcasts and the files they list to that
-URL, together with its six `winc-server-<version>-<system>` files. Keep the servers of every
-released version there: an installed version downloads its own servers whenever it meets a new
-kind of host, and cannot connect to one without them. Appcasts are signed, so winc.si must serve
-them unchanged. The channel URL is defined once, in `channelBase` in `release/common/config.mjs`.
+The app reads `<channel URL>/appcast-<platform>.xml`, and each appcast's download URLs are pinned
+to the corresponding GitHub tag. The channel URL is defined once, in `channelBase` in
+`release/common/config.mjs`.
 
-The in-app release notes are not part of a channel. The app reads
-`https://winc.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;
-winc.si generates these files from its changelog. Each release starts with a `## <version> · <date>`
-line, which the app uses to pick the releases to show (`crates/winc-app/src/release_notes.rs`).
+The in-app release notes are downloaded from the latest GitHub release. Each release starts with a
+`## <version> · <date>` line, which the app uses to pick the releases to show
+(`crates/winc-app/src/release_notes.rs`).
 
 Windows NSIS installations are per-user; MSI installations are per-machine and use the fixed
 UpgradeCode `00FDC6A5-D527-59AE-B4A5-E051B25222F3`. Do not change it between releases. Each installer
@@ -176,41 +161,12 @@ enclosure, verifies its signature, waits for the app to exit, installs silently,
 when requested. MSI updates request elevation when required. Portable Windows and deb installations
 continue to use manual or package-manager updates.
 
-### Arch repository (winc.si)
+### Arch packages
 
-The **Release · Sign Arch repository** workflow stages `deeix-ai-winc` after a stable GitHub
-Release is published. Add the following secrets to the `release` environment.
-
-| Name | Value |
-| --- | --- |
-| `WINC_ARCH_SIGNING_PRIVATE_KEY` | Passphrase-protected OpenPGP signing key exported with `gpg --armor --export-secret-keys <fingerprint>` |
-| `WINC_ARCH_SIGNING_PASSPHRASE` | Passphrase for the Arch signing key |
-| `WINC_ARCH_SIGNING_FINGERPRINT` | Full 40-digit uppercase fingerprint without spaces |
-
-After signing succeeds, download `winc-arch-repo-<tag>.zip` from the release's Assets and deploy its
-contents under `https://winc.si/releases/arch/`. Deploy releases in version order. Upload the
-versioned package and its signature before publishing the indexes and matching signatures together.
-Use the generated installer and publish the full fingerprint on the download page after verifying
-the first deployment.
-
-For local signing, set the same fingerprint and run `bash release/linux/arch/prepare-repo.sh --tag
-v1.2.3 --out target/winc-arch-v1.2.3` on an Arch machine with the signing key and an authenticated `gh`.
-
-On x86_64 Arch Linux, aarch64 Arch Linux ARM or an Arch-based distribution (CachyOS, EndeavourOS,
-Omarchy and others that set `ID_LIKE=arch` or ship `/etc/arch-release`), download and run the
-installer to configure the signed repository and install Winc. The installer places the repository
-ahead of the others in `/etc/pacman.conf`, because pacman takes a package from the first repository
-that has it and Arch's `extra` repository also ships winc; running it again moves an existing entry
-there. It then runs a full system upgrade and prompts for confirmation.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fL -o install-arch.sh \
-  https://winc.si/releases/arch/install-arch.sh
-sudo bash ./install-arch.sh
-```
-
-Once the repository is configured, install with `sudo pacman -Syu winc` and update with
-`sudo pacman -Syu`.
+WiCode publishes Arch package files as release assets. This repository does not maintain a
+separate package repository or installer. Download the package for the matching architecture from
+the [latest release](https://github.com/lscho/wicode/releases/latest), then install it with the
+normal package manager for the distribution.
 
 ## Verification and publication
 

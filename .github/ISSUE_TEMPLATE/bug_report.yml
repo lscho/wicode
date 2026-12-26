@@ -1,17 +1,17 @@
 name: Bug report
-description: Report a reproducible defect in Winc.
+description: Report a reproducible defect in WiCode.
 title: "[Bug]: "
 type: Bug
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. For security vulnerabilities, do not open a public issue. Email support@winc.si instead.
+        Thanks for reporting a bug. For security vulnerabilities, do not open a public issue. Use GitHub private vulnerability reporting instead.
   - type: dropdown
     id: area
     attributes:
       label: Area
-      description: The part of Winc where the problem appears.
+      description: The part of WiCode where the problem appears.
       options:
         - Editor
         - Vim mode
@@ -39,7 +39,7 @@ body:
     id: package
     attributes:
       label: Package
-      description: How Winc was installed.
+      description: How WiCode was installed.
       options:
         - macOS disk image (.dmg)
         - Homebrew
@@ -78,15 +78,15 @@ body:
     attributes:
       label: Version and system information
       description: >-
-        In Winc, open Settings → About and click the version number to copy this information,
-        then paste it here. If Winc cannot start, enter the version (`winc --version`), the system
+        In WiCode, open Settings → About and click the version number to copy this information,
+        then paste it here. If WiCode cannot start, enter the version (`wicode --version`), the system
         version and, on Linux, the desktop environment and whether it uses Wayland or X11. For
         display, scaling, title bar, or input method problems, also note your display scale (for
         example 125% or 200%), whether the system title bar is enabled, and on Linux the input
         method framework (fcitx5 or IBus). For SSH remote or WSL problems, name the remote OS or
         distribution.
       placeholder: |
-        Winc 0.3.1030 (arm64)
+        WiCode 0.0.8 (arm64)
         macOS 15.3
     validations:
       required: true
@@ -110,9 +110,9 @@ body:
       label: Screenshots or logs
       description: >-
         Optional. Drag and drop files here. Remove private data. After a crash, please attach
-        crash.log from ~/Library/Application Support/winc on macOS, %LOCALAPPDATA%\winc on Windows
-        (the data folder beside winc.exe for the portable ZIP), or ~/.local/state/winc on Linux
-        ($XDG_STATE_HOME/winc when that variable is set).
+        crash.log from ~/Library/Application Support/wicode on macOS, %LOCALAPPDATA%\wicode on Windows
+        (the data folder beside wicode.exe for the portable ZIP), or ~/.local/state/wicode on Linux
+        ($XDG_STATE_HOME/wicode when that variable is set).
     validations:
       required: false
   - type: checkboxes

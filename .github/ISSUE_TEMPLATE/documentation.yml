@@ -8,9 +8,9 @@ body:
     attributes:
       label: Location
       description: >-
-        Link to the page or file (README, winc.si, release notes), or name the screen where the
+        Link to the page or file (README, release notes), or name the screen where the
         text appears.
-      placeholder: "README.md#building-from-source, Settings → Editor, Release Notes 0.3.1030"
+      placeholder: "README.md#building-from-source, Settings → Editor, Release Notes 0.0.8"
     validations:
       required: true
   - type: input
@@ -18,9 +18,9 @@ body:
     attributes:
       label: Version
       description: >-
-        The version you use, shown in Settings → About or by running `winc --version`, so the text
+        The version you use, shown in Settings → About or by running `wicode --version`, so the text
         can be checked against that version.
-      placeholder: "0.3.1030"
+      placeholder: "0.0.8"
     validations:
       required: false
   - type: textarea
