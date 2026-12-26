@@ -1,3 +1,9 @@
+## 0.0.8 · 2026-12-27
+
+- Recorded the latest Winc `dev` commit `6dc07308ef55905d4193e691301fa8e791aa0e20` while preserving WiCode Agent behavior, isolated settings, and release tooling.
+- Continued automatic planning and subagent scheduling by task complexity, role-specific models, collapsed progress, image context, visual inspection, and risk-aware approval.
+- Updated the upstream synchronization and validation notes. The application version and `v0.0.8` tag are aligned.
+
 ## 0.0.7 · 2026-12-24
 
 - Choose when to plan and delegate in Settings → AI → Planning and collaboration. By default, simple requests run directly, multi-step tasks get a checklist, and complex tasks start a team.

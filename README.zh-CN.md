@@ -267,7 +267,7 @@ cargo test --workspace --locked
 git push origin main
 ```
 
-合并时保留 WiCode 的 `VERSION`，按上游实际插件接口核对 `crates/winc-version/src/lib.rs` 里的 `PLUGIN_API_VERSION`。在 `main` 已包含的提交上推送 `vX.Y.Z` 标签，即可触发 [macOS、Windows 和 Linux 打包、签名与发布](docs/macos-release.zh-CN.md)。
+合并时保留 WiCode 的 `VERSION`，按上游实际插件接口核对 `crates/winc-version/src/lib.rs` 里的 `PLUGIN_API_VERSION`。如果上游的大型编辑器重构会覆盖 Agent 或品牌隔离，应先在临时分支按模块审阅，使用保留 WiCode 内容的合并提交记录上游父提交，再逐项吸收兼容改动。WiCode `0.0.8` 已记录上游 `dev` 的 `6dc07308ef55905d4193e691301fa8e791aa0e20`，并完成本地验证。在 `main` 已包含的提交上推送 `vX.Y.Z` 标签，即可触发 [macOS、Windows 和 Linux 打包、签名与发布](docs/macos-release.zh-CN.md)。
 
 ### 构建与测试
 
